@@ -16,8 +16,8 @@ async function showSystemReminder(block: TimeBlock): Promise<void> {
   const title = block.title
   const options: NotificationOptions = {
     body: 'This time box is starting.',
-    icon: '/pwa-192.png',
-    badge: '/pwa-192.png',
+    icon: `${import.meta.env.BASE_URL}pwa-192.png`,
+    badge: `${import.meta.env.BASE_URL}pwa-192.png`,
     tag: `timebox-${block.id}`,
   }
   try {

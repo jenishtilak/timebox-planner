@@ -2,13 +2,24 @@
 
 A mobile-first daily timeboxing planner. Each day has a brain dump, three top priorities, and a 30-minute schedule.
 
+Live app: https://jenishtilak.github.io/timebox-planner/
+
 Data stays on the device in IndexedDB, with a localStorage copy. The app works offline and can be installed to an Android home screen.
 
-## Scripts
+## Local development
 
 ```bash
 npm install
 npm run dev
+```
+
+The dev server serves the app at `http://127.0.0.1:5173/timebox-planner/`, matching the GitHub Pages path.
+
+```bash
 npm run build
 npm run preview
 ```
+
+## Deploy
+
+Pushes to `main` build the app and publish it to GitHub Pages through the workflow in `.github/workflows/pages.yml`. In the repository settings, Pages should use **GitHub Actions** as the source.
