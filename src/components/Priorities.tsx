@@ -1,0 +1,134 @@
+import { useState, type PointerEvent } from 'react'
+import { usePlanner } from '../PlannerContext'
+import type { DragPayload } from '../types'
+import { BoxIcon, CloseIcon, GripIcon } from './Icons'
+
+type Props = {
+  dropSlot: number | null
+  onDragStart: (payload: DragPayload, event: PointerEvent<HTMLButtonElement>) => void
+  onNotice: (message: string) => void
+}
+
+export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
+  const { day, setPriorityText, togglePriority, clearPriority, placeOnTimeline } = usePlanner()
+  const [editing, setEditing] = useState<number | null>(null)
+  const [draft, setDraft] = useState('')
+
+  function begin(index: number, text: string) {
+    setEditing(index)
+    setDraft(text)
+  }
+
+  function commit(index: number) {
+    setPriorityText(index, draft)
+    setEditing(null)
+  }
+
+  return (
+    <section className="panel" aria-labelledby="priority-heading">
+      <div className="panel-head">
+        <p className="eyebrow">02</p>
+        <h2 id="priority-heading">Top priorities</h2>
+      </div>
+      <p className="panel-lead">Choose the three things that would make today feel finished.</p>
+      <ol className="priority-list">
+        {day.priorities.map((priority, index) => (
+          <li
+            key={index}
+            className={`priority-slot${dropSlot === index ? ' drop-target' : ''}${priority?.done ? ' done' : ''}`}
+            data-priority-slot={index}
+          >
+            <span className="priority-num">{index + 1}</span>
+            {priority ? (
+              <>
+                <button
+                  type="button"
+                  className="check"
+                  aria-pressed={priority.done}
+                  aria-label={priority.done ? `Mark priority ${index + 1} not done` : `Mark priority ${index + 1} done`}
+                  onClick={() => togglePriority(index)}
+                >
+                  {priority.done ? '✓' : ''}
+                </button>
+                {editing === index ? (
+                  <input
+                    className="inline-edit"
+                    value={draft}
+                    autoFocus
+                    onChange={(event) => setDraft(event.target.value)}
+                    onBlur={() => commit(index)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') commit(index)
+                      if (event.key === 'Escape') setEditing(null)
+                    }}
+                  />
+                ) : (
+                  <button type="button" className="item-text" onClick={() => begin(index, priority.text)}>
+                    {priority.text}
+                  </button>
+                )}
+                <div className="item-actions compact">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Box priority ${index + 1} on the timeline`}
+                    onClick={() => {
+                      const placed = placeOnTimeline({
+                        kind: 'priority',
+                        id: priority.id,
+                        text: priority.text,
+                        priority: true,
+                      })
+                      onNotice(placed ? `Boxed “${priority.text}”.` : 'No free hour left on today’s timeline.')
+                      if (placed) document.getElementById('timeline-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }}
+                  >
+                    <BoxIcon />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn grip"
+                    aria-label={`Drag priority ${index + 1} onto the timeline`}
+                    onPointerDown={(event) =>
+                      onDragStart(
+                        { kind: 'priority', id: priority.id, text: priority.text, priority: true },
+                        event,
+                      )
+                    }
+                  >
+                    <GripIcon />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Clear priority ${index + 1}`}
+                    onClick={() => clearPriority(index)}
+                  >
+                    <CloseIcon />
+                  </button>
+                </div>
+              </>
+            ) : editing === index ? (
+              <input
+                className="inline-edit"
+                value={draft}
+                autoFocus
+                placeholder="Write a priority"
+                onChange={(event) => setDraft(event.target.value)}
+                onBlur={() => commit(index)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') commit(index)
+                  if (event.key === 'Escape') setEditing(null)
+                }}
+              />
+            ) : (
+              <button type="button" className="priority-empty" onClick={() => begin(index, '')}>
+                Add priority {index + 1}, or drop a brain-dump item here
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}

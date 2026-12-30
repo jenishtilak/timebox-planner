@@ -1,0 +1,78 @@
+import { useState } from 'react'
+import { usePlanner } from '../PlannerContext'
+import { addDays, formatDayLabel, hoursFromMinutes } from '../time'
+
+type Props = {
+  onNotice: (message: string) => void
+}
+
+export function DaySummary({ onNotice }: Props) {
+  const { date, day, setDate, carryOver } = usePlanner()
+  const [confirming, setConfirming] = useState(false)
+  const priorities = day.priorities.filter(Boolean)
+  const prioritiesDone = priorities.filter((item) => item?.done).length
+  const boxed = day.blocks.reduce((sum, block) => sum + block.durationMinutes, 0)
+  const boxedDone = day.blocks.filter((block) => block.done).reduce((sum, block) => sum + block.durationMinutes, 0)
+  const dumpDone = day.dump.filter((item) => item.done).length
+
+  return (
+    <section className="panel summary-panel" aria-labelledby="summary-heading">
+      <div className="panel-head">
+        <p className="eyebrow">04</p>
+        <h2 id="summary-heading">End of day</h2>
+      </div>
+      <div className="summary-grid">
+        <div>
+          <strong>
+            {prioritiesDone}/{priorities.length || 3}
+          </strong>
+          <span>Priorities done</span>
+        </div>
+        <div>
+          <strong>{hoursFromMinutes(boxed)}h</strong>
+          <span>Hours boxed</span>
+        </div>
+        <div>
+          <strong>{hoursFromMinutes(boxedDone)}h</strong>
+          <span>Hours completed</span>
+        </div>
+        <div>
+          <strong>
+            {dumpDone}/{day.dump.length}
+          </strong>
+          <span>Brain dump done</span>
+        </div>
+      </div>
+      {confirming ? (
+        <div className="carry-confirm">
+          <p>Copy unfinished priorities and brain-dump items to {formatDayLabel(addDays(date, 1))}?</p>
+          <div className="sheet-actions">
+            <button type="button" className="ghost-btn" onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="primary-btn"
+              onClick={() => {
+                const copied = carryOver()
+                setConfirming(false)
+                onNotice(copied ? `Carried ${copied} unfinished item${copied === 1 ? '' : 's'} to tomorrow.` : 'Nothing unfinished to carry over.')
+              }}
+            >
+              Carry over
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="summary-actions">
+          <button type="button" className="ghost-btn" onClick={() => setConfirming(true)}>
+            Carry unfinished to tomorrow
+          </button>
+          <button type="button" className="text-btn" onClick={() => setDate(addDays(date, 1))}>
+            Open tomorrow
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}

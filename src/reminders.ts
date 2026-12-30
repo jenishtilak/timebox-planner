@@ -1,0 +1,68 @@
+import { nowMinutes, todayKey } from './time'
+import type { PlannerData, TimeBlock } from './types'
+
+const fired = new Set<string>()
+
+export async function requestReminderPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (!('Notification' in window)) return 'unsupported'
+  if (Notification.permission === 'granted' || Notification.permission === 'denied') {
+    return Notification.permission
+  }
+  return Notification.requestPermission()
+}
+
+async function showSystemReminder(block: TimeBlock): Promise<void> {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return
+  const title = block.title
+  const options: NotificationOptions = {
+    body: 'This time box is starting.',
+    icon: '/pwa-192.png',
+    badge: '/pwa-192.png',
+    tag: `timebox-${block.id}`,
+  }
+  try {
+    const registration = await navigator.serviceWorker?.ready
+    if (registration) {
+      await registration.showNotification(title, options)
+      return
+    }
+  } catch {
+    // Fall back to the page Notification constructor.
+  }
+  new Notification(title, options)
+}
+
+export function startReminderLoop(
+  read: () => PlannerData,
+  onDue: (block: TimeBlock) => void,
+): () => void {
+  const check = () => {
+    const data = read()
+    if (!data.settings.remindersEnabled) return
+    const today = todayKey()
+    const page = data.days[today]
+    if (!page) return
+    const minutes = nowMinutes()
+    for (const block of page.blocks) {
+      if (block.done) continue
+      const key = `${today}:${block.id}:${block.startMinutes}`
+      if (fired.has(key)) continue
+      if (minutes >= block.startMinutes && minutes < block.startMinutes + 2) {
+        fired.add(key)
+        onDue(block)
+        void showSystemReminder(block)
+      }
+    }
+  }
+
+  check()
+  const timer = window.setInterval(check, 15000)
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') check()
+  }
+  document.addEventListener('visibilitychange', onVisible)
+  return () => {
+    window.clearInterval(timer)
+    document.removeEventListener('visibilitychange', onVisible)
+  }
+}

@@ -1,0 +1,71 @@
+import { addDays, emptyDay, getDay, uid } from './time'
+import type { DayPage, PlannerData, PriorityItem } from './types'
+
+export function withDay(data: PlannerData, date: string, update: (day: DayPage) => DayPage): PlannerData {
+  const current = getDay(data, date)
+  return {
+    ...data,
+    days: {
+      ...data.days,
+      [date]: update({
+        ...current,
+        dump: [...current.dump],
+        priorities: [...current.priorities],
+        blocks: [...current.blocks],
+      }),
+    },
+  }
+}
+
+export function carryUnfinished(data: PlannerData, fromDate: string): { data: PlannerData; copied: number } {
+  const toDate = addDays(fromDate, 1)
+  const from = getDay(data, fromDate)
+  const existing = getDay(data, toDate)
+  const next: DayPage = {
+    ...existing,
+    dump: [...existing.dump],
+    priorities: [...existing.priorities],
+    blocks: [...existing.blocks],
+  }
+
+  const seen = new Set(next.dump.map((item) => item.text.trim().toLowerCase()))
+  let copied = 0
+
+  for (const item of from.dump) {
+    if (item.done) continue
+    const key = item.text.trim().toLowerCase()
+    if (!key || seen.has(key)) continue
+    next.dump.push({ id: uid(), text: item.text, done: false })
+    seen.add(key)
+    copied += 1
+  }
+
+  for (const priority of from.priorities) {
+    if (!priority || priority.done) continue
+    const key = priority.text.trim().toLowerCase()
+    const alreadyPriority = next.priorities.some((slot) => slot?.text.trim().toLowerCase() === key)
+    if (alreadyPriority) continue
+    const emptyIndex = next.priorities.findIndex((slot) => slot === null)
+    if (emptyIndex >= 0) {
+      const moved: PriorityItem = { id: uid(), text: priority.text, done: false }
+      next.priorities[emptyIndex] = moved
+      copied += 1
+    } else if (key && !seen.has(key)) {
+      next.dump.push({ id: uid(), text: priority.text, done: false })
+      seen.add(key)
+      copied += 1
+    }
+  }
+
+  return {
+    copied,
+    data: {
+      ...data,
+      days: {
+        ...data.days,
+        [fromDate]: from.date ? from : emptyDay(fromDate),
+        [toDate]: next,
+      },
+    },
+  }
+}

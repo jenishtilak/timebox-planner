@@ -1,0 +1,387 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { usePlanner } from '../PlannerContext'
+import {
+  SLOT_MINUTES,
+  canPlace,
+  clamp,
+  formatMinutes,
+  isSameDay,
+  minutesToSlot,
+  nowMinutes,
+  slotCount,
+  slotToMinutes,
+} from '../time'
+import type { TimeBlock } from '../types'
+
+const SLOT_HEIGHT = 62
+const LONG_PRESS_MS = 360
+
+type Props = {
+  dropMinutes: number | null
+  onOpenBlock: (id: string) => void
+  onCreated: (id: string) => void
+}
+
+type Gesture =
+  | { kind: 'idle' }
+  | { kind: 'slot-pending'; slot: number; x: number; y: number; pointerId: number }
+  | { kind: 'selecting'; startSlot: number; endSlot: number; pointerId: number }
+  | { kind: 'block-pending'; id: string; x: number; y: number; pointerId: number; grabOffset: number }
+  | { kind: 'moving'; id: string; pointerId: number; grabOffset: number; duration: number }
+  | { kind: 'resizing'; id: string; edge: 'start' | 'end'; pointerId: number }
+
+export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
+  const { data, date, day, addBlock, updateBlock, toggleBlock } = usePlanner()
+  const settings = data.settings
+  const slots = slotCount(settings)
+  const timelineRef = useRef<HTMLDivElement>(null)
+  const gestureRef = useRef<Gesture>({ kind: 'idle' })
+  const previewRef = useRef<TimeBlock | null>(null)
+  const longPressTimer = useRef<number | null>(null)
+  const [draft, setDraft] = useState<{ startSlot: number; endSlot: number } | null>(null)
+  const [preview, setPreview] = useState<TimeBlock | null>(null)
+
+  function setPreviewBlock(next: TimeBlock | null) {
+    previewRef.current = next
+    setPreview(next)
+  }
+  const [now, setNow] = useState(() => new Date())
+  const [active, setActive] = useState(false)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const visibleBlocks = useMemo(
+    () =>
+      day.blocks.filter(
+        (block) =>
+          block.startMinutes + block.durationMinutes > settings.dayStartMinutes &&
+          block.startMinutes < settings.dayEndMinutes,
+      ),
+    [day.blocks, settings.dayEndMinutes, settings.dayStartMinutes],
+  )
+
+  function clearLongPress() {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current)
+      longPressTimer.current = null
+    }
+  }
+
+  function slotFromClientY(clientY: number): number {
+    const rect = timelineRef.current?.getBoundingClientRect()
+    if (!rect) return 0
+    return clamp(Math.floor((clientY - rect.top) / SLOT_HEIGHT), 0, slots - 1)
+  }
+
+  function autoScroll(clientY: number) {
+    const margin = 72
+    if (clientY > window.innerHeight - margin) window.scrollBy(0, 16)
+    if (clientY < margin) window.scrollBy(0, -16)
+    const panel = timelineRef.current?.closest('.timeline-scroll')
+    if (panel instanceof HTMLElement) {
+      const rect = panel.getBoundingClientRect()
+      if (clientY > rect.bottom - 48) panel.scrollTop += 16
+      if (clientY < rect.top + 48) panel.scrollTop -= 16
+    }
+  }
+
+  function blockAtSlot(slot: number): TimeBlock | undefined {
+    const minutes = slotToMinutes(settings, slot)
+    return day.blocks.find(
+      (block) => minutes >= block.startMinutes && minutes < block.startMinutes + block.durationMinutes,
+    )
+  }
+
+  function createRange(startSlot: number, endSlot: number) {
+    const from = Math.min(startSlot, endSlot)
+    const to = Math.max(startSlot, endSlot)
+    const startMinutes = slotToMinutes(settings, from)
+    const durationMinutes = (to - from + 1) * SLOT_MINUTES
+    if (!canPlace(day.blocks, { startMinutes, durationMinutes })) return
+    const created = addBlock({
+      title: 'Time box',
+      startMinutes,
+      durationMinutes,
+    })
+    if (created) onCreated(created.id)
+  }
+
+  function onSlotPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return
+    const slot = slotFromClientY(event.clientY)
+    if (blockAtSlot(slot)) return
+    gestureRef.current = {
+      kind: 'slot-pending',
+      slot,
+      x: event.clientX,
+      y: event.clientY,
+      pointerId: event.pointerId,
+    }
+    if (event.pointerType === 'mouse') {
+      gestureRef.current = { kind: 'selecting', startSlot: slot, endSlot: slot, pointerId: event.pointerId }
+      setDraft({ startSlot: slot, endSlot: slot })
+      setActive(true)
+      event.currentTarget.setPointerCapture(event.pointerId)
+      return
+    }
+    longPressTimer.current = window.setTimeout(() => {
+      const gesture = gestureRef.current
+      if (gesture.kind !== 'slot-pending') return
+      gestureRef.current = {
+        kind: 'selecting',
+        startSlot: gesture.slot,
+        endSlot: gesture.slot,
+        pointerId: gesture.pointerId,
+      }
+      setDraft({ startSlot: gesture.slot, endSlot: gesture.slot })
+      setActive(true)
+      navigator.vibrate?.(12)
+    }, LONG_PRESS_MS)
+  }
+
+  function onBlockPointerDown(event: ReactPointerEvent<HTMLDivElement>, block: TimeBlock) {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    const slot = slotFromClientY(event.clientY)
+    const grabOffset = slot - minutesToSlot(settings, block.startMinutes)
+    gestureRef.current = {
+      kind: 'block-pending',
+      id: block.id,
+      x: event.clientX,
+      y: event.clientY,
+      pointerId: event.pointerId,
+      grabOffset,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function onResizePointerDown(event: ReactPointerEvent<HTMLButtonElement>, block: TimeBlock, edge: 'start' | 'end') {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    event.preventDefault()
+    gestureRef.current = { kind: 'resizing', id: block.id, edge, pointerId: event.pointerId }
+    setActive(true)
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const gesture = gestureRef.current
+    if (gesture.kind === 'idle') return
+    if (gesture.kind === 'slot-pending') {
+      const moved = Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y)
+      if (moved > 10) {
+        clearLongPress()
+        gestureRef.current = { kind: 'idle' }
+      }
+      return
+    }
+
+    event.preventDefault()
+    autoScroll(event.clientY)
+    const slot = slotFromClientY(event.clientY)
+
+    if (gesture.kind === 'selecting') {
+      gestureRef.current = { ...gesture, endSlot: slot }
+      setDraft({ startSlot: gesture.startSlot, endSlot: slot })
+      return
+    }
+
+    if (gesture.kind === 'block-pending') {
+      const moved = Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y)
+      if (moved <= 8) return
+      const block = day.blocks.find((item) => item.id === gesture.id)
+      if (!block) return
+      gestureRef.current = {
+        kind: 'moving',
+        id: block.id,
+        pointerId: gesture.pointerId,
+        grabOffset: gesture.grabOffset,
+        duration: block.durationMinutes,
+      }
+      setActive(true)
+      setPreviewBlock(block)
+      return
+    }
+
+    if (gesture.kind === 'moving') {
+      const block = day.blocks.find((item) => item.id === gesture.id)
+      if (!block) return
+      const durationSlots = gesture.duration / SLOT_MINUTES
+      const startSlot = clamp(slot - gesture.grabOffset, 0, slots - durationSlots)
+      const next = {
+        ...block,
+        startMinutes: slotToMinutes(settings, startSlot),
+      }
+      if (canPlace(day.blocks, next, block.id)) setPreviewBlock(next)
+      return
+    }
+
+    if (gesture.kind === 'resizing') {
+      const block = day.blocks.find((item) => item.id === gesture.id)
+      if (!block) return
+      const startSlot = minutesToSlot(settings, block.startMinutes)
+      const endSlot = startSlot + block.durationMinutes / SLOT_MINUTES - 1
+      let next = block
+      if (gesture.edge === 'start') {
+        const nextStart = clamp(slot, 0, endSlot)
+        next = {
+          ...block,
+          startMinutes: slotToMinutes(settings, nextStart),
+          durationMinutes: (endSlot - nextStart + 1) * SLOT_MINUTES,
+        }
+      } else {
+        const nextEnd = clamp(slot, startSlot, slots - 1)
+        next = {
+          ...block,
+          durationMinutes: (nextEnd - startSlot + 1) * SLOT_MINUTES,
+        }
+      }
+      if (canPlace(day.blocks, next, block.id)) setPreviewBlock(next)
+    }
+  }
+
+  function finishGesture() {
+    clearLongPress()
+    const gesture = gestureRef.current
+    const moved = previewRef.current
+    gestureRef.current = { kind: 'idle' }
+    setActive(false)
+
+    if (gesture.kind === 'slot-pending') {
+      createRange(gesture.slot, gesture.slot)
+    } else if (gesture.kind === 'selecting') {
+      createRange(gesture.startSlot, gesture.endSlot)
+    } else if (gesture.kind === 'block-pending') {
+      onOpenBlock(gesture.id)
+    } else if ((gesture.kind === 'moving' || gesture.kind === 'resizing') && moved) {
+      updateBlock(moved.id, {
+        startMinutes: moved.startMinutes,
+        durationMinutes: moved.durationMinutes,
+      })
+    }
+
+    setDraft(null)
+    setPreviewBlock(null)
+  }
+
+  const nowTop =
+    isSameDay(date, now) && nowMinutes(now) >= settings.dayStartMinutes && nowMinutes(now) <= settings.dayEndMinutes
+      ? ((nowMinutes(now) - settings.dayStartMinutes) / SLOT_MINUTES) * SLOT_HEIGHT
+      : null
+
+  const dropTop =
+    dropMinutes !== null && dropMinutes >= settings.dayStartMinutes && dropMinutes < settings.dayEndMinutes
+      ? minutesToSlot(settings, dropMinutes) * SLOT_HEIGHT
+      : null
+
+  return (
+    <section className="panel timeline-panel" id="timeline-panel" aria-labelledby="timeline-heading">
+      <div className="panel-head">
+        <p className="eyebrow">03</p>
+        <h2 id="timeline-heading">Daily schedule</h2>
+      </div>
+      <p className="panel-lead">
+        Tap a slot for 30 minutes, or press and drag to box a longer stretch. Drag a block to move it, and use the
+        handles to resize.
+      </p>
+      <div className="timeline-scroll">
+        <div
+          ref={timelineRef}
+          className={`timeline${active ? ' gesturing' : ''}`}
+          style={{ height: slots * SLOT_HEIGHT }}
+          onPointerDown={onSlotPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={finishGesture}
+          onPointerCancel={finishGesture}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          {Array.from({ length: slots }, (_, slot) => {
+            const minutes = slotToMinutes(settings, slot)
+            const hour = minutes % 60 === 0
+            return (
+              <div
+                key={minutes}
+                className={`slot${hour ? ' hour' : ''}`}
+                data-minutes={minutes}
+                style={{ height: SLOT_HEIGHT }}
+              >
+                <span className="slot-time">{hour ? formatMinutes(minutes) : ''}</span>
+                <span className="slot-track" />
+              </div>
+            )
+          })}
+          <div className="blocks-layer">
+            {visibleBlocks.map((block) => {
+              const shown = preview?.id === block.id ? preview : block
+              const top = ((shown.startMinutes - settings.dayStartMinutes) / SLOT_MINUTES) * SLOT_HEIGHT
+              const height = (shown.durationMinutes / SLOT_MINUTES) * SLOT_HEIGHT
+              return (
+                <div
+                  key={block.id}
+                  className={`time-block color-${shown.color}${shown.priority ? ' priority' : ''}${shown.done ? ' done' : ''}${preview?.id === block.id ? ' lifting' : ''}`}
+                  style={{ top, height: Math.max(height - 4, 28) }}
+                  onPointerDown={(event) => onBlockPointerDown(event, block)}
+                >
+                  <button
+                    type="button"
+                    className="resize-handle top"
+                    aria-label={`Resize start of ${block.title}`}
+                    onPointerDown={(event) => onResizePointerDown(event, block, 'start')}
+                  />
+                  <div className="block-body">
+                    <strong>{shown.title}</strong>
+                    {shown.durationMinutes > 30 ? (
+                      <span>
+                        {formatMinutes(shown.startMinutes)} – {formatMinutes(shown.startMinutes + shown.durationMinutes)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className="block-done"
+                    aria-label={block.done ? `Mark ${block.title} not done` : `Mark ${block.title} done`}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      toggleBlock(block.id)
+                    }}
+                  >
+                    {block.done ? '✓' : ''}
+                  </button>
+                  <button
+                    type="button"
+                    className="resize-handle bottom"
+                    aria-label={`Resize end of ${block.title}`}
+                    onPointerDown={(event) => onResizePointerDown(event, block, 'end')}
+                  />
+                </div>
+              )
+            })}
+            {draft ? (
+              <div
+                className="time-block draft"
+                style={{
+                  top: Math.min(draft.startSlot, draft.endSlot) * SLOT_HEIGHT,
+                  height: (Math.abs(draft.endSlot - draft.startSlot) + 1) * SLOT_HEIGHT - 4,
+                }}
+              >
+                <div className="block-body">
+                  <strong>New time box</strong>
+                </div>
+              </div>
+            ) : null}
+          </div>
+          {dropTop !== null ? <div className="drop-slot" style={{ top: dropTop, height: SLOT_HEIGHT }} /> : null}
+          {nowTop !== null ? (
+            <div className="now-line" style={{ top: nowTop }}>
+              <span>Now</span>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </section>
+  )
+}
