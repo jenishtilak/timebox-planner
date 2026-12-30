@@ -7,6 +7,10 @@ import { DaySummary } from './components/DaySummary'
 import { Header } from './components/Header'
 import { BlockSheet } from './components/BlockSheet'
 import { SettingsSheet } from './components/SettingsSheet'
+import { YearView } from './components/YearView'
+import { MonthView } from './components/MonthView'
+import { WeekView } from './components/WeekView'
+import { ReferenceStrip } from './components/ReferenceStrip'
 import { startReminderLoop } from './reminders'
 import { SLOT_MINUTES, formatLongDay } from './time'
 import type { DragPayload } from './types'
@@ -18,7 +22,7 @@ function resolveTheme(preference: 'light' | 'dark' | 'system'): 'light' | 'dark'
 
 function PlannerApp() {
   const planner = usePlanner()
-  const { ready, data, date, promoteDump, placeOnTimeline } = planner
+  const { ready, data, date, view, promoteDump, placeOnTimeline } = planner
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [openBlockId, setOpenBlockId] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
@@ -132,25 +136,36 @@ function PlannerApp() {
   return (
     <div className={`app-shell theme-${theme}`}>
       <Header onOpenSettings={() => setSettingsOpen(true)} />
-      <p className="day-caption">{formatLongDay(date)}</p>
-      <main className="planner-grid">
-        <div className="area-dump">
-          <BrainDump onDragStart={startDrag} onNotice={setNotice} />
-        </div>
-        <div className="area-priorities">
-          <Priorities dropSlot={dropSlot} onDragStart={startDrag} onNotice={setNotice} />
-        </div>
-        <div className="area-timeline">
-          <Timeline
-            dropMinutes={dropMinutes === null ? null : Math.round(dropMinutes / SLOT_MINUTES) * SLOT_MINUTES}
-            onOpenBlock={setOpenBlockId}
-            onCreated={setOpenBlockId}
-          />
-        </div>
-        <div className="area-summary">
-          <DaySummary onNotice={setNotice} />
-        </div>
-      </main>
+      {view === 'day' ? (
+        <>
+          <p className="day-caption">{formatLongDay(date)}</p>
+          <ReferenceStrip />
+          <main className="planner-grid">
+            <div className="area-dump">
+              <BrainDump onDragStart={startDrag} onNotice={setNotice} />
+            </div>
+            <div className="area-priorities">
+              <Priorities dropSlot={dropSlot} onDragStart={startDrag} onNotice={setNotice} />
+            </div>
+            <div className="area-timeline">
+              <Timeline
+                dropMinutes={dropMinutes === null ? null : Math.round(dropMinutes / SLOT_MINUTES) * SLOT_MINUTES}
+                onOpenBlock={setOpenBlockId}
+                onCreated={setOpenBlockId}
+              />
+            </div>
+            <div className="area-summary">
+              <DaySummary onNotice={setNotice} />
+            </div>
+          </main>
+        </>
+      ) : (
+        <main className="horizon-main">
+          {view === 'year' ? <YearView /> : null}
+          {view === 'month' ? <MonthView /> : null}
+          {view === 'week' ? <WeekView /> : null}
+        </main>
+      )}
       {openBlockId ? <BlockSheet key={openBlockId} blockId={openBlockId} onClose={() => setOpenBlockId(null)} /> : null}
       {settingsOpen ? <SettingsSheet onClose={() => setSettingsOpen(false)} onNotice={setNotice} /> : null}
       {notice ? <div className="toast" role="status">{notice}</div> : null}

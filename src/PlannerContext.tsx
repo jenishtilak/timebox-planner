@@ -16,27 +16,56 @@ import {
   defaultData,
   findFreeStart,
   getDay,
+  getMonth,
+  getWeek,
+  getYear,
+  monthKey,
   nextColor,
   nowMinutes,
+  shiftDateKey,
   todayKey,
   uid,
+  weekStartKey,
+  yearKey,
 } from './time'
 import type {
   BlockColor,
   DayPage,
   DragPayload,
+  GoalItem,
+  MonthPage,
   PlannerData,
+  PlannerView,
   PriorityItem,
   Settings,
   TimeBlock,
+  WeekPage,
+  YearPage,
 } from './types'
+
+type GoalScope = 'year' | 'month' | 'week'
 
 type PlannerContextValue = {
   ready: boolean
   data: PlannerData
   date: string
   day: DayPage
+  view: PlannerView
+  yearPage: YearPage
+  monthPage: MonthPage
+  weekPage: WeekPage
   setDate: (date: string) => void
+  setView: (view: PlannerView) => void
+  openMonth: (month: string) => void
+  openDay: (date: string) => void
+  shiftPeriod: (amount: number) => void
+  goCurrent: () => void
+  addGoal: (scope: GoalScope, text: string, parentId?: string) => void
+  updateGoal: (scope: GoalScope, id: string, text: string) => void
+  toggleGoal: (scope: GoalScope, id: string) => void
+  deleteGoal: (scope: GoalScope, id: string) => void
+  setGoalParent: (scope: 'month' | 'week', id: string, parentId: string) => void
+  setWeekReview: (field: 'reviewWell' | 'reviewImprove', text: string) => void
   addDump: (text: string) => void
   updateDump: (id: string, text: string) => void
   toggleDump: (id: string) => void
@@ -69,6 +98,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [data, setData] = useState<PlannerData>(defaultData)
   const [date, setDate] = useState(todayKey)
+  const [view, setView] = useState<PlannerView>('day')
   const dataRef = useRef(data)
   const dateRef = useRef(date)
 
@@ -113,6 +143,92 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [data, ready])
 
   const day = useMemo(() => getDay(data, date), [data, date])
+  const yearPage = useMemo(() => getYear(data, yearKey(date)), [data, date])
+  const monthPage = useMemo(() => getMonth(data, monthKey(date)), [data, date])
+  const weekPage = useMemo(() => getWeek(data, weekStartKey(date)), [data, date])
+
+  const openMonth = useCallback((month: string) => {
+    const today = todayKey()
+    setDate(today.startsWith(month) ? today : `${month}-01`)
+    setView('month')
+  }, [])
+
+  const openDay = useCallback((next: string) => {
+    setDate(next)
+    setView('day')
+  }, [])
+
+  const shiftPeriod = useCallback((amount: number) => {
+    setDate((current) => shiftDateKey(current, view, amount))
+  }, [view])
+
+  const goCurrent = useCallback(() => {
+    setDate(todayKey())
+  }, [])
+
+  const mutateGoals = useCallback((scope: GoalScope, update: (goals: GoalItem[]) => GoalItem[]) => {
+    const current = dataRef.current
+    const anchor = dateRef.current
+    if (scope === 'year') {
+      const year = yearKey(anchor)
+      const page = getYear(current, year)
+      commit({ ...current, years: { ...current.years, [year]: { ...page, goals: update(page.goals) } } })
+      return
+    }
+    if (scope === 'month') {
+      const month = monthKey(anchor)
+      const page = getMonth(current, month)
+      commit({ ...current, months: { ...current.months, [month]: { ...page, goals: update(page.goals) } } })
+      return
+    }
+    const weekStart = weekStartKey(anchor)
+    const page = getWeek(current, weekStart)
+    commit({ ...current, weeks: { ...current.weeks, [weekStart]: { ...page, goals: update(page.goals) } } })
+  }, [commit])
+
+  const addGoal = useCallback((scope: GoalScope, text: string, parentId?: string) => {
+    const trimmed = text.trim()
+    if (!trimmed) return
+    mutateGoals(scope, (goals) => [...goals, { id: uid(), text: trimmed, done: false, ...(parentId ? { parentId } : {}) }])
+  }, [mutateGoals])
+
+  const updateGoal = useCallback((scope: GoalScope, id: string, text: string) => {
+    const trimmed = text.trim()
+    if (!trimmed) return
+    mutateGoals(scope, (goals) => goals.map((goal) => (goal.id === id ? { ...goal, text: trimmed } : goal)))
+  }, [mutateGoals])
+
+  const toggleGoal = useCallback((scope: GoalScope, id: string) => {
+    mutateGoals(scope, (goals) => goals.map((goal) => (goal.id === id ? { ...goal, done: !goal.done } : goal)))
+  }, [mutateGoals])
+
+  const deleteGoal = useCallback((scope: GoalScope, id: string) => {
+    mutateGoals(scope, (goals) => goals.filter((goal) => goal.id !== id))
+  }, [mutateGoals])
+
+  const setGoalParent = useCallback((scope: 'month' | 'week', id: string, parentId: string) => {
+    mutateGoals(scope, (goals) =>
+      goals.map((goal) => {
+        if (goal.id !== id) return goal
+        if (!parentId) {
+          const next = { ...goal }
+          delete next.parentId
+          return next
+        }
+        return { ...goal, parentId }
+      }),
+    )
+  }, [mutateGoals])
+
+  const setWeekReview = useCallback((field: 'reviewWell' | 'reviewImprove', text: string) => {
+    const current = dataRef.current
+    const weekStart = weekStartKey(dateRef.current)
+    const page = getWeek(current, weekStart)
+    commit({
+      ...current,
+      weeks: { ...current.weeks, [weekStart]: { ...page, [field]: text } },
+    })
+  }, [commit])
 
   const addDump = useCallback((text: string) => {
     const trimmed = text.trim()
@@ -371,7 +487,22 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       data,
       date,
       day,
+      view,
+      yearPage,
+      monthPage,
+      weekPage,
       setDate,
+      setView,
+      openMonth,
+      openDay,
+      shiftPeriod,
+      goCurrent,
+      addGoal,
+      updateGoal,
+      toggleGoal,
+      deleteGoal,
+      setGoalParent,
+      setWeekReview,
       addDump,
       updateDump,
       toggleDump,
@@ -394,6 +525,20 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       data,
       date,
       day,
+      view,
+      yearPage,
+      monthPage,
+      weekPage,
+      openMonth,
+      openDay,
+      shiftPeriod,
+      goCurrent,
+      addGoal,
+      updateGoal,
+      toggleGoal,
+      deleteGoal,
+      setGoalParent,
+      setWeekReview,
       addDump,
       updateDump,
       toggleDump,

@@ -1,5 +1,5 @@
 import { defaultData, defaultSettings, emptyDay } from './time'
-import type { BlockColor, DayPage, DumpItem, PlannerData, PriorityItem, Settings, TimeBlock } from './types'
+import type { BlockColor, DayPage, DumpItem, GoalItem, MonthPage, PlannerData, PriorityItem, Settings, TimeBlock, WeekPage, YearPage } from './types'
 
 const DB_NAME = 'timebox-planner'
 const DB_VERSION = 1
@@ -140,6 +140,61 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   return block
 }
 
+function sanitizeGoals(value: unknown): GoalItem[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    const row = item as Record<string, unknown>
+    const text = asString(row.text).trim()
+    if (!text) return []
+    const goal: GoalItem = {
+      id: asString(row.id) || crypto.randomUUID(),
+      text,
+      done: asBoolean(row.done),
+    }
+    if (typeof row.parentId === 'string' && row.parentId) goal.parentId = row.parentId
+    return [goal]
+  })
+}
+
+function sanitizeYears(value: unknown): Record<string, YearPage> {
+  if (!value || typeof value !== 'object') return {}
+  const years: Record<string, YearPage> = {}
+  for (const [year, page] of Object.entries(value as Record<string, unknown>)) {
+    if (!/^\d{4}$/.test(year)) continue
+    const row = page && typeof page === 'object' ? (page as Record<string, unknown>) : {}
+    years[year] = { year, goals: sanitizeGoals(row.goals) }
+  }
+  return years
+}
+
+function sanitizeMonths(value: unknown): Record<string, MonthPage> {
+  if (!value || typeof value !== 'object') return {}
+  const months: Record<string, MonthPage> = {}
+  for (const [month, page] of Object.entries(value as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}$/.test(month)) continue
+    const row = page && typeof page === 'object' ? (page as Record<string, unknown>) : {}
+    months[month] = { month, goals: sanitizeGoals(row.goals) }
+  }
+  return months
+}
+
+function sanitizeWeeks(value: unknown): Record<string, WeekPage> {
+  if (!value || typeof value !== 'object') return {}
+  const weeks: Record<string, WeekPage> = {}
+  for (const [weekStart, page] of Object.entries(value as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) continue
+    const row = page && typeof page === 'object' ? (page as Record<string, unknown>) : {}
+    weeks[weekStart] = {
+      weekStart,
+      goals: sanitizeGoals(row.goals),
+      reviewWell: asString(row.reviewWell),
+      reviewImprove: asString(row.reviewImprove),
+    }
+  }
+  return weeks
+}
+
 function sanitizeDay(date: string, value: unknown): DayPage {
   const day = emptyDay(date)
   if (!value || typeof value !== 'object') return day
@@ -190,6 +245,9 @@ export function sanitizePlanner(value: unknown): PlannerData | null {
     version: 1,
     settings: sanitizeSettings(row.settings),
     days,
+    years: sanitizeYears(row.years),
+    months: sanitizeMonths(row.months),
+    weeks: sanitizeWeeks(row.weeks),
   }
 }
 

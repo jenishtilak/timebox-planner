@@ -1,50 +1,113 @@
 import { usePlanner } from '../PlannerContext'
-import { addDays, formatDayLabel, todayKey } from '../time'
+import {
+  formatDayLabel,
+  formatMonthLabel,
+  formatWeekLabel,
+  monthKey,
+  todayKey,
+  weekStartKey,
+  yearKey,
+} from '../time'
 import { ChevronIcon, GearIcon } from './Icons'
+import type { PlannerView } from '../types'
 
 type Props = {
   onOpenSettings: () => void
 }
 
+const VIEWS: Array<{ id: PlannerView; label: string }> = [
+  { id: 'year', label: 'Year' },
+  { id: 'month', label: 'Month' },
+  { id: 'week', label: 'Week' },
+  { id: 'day', label: 'Day' },
+]
+
+const KICKER: Record<PlannerView, string> = {
+  year: 'Yearly page',
+  month: 'Monthly page',
+  week: 'Weekly page',
+  day: 'Daily page',
+}
+
+const CURRENT: Record<PlannerView, string> = {
+  year: 'This year',
+  month: 'This month',
+  week: 'This week',
+  day: 'Today',
+}
+
 export function Header({ onOpenSettings }: Props) {
-  const { date, setDate } = usePlanner()
+  const { date, setDate, view, setView, shiftPeriod, goCurrent } = usePlanner()
   const today = todayKey()
+  const isCurrent =
+    view === 'day'
+      ? date === today
+      : view === 'week'
+        ? weekStartKey(date) === weekStartKey(today)
+        : view === 'month'
+          ? monthKey(date) === monthKey(today)
+          : yearKey(date) === yearKey(today)
+
+  const periodLabel =
+    view === 'year'
+      ? yearKey(date)
+      : view === 'month'
+        ? formatMonthLabel(monthKey(date))
+        : view === 'week'
+          ? formatWeekLabel(weekStartKey(date))
+          : formatDayLabel(date)
 
   return (
     <header className="app-header">
       <div className="brand-row">
         <div>
-          <p className="brand-kicker">Daily page</p>
+          <p className="brand-kicker">{KICKER[view]}</p>
           <h1>Timebox</h1>
         </div>
         <button type="button" className="icon-btn header-btn" aria-label="Open settings" onClick={onOpenSettings}>
           <GearIcon />
         </button>
       </div>
+      <div className="view-switch" role="tablist" aria-label="Planner view">
+        {VIEWS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={view === item.id}
+            className={view === item.id ? 'active' : ''}
+            onClick={() => setView(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
       <div className="date-row">
-        <button type="button" className="icon-btn" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}>
+        <button type="button" className="icon-btn" aria-label={`Previous ${view}`} onClick={() => shiftPeriod(-1)}>
           <ChevronIcon dir="left" />
         </button>
-        <label className="date-picker">
-          <span>{formatDayLabel(date)}</span>
-          <input
-            type="date"
-            value={date}
-            aria-label="Choose a date"
-            onChange={(event) => {
-              if (event.target.value) setDate(event.target.value)
-            }}
-          />
-        </label>
-        <button type="button" className="icon-btn" aria-label="Next day" onClick={() => setDate(addDays(date, 1))}>
+        {view === 'day' ? (
+          <label className="date-picker">
+            <span>{periodLabel}</span>
+            <input
+              type="date"
+              value={date}
+              aria-label="Choose a date"
+              onChange={(event) => {
+                if (event.target.value) setDate(event.target.value)
+              }}
+            />
+          </label>
+        ) : (
+          <div className="date-picker period-label">
+            <span>{periodLabel}</span>
+          </div>
+        )}
+        <button type="button" className="icon-btn" aria-label={`Next ${view}`} onClick={() => shiftPeriod(1)}>
           <ChevronIcon dir="right" />
         </button>
-        <button
-          type="button"
-          className={`today-btn${date === today ? ' current' : ''}`}
-          onClick={() => setDate(today)}
-        >
-          Today
+        <button type="button" className={`today-btn${isCurrent ? ' current' : ''}`} onClick={goCurrent}>
+          {CURRENT[view]}
         </button>
       </div>
     </header>

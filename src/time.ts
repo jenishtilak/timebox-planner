@@ -1,4 +1,4 @@
-import type { BlockColor, DayPage, PlannerData, Settings, TimeBlock } from './types'
+import type { BlockColor, DayPage, MonthPage, PlannerData, Settings, TimeBlock, WeekPage, YearPage } from './types'
 
 export const SLOT_MINUTES = 30
 export const BLOCK_COLORS: BlockColor[] = ['sage', 'clay', 'ink', 'ochre', 'rose', 'teal']
@@ -86,11 +86,121 @@ export function defaultData(): PlannerData {
     version: 1,
     settings: defaultSettings(),
     days: {},
+    years: {},
+    months: {},
+    weeks: {},
+  }
+}
+
+export function yearKey(dateKey: string): string {
+  return dateKey.slice(0, 4)
+}
+
+export function monthKey(dateKey: string): string {
+  return dateKey.slice(0, 7)
+}
+
+export function weekStartKey(dateKey: string): string {
+  const date = parseDateKey(dateKey)
+  const weekday = date.getDay()
+  const offset = weekday === 0 ? -6 : 1 - weekday
+  date.setDate(date.getDate() + offset)
+  return todayKey(date)
+}
+
+export function addMonths(month: string, amount: number): string {
+  const [year, monthIndex] = month.split('-').map(Number)
+  const date = new Date(year, (monthIndex ?? 1) - 1 + amount, 1)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+}
+
+export function shiftDateKey(dateKey: string, view: 'year' | 'month' | 'week' | 'day', amount: number): string {
+  if (view === 'day') return addDays(dateKey, amount)
+  if (view === 'week') return addDays(dateKey, amount * 7)
+  const date = parseDateKey(dateKey)
+  if (view === 'month') {
+    const day = date.getDate()
+    date.setDate(1)
+    date.setMonth(date.getMonth() + amount)
+    const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
+    date.setDate(Math.min(day, last))
+    return todayKey(date)
+  }
+  const month = date.getMonth()
+  const day = date.getDate()
+  date.setFullYear(date.getFullYear() + amount)
+  if (date.getMonth() !== month) date.setDate(0)
+  else date.setDate(day)
+  return todayKey(date)
+}
+
+export function formatMonthLabel(month: string): string {
+  const [year, monthIndex] = month.split('-').map(Number)
+  return new Date(year, (monthIndex ?? 1) - 1, 1).toLocaleDateString(undefined, {
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
+export function formatWeekLabel(weekStart: string): string {
+  const end = addDays(weekStart, 6)
+  const startDate = parseDateKey(weekStart)
+  const endDate = parseDateKey(end)
+  const start = startDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  const finish = endDate.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: startDate.getFullYear() === endDate.getFullYear() ? undefined : 'numeric',
+  })
+  return `${start} – ${finish}`
+}
+
+export function daysInMonth(month: string): string[] {
+  const [year, monthIndex] = month.split('-').map(Number)
+  const count = new Date(year, monthIndex ?? 1, 0).getDate()
+  return Array.from({ length: count }, (_, index) => `${month}-${String(index + 1).padStart(2, '0')}`)
+}
+
+export function monthGrid(month: string): Array<string | null> {
+  const days = daysInMonth(month)
+  const firstWeekday = parseDateKey(days[0] ?? `${month}-01`).getDay()
+  const lead = firstWeekday === 0 ? 6 : firstWeekday - 1
+  return [...Array.from({ length: lead }, () => null), ...days]
+}
+
+export function dayCompletion(page: DayPage | undefined): {
+  planned: boolean
+  ratio: number
+  priorities: string[]
+  boxedMinutes: number
+} {
+  if (!page) return { planned: false, ratio: 0, priorities: [], boxedMinutes: 0 }
+  const priorities = page.priorities.filter((item) => item !== null)
+  const boxedMinutes = page.blocks.reduce((sum, block) => sum + block.durationMinutes, 0)
+  const total = priorities.length + page.blocks.length
+  const done = priorities.filter((item) => item.done).length + page.blocks.filter((block) => block.done).length
+  return {
+    planned: priorities.length > 0 || page.blocks.length > 0,
+    ratio: total === 0 ? 0 : done / total,
+    priorities: priorities.map((item) => item.text),
+    boxedMinutes,
   }
 }
 
 export function getDay(data: PlannerData, date: string): DayPage {
   return data.days[date] ?? emptyDay(date)
+}
+
+export function getYear(data: PlannerData, year: string): YearPage {
+  return data.years[year] ?? { year, goals: [] }
+}
+
+export function getMonth(data: PlannerData, month: string): MonthPage {
+  return data.months[month] ?? { month, goals: [] }
+}
+
+export function getWeek(data: PlannerData, weekStart: string): WeekPage {
+  return data.weeks[weekStart] ?? { weekStart, goals: [], reviewWell: '', reviewImprove: '' }
 }
 
 export function slotCount(settings: Settings): number {

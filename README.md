@@ -1,6 +1,6 @@
 # Timebox Planner
 
-A mobile-first daily timeboxing planner. Each day has a brain dump, three top priorities, and a 30-minute schedule.
+A mobile-first cascading planner with yearly, monthly, weekly, and daily views. Each day has a brain dump, three top priorities, and a 30-minute schedule. Year, month, and week pages hold goals that can link downward, and tapping a month or day opens the next view.
 
 Live app: https://jenishtilak.github.io/timebox-planner/
 

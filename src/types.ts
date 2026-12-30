@@ -41,10 +41,39 @@ export type DayPage = {
   blocks: TimeBlock[]
 }
 
+export type PlannerView = 'year' | 'month' | 'week' | 'day'
+
+export type GoalItem = {
+  id: string
+  text: string
+  done: boolean
+  parentId?: string
+}
+
+export type YearPage = {
+  year: string
+  goals: GoalItem[]
+}
+
+export type MonthPage = {
+  month: string
+  goals: GoalItem[]
+}
+
+export type WeekPage = {
+  weekStart: string
+  goals: GoalItem[]
+  reviewWell: string
+  reviewImprove: string
+}
+
 export type PlannerData = {
   version: 1
   settings: Settings
   days: Record<string, DayPage>
+  years: Record<string, YearPage>
+  months: Record<string, MonthPage>
+  weeks: Record<string, WeekPage>
 }
 
 export type DragPayload = {
