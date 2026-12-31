@@ -2,7 +2,8 @@ import type { DayPlanDraft, PlannerData, Settings } from './types'
 import { fitPlanBlocks } from './follow'
 import { formatMinutes, getDay } from './time'
 
-const NVIDIA_CHAT_URL = 'https://integrate.api.nvidia.com/v1/chat/completions'
+/** Cloudflare relay that holds the NVIDIA key server-side. Used when Settings has no proxy URL. */
+export const DEFAULT_NVIDIA_PROXY_URL = 'https://timebox-planner-ai.christfocusmission.workers.dev'
 
 export class AiError extends Error {
   constructor(message: string) {
@@ -13,10 +14,13 @@ export class AiError extends Error {
 
 type ChatMessage = { role: 'system' | 'user'; content: string }
 
+export function proxyUrl(settings: Settings): string {
+  return settings.nvidiaProxyUrl.trim().replace(/\/$/, '') || DEFAULT_NVIDIA_PROXY_URL
+}
+
 function endpoint(settings: Settings): string {
-  const proxy = settings.nvidiaProxyUrl.trim().replace(/\/$/, '')
-  if (!proxy) return NVIDIA_CHAT_URL
-  return proxy.endsWith('/v1/chat/completions') ? proxy : `${proxy}/v1/chat/completions`
+  const proxy = proxyUrl(settings)
+  return proxy.endsWith('/v1/chat/completions') ? proxy : proxy + '/v1/chat/completions'
 }
 
 function extractJson(text: string): unknown {
@@ -52,9 +56,8 @@ export async function askNemotron(
   messages: ChatMessage[],
 ): Promise<unknown> {
   const key = apiKey.trim()
-  if (!key) {
-    throw new AiError('Add your NVIDIA API key in Settings. The planner still works without it.')
-  }
+  // No key needed: the default relay adds the NVIDIA key itself. A key typed in Settings
+  // is only sent when it is set (for a self-hosted relay), or "mock" for previews.
   if (key === 'mock') return mockReply(kind)
 
   let response: Response
@@ -62,7 +65,7 @@ export async function askNemotron(
     response = await fetch(endpoint(settings), {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${key}`,
+        ...(key ? { Authorization: 'Bearer ' + key } : {}),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -73,15 +76,11 @@ export async function askNemotron(
       }),
     })
   } catch {
-    throw new AiError(
-      settings.nvidiaProxyUrl.trim()
-        ? 'The AI proxy could not be reached. Check the proxy URL in Settings.'
-        : 'The browser blocked the NVIDIA request. Add the proxy URL from the README in Settings.',
-    )
+    throw new AiError('The AI helper could not be reached. Check your connection or the proxy URL in Settings.')
   }
 
   if (!response.ok) {
-    throw new AiError(`NVIDIA returned ${response.status}. Check the key, model id, and proxy URL.`)
+    throw new AiError(`The AI helper returned ${response.status}. Check the model id and proxy URL in Settings.`)
   }
 
   const payload = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> }

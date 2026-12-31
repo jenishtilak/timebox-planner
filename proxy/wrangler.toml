@@ -1,3 +1,7 @@
-name = "timebox-nvidia-proxy"
+name = "timebox-planner-ai"
 main = "worker.js"
 compatibility_date = "2026-12-31"
+workers_dev = true
+
+# Secret (never commit the value):
+#   npx wrangler secret put NVIDIA_API_KEY

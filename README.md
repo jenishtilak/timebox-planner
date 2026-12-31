@@ -25,16 +25,15 @@ JSON export and import still work. Importing a backup while signed in uploads th
 
 The default model id is `nvidia/nemotron-3.5-lightning-30b-a3b`. You can change it in Settings.
 
-Browsers cannot call `https://integrate.api.nvidia.com` directly because that API does not send CORS headers. Deploy the optional worker in `proxy/` and paste its URL into Settings as the AI proxy URL. Without a key, or if the request fails, the planner keeps working and shows a short error.
+Browsers cannot call `https://integrate.api.nvidia.com` directly because that API does not send CORS headers. The app therefore calls a Cloudflare Worker relay, `timebox-planner-ai`, at `https://timebox-planner-ai.christfocusmission.workers.dev` by default. The relay keeps the NVIDIA API key as a Worker secret (`NVIDIA_API_KEY`), adds the `Authorization` header itself, accepts only `POST /v1/chat/completions` from `https://jenishtilak.github.io` (plus localhost for development), answers the CORS preflight, and caps `max_tokens` at 2048. It also turns off Nemotron 3.x thinking, which otherwise uses up the token budget and returns an empty reply. If a request includes its own `Authorization` header, the relay uses it only when no server secret is set.
+
+Settings shows "AI is ready" and lets you override the proxy URL or model. The optional NVIDIA key field is tucked under "Optional: use your own NVIDIA key"; the key `mock` returns a canned preview without calling NVIDIA. If the request fails, the planner keeps working and shows a short error.
 
 ```bash
 cd proxy
 npx wrangler deploy
+npx wrangler secret put NVIDIA_API_KEY
 ```
-
-The worker forwards `POST /v1/chat/completions` to NVIDIA, adds CORS headers, and does not store the key.
-
-For local testing, the key `mock` returns a canned preview without calling NVIDIA.
 
 ## Local development
 

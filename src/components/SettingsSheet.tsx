@@ -3,6 +3,7 @@ import { usePlanner } from '../PlannerContext'
 import { requestReminderPermission } from '../reminders'
 import { downloadBackup } from '../storage'
 import { AccountPanel } from './AccountPanel'
+import { DEFAULT_NVIDIA_PROXY_URL } from '../nvidia'
 import { DEFAULT_NVIDIA_MODEL, formatHourChoice, formatMinutes, hourOptions } from '../time'
 import type { BlockColor, ThemePreference } from '../types'
 
@@ -163,17 +164,13 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
             ))}
           </select>
         </label>
-        <label className="field">
-          <span>NVIDIA API key</span>
-          <input
-            type="password"
-            value={keyDraft}
-            autoComplete="off"
-            aria-label="NVIDIA API key"
-            onChange={(event) => setKeyDraft(event.target.value)}
-            onBlur={() => setNvidiaKey(keyDraft)}
-          />
-        </label>
+        <div className="ai-status" role="status">
+          <span className="ai-status-dot" aria-hidden="true" />
+          <div>
+            <strong>AI is ready</strong>
+            <p>The Nemotron helper works out of the box through the planner&rsquo;s own relay. You do not need an API key.</p>
+          </div>
+        </div>
         <label className="field">
           <span>Nemotron model id</span>
           <input
@@ -186,14 +183,33 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
           <span>AI proxy URL</span>
           <input
             value={data.settings.nvidiaProxyUrl}
-            placeholder="https://your-worker.workers.dev"
+            placeholder={DEFAULT_NVIDIA_PROXY_URL}
             aria-label="AI proxy URL"
             onChange={(event) => updateSettings({ nvidiaProxyUrl: event.target.value })}
           />
         </label>
+        <details className="ai-advanced">
+          <summary>Optional: use your own NVIDIA key</summary>
+          <label className="field">
+            <span>NVIDIA API key (optional)</span>
+            <input
+              type="password"
+              value={keyDraft}
+              autoComplete="off"
+              placeholder="Not needed"
+              aria-label="NVIDIA API key (optional)"
+              onChange={(event) => setKeyDraft(event.target.value)}
+              onBlur={() => setNvidiaKey(keyDraft)}
+            />
+          </label>
+          <p className="fine-print">
+            Leave this empty to use the built-in relay. Type <code>mock</code> to see sample suggestions without calling
+            the model.
+          </p>
+        </details>
         <p className="fine-print">
-          The NVIDIA key stays on this device and is not included in backups. Default model: {DEFAULT_NVIDIA_MODEL}.
-          Browsers cannot call NVIDIA directly, so paste the proxy URL after deploying the worker in the README. The planner works without a key.
+          Leave the proxy URL empty to use the built-in relay. Default model: {DEFAULT_NVIDIA_MODEL}. Any NVIDIA key stays
+          on this device and is not included in backups.
         </p>
         <div className="panel-head">
           <h2>Categories</h2>

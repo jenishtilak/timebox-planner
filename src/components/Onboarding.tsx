@@ -42,7 +42,7 @@ export function Onboarding({ onDone, onOpenSettings, onOpenHabits }: Props) {
         {last ? (
           <>
             <p className="panel-lead">
-              Starter habits{habitNames ? ` — ${habitNames} —` : ''} are ready to check off. Sign in if you want this planner on your other devices. You can add an NVIDIA key later if you want planning help. The key stays on this device.
+              Starter habits{habitNames ? ` — ${habitNames} —` : ''} are ready to check off. Sign in if you want this planner on your other devices. The Nemotron planning helper is ready to use, with no key needed.
             </p>
             <div className="sheet-actions stacked">
               <button type="button" className="ghost-btn" onClick={onOpenHabits}>
@@ -57,7 +57,7 @@ export function Onboarding({ onDone, onOpenSettings, onOpenHabits }: Props) {
               )}
               {authError ? <p className="error-text">{authError}</p> : null}
               <button type="button" className="ghost-btn" onClick={onOpenSettings}>
-                Add NVIDIA key
+                AI settings
               </button>
               <button type="button" className="primary-btn" onClick={onDone}>
                 Start planning
