@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from 'react'
 import { PlannerProvider, usePlanner } from './PlannerContext'
+import { SyncProvider } from './SyncContext'
 import { BrainDump } from './components/BrainDump'
 import { Priorities } from './components/Priorities'
 import { Timeline } from './components/Timeline'
@@ -473,7 +474,9 @@ function PlannerApp() {
 export default function App() {
   return (
     <PlannerProvider>
-      <PlannerApp />
+      <SyncProvider>
+        <PlannerApp />
+      </SyncProvider>
     </PlannerProvider>
   )
 }

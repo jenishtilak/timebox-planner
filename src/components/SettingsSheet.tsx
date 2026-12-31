@@ -2,6 +2,7 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import { usePlanner } from '../PlannerContext'
 import { requestReminderPermission } from '../reminders'
 import { downloadBackup } from '../storage'
+import { AccountPanel } from './AccountPanel'
 import { DEFAULT_NVIDIA_MODEL, formatHourChoice, formatMinutes, hourOptions } from '../time'
 import type { BlockColor, ThemePreference } from '../types'
 
@@ -74,6 +75,7 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
             ×
           </button>
         </div>
+        <AccountPanel />
         <label className="field">
           <span>Theme</span>
           <select
@@ -238,7 +240,7 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(event) => void onImport(event)} />
         </div>
         {importError ? <p className="error-text">{importError}</p> : null}
-        <p className="fine-print">Planner data stays on this device. Export a JSON file whenever you want a spare copy.</p>
+        <p className="fine-print">Planner data stays on this device, and syncs to your account when you are signed in. Export a JSON file whenever you want a spare copy. The NVIDIA key and proxy URL are never uploaded.</p>
       </div>
     </div>
   )

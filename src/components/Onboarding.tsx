@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { usePlanner } from '../PlannerContext'
+import { useSync } from '../SyncContext'
 
 const STEPS = [
   {
@@ -24,6 +25,7 @@ type Props = {
 
 export function Onboarding({ onDone, onOpenSettings, onOpenHabits }: Props) {
   const { data } = usePlanner()
+  const { user, signIn, authError } = useSync()
   const [step, setStep] = useState(0)
   const last = step === STEPS.length
   const habitNames = data.habits.map((habit) => habit.name).join(', ')
@@ -40,12 +42,20 @@ export function Onboarding({ onDone, onOpenSettings, onOpenHabits }: Props) {
         {last ? (
           <>
             <p className="panel-lead">
-              Starter habits{habitNames ? ` — ${habitNames} —` : ''} are ready to check off. You can add an NVIDIA key later if you want planning help. The key stays on this device.
+              Starter habits{habitNames ? ` — ${habitNames} —` : ''} are ready to check off. Sign in if you want this planner on your other devices. You can add an NVIDIA key later if you want planning help. The key stays on this device.
             </p>
             <div className="sheet-actions stacked">
               <button type="button" className="ghost-btn" onClick={onOpenHabits}>
                 Review habits
               </button>
+              {user ? (
+                <p className="fine-print">Signed in as {user.email}. Sync is on.</p>
+              ) : (
+                <button type="button" className="ghost-btn" onClick={() => void signIn()}>
+                  Sign in with Google
+                </button>
+              )}
+              {authError ? <p className="error-text">{authError}</p> : null}
               <button type="button" className="ghost-btn" onClick={onOpenSettings}>
                 Add NVIDIA key
               </button>

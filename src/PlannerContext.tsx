@@ -113,6 +113,7 @@ type PlannerContextValue = {
   toggleBlock: (id: string) => void
   updateSettings: (patch: Partial<Settings>) => void
   replaceData: (raw: unknown) => boolean
+  applySyncedData: (next: PlannerData) => void
   carryOver: () => number
 }
 
@@ -574,6 +575,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     return true
   }, [commit])
 
+  const applySyncedData = useCallback((next: PlannerData) => {
+    commit(next)
+  }, [commit])
+
   const carryOver = useCallback(() => {
     const result = carryUnfinished(dataRef.current, dateRef.current)
     commit(result.data)
@@ -765,6 +770,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       toggleBlock,
       updateSettings,
       replaceData,
+      applySyncedData,
       carryOver,
       nvidiaKey,
       setNvidiaKey,
@@ -818,6 +824,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       toggleBlock,
       updateSettings,
       replaceData,
+      applySyncedData,
       carryOver,
       nvidiaKey,
       setNvidiaKey,

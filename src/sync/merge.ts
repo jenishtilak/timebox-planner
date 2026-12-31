@@ -1,0 +1,200 @@
+import { defaultSettings } from '../time'
+import type { DayPage, DumpItem, GoalItem, Habit, Category, PlannerData, PriorityItem, RecurringBox, TimeBlock, WeekPage } from '../types'
+import { stableStringify, syncableSettings } from './records'
+
+function sameText(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase()
+}
+
+function mergeText(local: string, remote: string): string {
+  const left = local.trim()
+  const right = remote.trim()
+  if (!left) return remote
+  if (!right) return local
+  if (left === right) return local
+  if (left.includes(right)) return local
+  if (right.includes(left)) return remote
+  return `${left}\n\n${right}`
+}
+
+function mergeDump(local: DumpItem[], remote: DumpItem[]): DumpItem[] {
+  const merged = local.map((item) => ({ ...item }))
+  const byId = new Map(merged.map((item) => [item.id, item]))
+  for (const item of remote) {
+    const existing = byId.get(item.id)
+    if (!existing) {
+      if (merged.some((entry) => sameText(entry.text, item.text))) continue
+      merged.push({ ...item })
+      byId.set(item.id, item)
+      continue
+    }
+    if (existing.text === item.text) {
+      existing.done = existing.done || item.done
+      continue
+    }
+    if (!merged.some((entry) => sameText(entry.text, item.text))) {
+      merged.push({ ...item, id: `${item.id}-cloud` })
+    }
+  }
+  return merged
+}
+
+function placePriority(slots: DayPage['priorities'], dump: DumpItem[], item: PriorityItem | null): void {
+  if (!item) return
+  if (slots.some((slot) => slot && (slot.id === item.id || sameText(slot.text, item.text)))) return
+  const empty = slots.findIndex((slot) => slot === null)
+  if (empty >= 0) {
+    slots[empty] = { ...item }
+    return
+  }
+  if (!dump.some((entry) => sameText(entry.text, item.text))) {
+    dump.push({ id: item.dumpId || `${item.id}-dump`, text: item.text, done: item.done })
+  }
+}
+
+function overlaps(a: TimeBlock, b: TimeBlock): boolean {
+  return a.startMinutes < b.startMinutes + b.durationMinutes && b.startMinutes < a.startMinutes + a.durationMinutes
+}
+
+function mergeBlocks(local: TimeBlock[], remote: TimeBlock[], dump: DumpItem[]): TimeBlock[] {
+  const merged = local.map((block) => ({ ...block }))
+  const byId = new Map(merged.map((block) => [block.id, block]))
+  for (const block of remote) {
+    const existing = byId.get(block.id)
+    if (existing && stableStringify(existing) === stableStringify(block)) continue
+    const candidate = existing ? { ...block, id: `${block.id}-cloud` } : { ...block }
+    if (merged.some((entry) => overlaps(entry, candidate))) {
+      if (!dump.some((item) => sameText(item.text, block.title))) {
+        dump.push({ id: `${candidate.id}-dump`, text: block.title, done: block.done })
+      }
+      continue
+    }
+    merged.push(candidate)
+    byId.set(candidate.id, candidate)
+  }
+  return merged
+}
+
+export function mergeDay(local: DayPage, remote: DayPage): DayPage {
+  const dump = mergeDump(local.dump, remote.dump)
+  const priorities: DayPage['priorities'] = [null, null, null]
+  for (const item of local.priorities) placePriority(priorities, dump, item)
+  for (const item of remote.priorities) placePriority(priorities, dump, item)
+  return {
+    date: local.date,
+    dump,
+    priorities,
+    blocks: mergeBlocks(local.blocks, remote.blocks, dump),
+    skippedRecurring: [...new Set([...(local.skippedRecurring ?? []), ...(remote.skippedRecurring ?? [])])],
+  }
+}
+
+function mergeGoals(local: GoalItem[], remote: GoalItem[]): GoalItem[] {
+  const merged = local.map((goal) => ({ ...goal }))
+  const byId = new Map(merged.map((goal) => [goal.id, goal]))
+  for (const goal of remote) {
+    const existing = byId.get(goal.id)
+    if (!existing) {
+      if (merged.some((entry) => sameText(entry.text, goal.text))) continue
+      merged.push({ ...goal })
+      byId.set(goal.id, goal)
+      continue
+    }
+    if (existing.text === goal.text) {
+      existing.done = existing.done || goal.done
+      if (!existing.parentId && goal.parentId) existing.parentId = goal.parentId
+      if (!existing.categoryId && goal.categoryId) existing.categoryId = goal.categoryId
+      continue
+    }
+    if (!merged.some((entry) => sameText(entry.text, goal.text))) {
+      merged.push({ ...goal, id: `${goal.id}-cloud` })
+    }
+  }
+  return merged
+}
+
+function mergeNamed<T extends { id: string }>(
+  local: T[],
+  remote: T[],
+  label: (item: T) => string,
+): T[] {
+  const merged = local.map((item) => ({ ...item }))
+  const byId = new Map(merged.map((item) => [item.id, item]))
+  for (const item of remote) {
+    const existing = byId.get(item.id)
+    if (!existing) {
+      merged.push({ ...item })
+      byId.set(item.id, item)
+      continue
+    }
+    if (stableStringify(existing) === stableStringify(item)) continue
+    if (!merged.some((entry) => sameText(label(entry), label(item)))) {
+      const copy = { ...item, id: `${item.id}-cloud` }
+      merged.push(copy)
+      byId.set(copy.id, copy)
+    }
+  }
+  return merged
+}
+
+function settingsAreDefault(data: PlannerData): boolean {
+  return stableStringify(syncableSettings(data.settings)) === stableStringify(syncableSettings(defaultSettings()))
+}
+
+export function mergePlanners(local: PlannerData, remote: PlannerData, remotePresent: Set<string>): PlannerData {
+  const days = { ...local.days }
+  for (const [date, page] of Object.entries(remote.days)) {
+    days[date] = days[date] ? mergeDay(days[date], page) : page
+  }
+
+  const years = { ...local.years }
+  for (const [year, page] of Object.entries(remote.years)) {
+    years[year] = years[year] ? { year, goals: mergeGoals(years[year].goals, page.goals) } : page
+  }
+
+  const months = { ...local.months }
+  for (const [month, page] of Object.entries(remote.months)) {
+    months[month] = months[month] ? { month, goals: mergeGoals(months[month].goals, page.goals) } : page
+  }
+
+  const weeks: Record<string, WeekPage> = { ...local.weeks }
+  for (const [weekStart, page] of Object.entries(remote.weeks)) {
+    const current = weeks[weekStart]
+    weeks[weekStart] = current
+      ? {
+          weekStart,
+          goals: mergeGoals(current.goals, page.goals),
+          reviewWell: mergeText(current.reviewWell, page.reviewWell),
+          reviewImprove: mergeText(current.reviewImprove, page.reviewImprove),
+        }
+      : page
+  }
+
+  const habitLog = { ...local.habitLog }
+  for (const [date, ids] of Object.entries(remote.habitLog)) {
+    habitLog[date] = [...new Set([...(habitLog[date] ?? []), ...ids])]
+  }
+
+  const settings = remotePresent.has('settings') && settingsAreDefault(local)
+    ? { ...remote.settings, nvidiaProxyUrl: local.settings.nvidiaProxyUrl }
+    : local.settings
+
+  return {
+    version: 1,
+    settings,
+    days,
+    years,
+    months,
+    weeks,
+    categories: remotePresent.has('categories')
+      ? mergeNamed<Category>(local.categories, remote.categories, (item) => item.name)
+      : local.categories,
+    habits: remotePresent.has('habits')
+      ? mergeNamed<Habit>(local.habits, remote.habits, (item) => item.name)
+      : local.habits,
+    habitLog,
+    recurring: remotePresent.has('recurring')
+      ? mergeNamed<RecurringBox>(local.recurring, remote.recurring, (item) => item.title)
+      : local.recurring,
+  }
+}

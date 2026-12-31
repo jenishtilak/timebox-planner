@@ -10,6 +10,7 @@ import {
   yearKey,
 } from '../time'
 import { ChevronIcon, GearIcon, NavIcon } from './Icons'
+import { SyncChip } from './SyncChip'
 import type { PlannerView } from '../types'
 
 type Props = {
@@ -71,9 +72,12 @@ export function Header({ onOpenSettings }: Props) {
           <p className="brand-kicker">{KICKER[view]}</p>
           <h1>Timebox</h1>
         </div>
-        <button type="button" className="icon-btn header-btn" aria-label="Open settings" onClick={onOpenSettings}>
-          <GearIcon />
-        </button>
+        <div className="header-actions">
+          <SyncChip onOpenSettings={onOpenSettings} />
+          <button type="button" className="icon-btn header-btn" aria-label="Open settings" onClick={onOpenSettings}>
+            <GearIcon />
+          </button>
+        </div>
       </div>
       <div className="view-switch header-switch" role="tablist" aria-label="Planner view">
         {VIEWS.map((item) => (

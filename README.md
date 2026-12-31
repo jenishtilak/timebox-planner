@@ -6,7 +6,20 @@ Habits, streaks, categories, repeating time boxes, a focus timer, morning and ev
 
 Live app: https://jenishtilak.github.io/timebox-planner/
 
-Data stays on the device in IndexedDB, with a localStorage copy. The app works offline and can be installed to an Android home screen. The NVIDIA API key is stored only on this device and is not included in JSON backups.
+Data stays on the device in IndexedDB, with a localStorage copy. The app works offline and can be installed to an Android home screen. Optional Google sign-in syncs the planner across devices. The NVIDIA API key and proxy URL stay only on this device and are not included in JSON backups or cloud sync.
+
+## Firebase sync
+
+The web app uses the Firebase project `timebox-planner-jt`. The public web config is committed in `src/firebaseConfig.ts`. Google sign-in is optional. Signed-out use stays fully local.
+
+In the Firebase console, Authentication → Settings → Authorized domains must include:
+
+- `jenishtilak.github.io`
+- `localhost` for local development
+
+Firestore stores each signed-in planner under `users/{uid}/records`. The NVIDIA key and AI proxy URL are never written there. On first sign-in, data already on the device is merged with anything already in the cloud. Later edits use last-write-wins per record, based on `updatedAt`. Signing out keeps the local planner unless you choose **Clear this device**.
+
+JSON export and import still work. Importing a backup while signed in uploads the imported planner.
 
 ## NVIDIA helper
 
