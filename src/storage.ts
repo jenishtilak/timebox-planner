@@ -1,5 +1,5 @@
-import { defaultData, defaultSettings, emptyDay } from './time'
-import type { BlockColor, DayPage, DumpItem, GoalItem, MonthPage, PlannerData, PriorityItem, Settings, TimeBlock, WeekPage, YearPage } from './types'
+import { DEFAULT_CATEGORIES, DEFAULT_HABITS, DEFAULT_NVIDIA_MODEL, defaultData, defaultSettings, emptyDay } from './time'
+import type { BlockColor, Category, DayPage, DumpItem, GoalItem, Habit, MonthPage, PlannerData, PriorityItem, Recurrence, RecurringBox, Settings, TimeBlock, WeekPage, YearPage } from './types'
 
 const DB_NAME = 'timebox-planner'
 const DB_VERSION = 1
@@ -137,6 +137,8 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   }
   if (row.sourceKind === 'dump' || row.sourceKind === 'priority') block.sourceKind = row.sourceKind
   if (typeof row.sourceId === 'string') block.sourceId = row.sourceId
+  if (typeof row.categoryId === 'string' && row.categoryId) block.categoryId = row.categoryId
+  if (typeof row.recurringId === 'string' && row.recurringId) block.recurringId = row.recurringId
   return block
 }
 
@@ -153,6 +155,7 @@ function sanitizeGoals(value: unknown): GoalItem[] {
       done: asBoolean(row.done),
     }
     if (typeof row.parentId === 'string' && row.parentId) goal.parentId = row.parentId
+    if (typeof row.categoryId === 'string' && row.categoryId) goal.categoryId = row.categoryId
     return [goal]
   })
 }
@@ -208,7 +211,78 @@ function sanitizeDay(date: string, value: unknown): DayPage {
       const parsed = sanitizeBlock(block)
       return parsed ? [parsed] : []
     }) : [],
+    skippedRecurring: Array.isArray(row.skippedRecurring)
+      ? row.skippedRecurring.filter((id): id is string => typeof id === 'string')
+      : [],
   }
+}
+
+function sanitizeCategories(value: unknown): Category[] {
+  if (!Array.isArray(value) || value.length === 0) return DEFAULT_CATEGORIES.map((category) => ({ ...category }))
+  const categories = value.flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    const row = item as Record<string, unknown>
+    const name = asString(row.name).trim()
+    if (!name) return []
+    return [{
+      id: asString(row.id) || crypto.randomUUID(),
+      name,
+      color: isColor(row.color) ? row.color : 'sage',
+    }]
+  })
+  return categories.length > 0 ? categories : DEFAULT_CATEGORIES.map((category) => ({ ...category }))
+}
+
+function sanitizeHabits(value: unknown, missing: boolean): Habit[] {
+  if (missing) return DEFAULT_HABITS.map((habit) => ({ ...habit }))
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    const row = item as Record<string, unknown>
+    const name = asString(row.name).trim()
+    if (!name) return []
+    const habit: Habit = { id: asString(row.id) || crypto.randomUUID(), name }
+    if (typeof row.categoryId === 'string' && row.categoryId) habit.categoryId = row.categoryId
+    return [habit]
+  })
+}
+
+function sanitizeHabitLog(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== 'object') return {}
+  const log: Record<string, string[]> = {}
+  for (const [date, ids] of Object.entries(value as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Array.isArray(ids)) continue
+    log[date] = ids.filter((id): id is string => typeof id === 'string')
+  }
+  return log
+}
+
+function isRecurrence(value: unknown): value is Recurrence {
+  return value === 'daily' || value === 'weekdays' || value === 'weekly'
+}
+
+function sanitizeRecurring(value: unknown): RecurringBox[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    const row = item as Record<string, unknown>
+    const title = asString(row.title).trim()
+    const startMinutes = asNumber(row.startMinutes, -1)
+    const durationMinutes = asNumber(row.durationMinutes, 0)
+    if (!title || startMinutes < 0 || durationMinutes < 30 || !isRecurrence(row.recurrence)) return []
+    const box: RecurringBox = {
+      id: asString(row.id) || crypto.randomUUID(),
+      title,
+      startMinutes,
+      durationMinutes,
+      color: isColor(row.color) ? row.color : 'sage',
+      recurrence: row.recurrence,
+      weekday: Math.min(7, Math.max(1, Math.round(asNumber(row.weekday, 1)))),
+      priority: asBoolean(row.priority),
+    }
+    if (typeof row.categoryId === 'string' && row.categoryId) box.categoryId = row.categoryId
+    return [box]
+  })
 }
 
 function sanitizeSettings(value: unknown): Settings {
@@ -224,11 +298,23 @@ function sanitizeSettings(value: unknown): Settings {
     dayStartMinutes = defaults.dayStartMinutes
     dayEndMinutes = defaults.dayEndMinutes
   }
+  const model = asString(row.nvidiaModel).trim() || DEFAULT_NVIDIA_MODEL
+  const proxy = asString(row.nvidiaProxyUrl).trim()
+  let planReminderMinutes = asNumber(row.planReminderMinutes, defaults.planReminderMinutes)
+  planReminderMinutes = Math.min(23 * 60, Math.max(0, Math.round(planReminderMinutes / 15) * 15))
+  const focusMinutes = [15, 25, 45, 50].includes(asNumber(row.focusMinutes, defaults.focusMinutes))
+    ? asNumber(row.focusMinutes, defaults.focusMinutes)
+    : defaults.focusMinutes
   return {
     dayStartMinutes,
     dayEndMinutes,
     theme,
     remindersEnabled: asBoolean(row.remindersEnabled),
+    nvidiaModel: model,
+    nvidiaProxyUrl: proxy,
+    planReminderEnabled: asBoolean(row.planReminderEnabled),
+    planReminderMinutes,
+    focusMinutes,
   }
 }
 
@@ -248,6 +334,30 @@ export function sanitizePlanner(value: unknown): PlannerData | null {
     years: sanitizeYears(row.years),
     months: sanitizeMonths(row.months),
     weeks: sanitizeWeeks(row.weeks),
+    categories: sanitizeCategories(row.categories),
+    habits: sanitizeHabits(row.habits, row.habits === undefined),
+    habitLog: sanitizeHabitLog(row.habitLog),
+    recurring: sanitizeRecurring(row.recurring),
+  }
+}
+
+const KEY_STORE = 'timebox-planner-nvidia-key'
+
+export function loadNvidiaKey(): string {
+  try {
+    return localStorage.getItem(KEY_STORE) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function saveNvidiaKey(key: string): void {
+  try {
+    const trimmed = key.trim()
+    if (trimmed) localStorage.setItem(KEY_STORE, trimmed)
+    else localStorage.removeItem(KEY_STORE)
+  } catch {
+    // The key stays in memory for this session if storage is blocked.
   }
 }
 

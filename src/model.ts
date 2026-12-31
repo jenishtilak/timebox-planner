@@ -12,6 +12,7 @@ export function withDay(data: PlannerData, date: string, update: (day: DayPage) 
         dump: [...current.dump],
         priorities: [...current.priorities],
         blocks: [...current.blocks],
+        skippedRecurring: [...(current.skippedRecurring ?? [])],
       }),
     },
   }
@@ -26,6 +27,7 @@ export function carryUnfinished(data: PlannerData, fromDate: string): { data: Pl
     dump: [...existing.dump],
     priorities: [...existing.priorities],
     blocks: [...existing.blocks],
+    skippedRecurring: [...(existing.skippedRecurring ?? [])],
   }
 
   const seen = new Set(next.dump.map((item) => item.text.trim().toLowerCase()))

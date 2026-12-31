@@ -10,8 +10,10 @@ import {
   weekStartKey,
 } from '../time'
 import { GoalList } from './GoalList'
+import { HabitStrip } from './HabitStrip'
+import type { GoalItem } from '../types'
 
-export function WeekView() {
+export function WeekView({ onBreakDown, onReview }: { onBreakDown: (goal: GoalItem) => void; onReview: () => void }) {
   const { data, date, weekPage, openDay, setWeekReview } = usePlanner()
   const weekStart = weekStartKey(date)
   const today = todayKey()
@@ -21,7 +23,8 @@ export function WeekView() {
   )
 
   return (
-    <div className="horizon-stack">
+    <div className="horizon-stack week-layout">
+      <HabitStrip />
       <GoalList
         scope="week"
         heading="Week priorities"
@@ -29,6 +32,7 @@ export function WeekView() {
         goals={weekPage.goals}
         parents={parentGoals}
         parentLabel="Month focus"
+        onBreakDown={onBreakDown}
       />
       <section className="panel" aria-labelledby="week-days-heading">
         <div className="panel-head">
@@ -85,6 +89,9 @@ export function WeekView() {
             onChange={(event) => setWeekReview('reviewImprove', event.target.value)}
           />
         </label>
+        <button type="button" className="ghost-btn" onClick={onReview}>
+          AI review
+        </button>
       </section>
     </div>
   )

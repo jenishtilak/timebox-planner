@@ -32,6 +32,33 @@ async function showSystemReminder(block: TimeBlock): Promise<void> {
   new Notification(title, options)
 }
 
+export function startPlanReminderLoop(
+  read: () => PlannerData,
+  onDue: () => void,
+): () => void {
+  const check = () => {
+    const data = read()
+    if (!data.settings.planReminderEnabled) return
+    const today = todayKey()
+    const key = `plan:${today}`
+    if (fired.has(key)) return
+    const minutes = nowMinutes()
+    if (minutes < data.settings.planReminderMinutes || minutes >= data.settings.planReminderMinutes + 2) return
+    fired.add(key)
+    onDue()
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification('Plan the day', {
+        body: 'Choose today’s top 3 and box the first hour.',
+        icon: `${import.meta.env.BASE_URL}pwa-192.png`,
+        tag: key,
+      })
+    }
+  }
+  check()
+  const timer = window.setInterval(check, 15000)
+  return () => window.clearInterval(timer)
+}
+
 export function startReminderLoop(
   read: () => PlannerData,
   onDue: (block: TimeBlock) => void,

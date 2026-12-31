@@ -1,4 +1,5 @@
 import { useState, type PointerEvent } from 'react'
+import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import type { DragPayload } from '../types'
 import { BoxIcon, CloseIcon, GripIcon } from './Icons'
@@ -80,7 +81,13 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
                         priority: true,
                       })
                       onNotice(placed ? `Boxed “${priority.text}”.` : 'No free hour left on today’s timeline.')
-                      if (placed) document.getElementById('timeline-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      if (placed) {
+                        haptic()
+                        document.getElementById('timeline-panel')?.scrollIntoView({
+                          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+                          block: 'start',
+                        })
+                      }
                     }}
                   >
                     <BoxIcon />
@@ -102,7 +109,10 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
                     type="button"
                     className="icon-btn"
                     aria-label={`Clear priority ${index + 1}`}
-                    onClick={() => clearPriority(index)}
+                    onClick={() => {
+                      clearPriority(index)
+                      haptic()
+                    }}
                   >
                     <CloseIcon />
                   </button>

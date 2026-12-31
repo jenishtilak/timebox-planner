@@ -1,17 +1,20 @@
 import { usePlanner } from '../PlannerContext'
 import { dayCompletion, monthGrid, monthKey, todayKey, yearKey } from '../time'
 import { GoalList } from './GoalList'
+import { HabitStrip } from './HabitStrip'
+import type { GoalItem } from '../types'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
-export function MonthView() {
+export function MonthView({ onBreakDown }: { onBreakDown: (goal: GoalItem) => void }) {
   const { data, date, monthPage, yearPage, openDay } = usePlanner()
   const month = monthKey(date)
   const today = todayKey()
   const cells = monthGrid(month)
 
   return (
-    <div className="horizon-stack">
+    <div className="horizon-stack month-layout">
+      <HabitStrip />
       <GoalList
         scope="month"
         heading="Month focus"
@@ -19,6 +22,7 @@ export function MonthView() {
         goals={monthPage.goals}
         parents={yearPage.goals.map((goal) => ({ id: goal.id, text: goal.text }))}
         parentLabel="Year goal"
+        onBreakDown={onBreakDown}
       />
       <section className="panel" aria-labelledby="month-calendar-heading">
         <div className="panel-head">

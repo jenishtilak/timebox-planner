@@ -8,8 +8,9 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { applyRecurring } from './follow'
 import { carryUnfinished, withDay } from './model'
-import { loadPlanner, savePlanner, sanitizePlanner } from './storage'
+import { loadNvidiaKey, loadPlanner, saveNvidiaKey, savePlanner, sanitizePlanner } from './storage'
 import {
   SLOT_MINUTES,
   canPlace,
@@ -30,13 +31,17 @@ import {
 } from './time'
 import type {
   BlockColor,
+  Category,
   DayPage,
+  DayPlanDraft,
   DragPayload,
   GoalItem,
+  Habit,
   MonthPage,
   PlannerData,
   PlannerView,
   PriorityItem,
+  RecurringBox,
   Settings,
   TimeBlock,
   WeekPage,
@@ -60,7 +65,24 @@ type PlannerContextValue = {
   openDay: (date: string) => void
   shiftPeriod: (amount: number) => void
   goCurrent: () => void
-  addGoal: (scope: GoalScope, text: string, parentId?: string) => void
+  nvidiaKey: string
+  setNvidiaKey: (key: string) => void
+  addGoal: (scope: GoalScope, text: string, parentId?: string, categoryId?: string) => void
+  setGoalCategory: (scope: GoalScope, id: string, categoryId: string) => void
+  addHabit: (name: string, categoryId?: string) => void
+  updateHabit: (id: string, name: string) => void
+  deleteHabit: (id: string) => void
+  toggleHabit: (habitId: string, date?: string) => void
+  addCategory: (name: string, color: BlockColor) => void
+  deleteCategory: (id: string) => void
+  addRecurring: (box: Omit<RecurringBox, 'id'>) => void
+  deleteRecurring: (id: string) => void
+  applyDayPlan: (draft: DayPlanDraft) => void
+  applyBreakdown: (scope: 'month' | 'week' | 'day', items: string[], parentId?: string) => void
+  markBlockDone: (id: string) => void
+  undoLabel: string
+  undo: () => void
+  dismissUndo: () => void
   updateGoal: (scope: GoalScope, id: string, text: string) => void
   toggleGoal: (scope: GoalScope, id: string) => void
   deleteGoal: (scope: GoalScope, id: string) => void
@@ -83,6 +105,8 @@ type PlannerContextValue = {
     priority?: boolean
     sourceKind?: 'dump' | 'priority'
     sourceId?: string
+    categoryId?: string
+    recurringId?: string
   }) => TimeBlock | null
   updateBlock: (id: string, patch: Partial<TimeBlock>) => boolean
   deleteBlock: (id: string) => void
@@ -99,8 +123,11 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<PlannerData>(defaultData)
   const [date, setDate] = useState(todayKey)
   const [view, setView] = useState<PlannerView>('day')
+  const [nvidiaKey, setNvidiaKeyState] = useState('')
+  const [undoLabel, setUndoLabel] = useState('')
   const dataRef = useRef(data)
   const dateRef = useRef(date)
+  const undoRef = useRef<PlannerData | null>(null)
 
   useEffect(() => {
     dataRef.current = data
@@ -112,12 +139,32 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     setData(next)
   }, [])
 
+  const commitUndoable = useCallback((next: PlannerData, label: string) => {
+    undoRef.current = dataRef.current
+    setUndoLabel(label)
+    commit(next)
+  }, [commit])
+
+  const undo = useCallback(() => {
+    if (!undoRef.current) return
+    commit(undoRef.current)
+    undoRef.current = null
+    setUndoLabel('')
+  }, [commit])
+
+  const dismissUndo = useCallback(() => {
+    undoRef.current = null
+    setUndoLabel('')
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     void loadPlanner().then((loaded) => {
       if (cancelled) return
-      dataRef.current = loaded
-      setData(loaded)
+      const withRecurring = applyRecurring(loaded, todayKey())
+      dataRef.current = withRecurring
+      setData(withRecurring)
+      setNvidiaKeyState(loadNvidiaKey())
       setReady(true)
     })
     return () => {
@@ -142,7 +189,18 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     }
   }, [data, ready])
 
+  useEffect(() => {
+    if (!ready) return
+    const next = applyRecurring(dataRef.current, date)
+    if (next !== dataRef.current) commit(next)
+  }, [ready, date, data.recurring, commit])
+
   const day = useMemo(() => getDay(data, date), [data, date])
+
+  const setNvidiaKey = useCallback((key: string) => {
+    saveNvidiaKey(key)
+    setNvidiaKeyState(key.trim())
+  }, [])
   const yearPage = useMemo(() => getYear(data, yearKey(date)), [data, date])
   const monthPage = useMemo(() => getMonth(data, monthKey(date)), [data, date])
   const weekPage = useMemo(() => getWeek(data, weekStartKey(date)), [data, date])
@@ -159,7 +217,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const shiftPeriod = useCallback((amount: number) => {
-    setDate((current) => shiftDateKey(current, view, amount))
+    setDate((current) => shiftDateKey(current, view === 'habits' || view === 'stats' ? 'day' : view, amount))
   }, [view])
 
   const goCurrent = useCallback(() => {
@@ -186,10 +244,27 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     commit({ ...current, weeks: { ...current.weeks, [weekStart]: { ...page, goals: update(page.goals) } } })
   }, [commit])
 
-  const addGoal = useCallback((scope: GoalScope, text: string, parentId?: string) => {
+  const addGoal = useCallback((scope: GoalScope, text: string, parentId?: string, categoryId?: string) => {
     const trimmed = text.trim()
     if (!trimmed) return
-    mutateGoals(scope, (goals) => [...goals, { id: uid(), text: trimmed, done: false, ...(parentId ? { parentId } : {}) }])
+    mutateGoals(scope, (goals) => [
+      ...goals,
+      { id: uid(), text: trimmed, done: false, ...(parentId ? { parentId } : {}), ...(categoryId ? { categoryId } : {}) },
+    ])
+  }, [mutateGoals])
+
+  const setGoalCategory = useCallback((scope: GoalScope, id: string, categoryId: string) => {
+    mutateGoals(scope, (goals) =>
+      goals.map((goal) => {
+        if (goal.id !== id) return goal
+        if (!categoryId) {
+          const next = { ...goal }
+          delete next.categoryId
+          return next
+        }
+        return { ...goal, categoryId }
+      }),
+    )
   }, [mutateGoals])
 
   const updateGoal = useCallback((scope: GoalScope, id: string, text: string) => {
@@ -203,6 +278,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [mutateGoals])
 
   const deleteGoal = useCallback((scope: GoalScope, id: string) => {
+    undoRef.current = dataRef.current
+    setUndoLabel('Goal deleted')
     mutateGoals(scope, (goals) => goals.filter((goal) => goal.id !== id))
   }, [mutateGoals])
 
@@ -268,7 +345,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [commit])
 
   const deleteDump = useCallback((id: string) => {
-    commit(
+    commitUndoable(
       withDay(dataRef.current, dateRef.current, (page) => ({
         ...page,
         dump: page.dump.filter((item) => item.id !== id),
@@ -276,8 +353,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           priority?.dumpId === id ? { ...priority, dumpId: undefined } : priority,
         ) as DayPage['priorities'],
       })),
+      'Item deleted',
     )
-  }, [commit])
+  }, [commitUndoable])
 
   const setPriorityText = useCallback((index: number, text: string) => {
     const trimmed = text.trim()
@@ -330,14 +408,15 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [commit])
 
   const clearPriority = useCallback((index: number) => {
-    commit(
+    commitUndoable(
       withDay(dataRef.current, dateRef.current, (page) => {
         const priorities = [...page.priorities] as DayPage['priorities']
         priorities[index] = null
         return { ...page, priorities }
       }),
+      'Priority cleared',
     )
-  }, [commit])
+  }, [commitUndoable])
 
   const promoteDump = useCallback((dumpId: string, slot?: number) => {
     const page = getDay(dataRef.current, dateRef.current)
@@ -365,6 +444,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     priority?: boolean
     sourceKind?: 'dump' | 'priority'
     sourceId?: string
+    categoryId?: string
+    recurringId?: string
   }) => {
     const current = dataRef.current
     const page = getDay(current, dateRef.current)
@@ -387,6 +468,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       priority: Boolean(input.priority),
       sourceKind: input.sourceKind,
       sourceId: input.sourceId,
+      categoryId: input.categoryId,
+      recurringId: input.recurringId,
     }
     commit(
       withDay(current, dateRef.current, (dayPage) => ({
@@ -444,10 +527,26 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [commit])
 
   const deleteBlock = useCallback((id: string) => {
+    commitUndoable(
+      withDay(dataRef.current, dateRef.current, (page) => {
+        const existing = page.blocks.find((block) => block.id === id)
+        const skipped = [...(page.skippedRecurring ?? [])]
+        if (existing?.recurringId && !skipped.includes(existing.recurringId)) skipped.push(existing.recurringId)
+        return {
+          ...page,
+          blocks: page.blocks.filter((block) => block.id !== id),
+          skippedRecurring: skipped,
+        }
+      }),
+      'Time box deleted',
+    )
+  }, [commitUndoable])
+
+  const markBlockDone = useCallback((id: string) => {
     commit(
       withDay(dataRef.current, dateRef.current, (page) => ({
         ...page,
-        blocks: page.blocks.filter((block) => block.id !== id),
+        blocks: page.blocks.map((block) => (block.id === id ? { ...block, done: true } : block)),
       })),
     )
   }, [commit])
@@ -479,6 +578,154 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const result = carryUnfinished(dataRef.current, dateRef.current)
     commit(result.data)
     return result.copied
+  }, [commit])
+
+  const addHabit = useCallback((name: string, categoryId?: string) => {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const current = dataRef.current
+    const habit: Habit = { id: uid(), name: trimmed, ...(categoryId ? { categoryId } : {}) }
+    commit({ ...current, habits: [...current.habits, habit] })
+  }, [commit])
+
+  const updateHabit = useCallback((id: string, name: string) => {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const current = dataRef.current
+    commit({ ...current, habits: current.habits.map((habit) => (habit.id === id ? { ...habit, name: trimmed } : habit)) })
+  }, [commit])
+
+  const deleteHabit = useCallback((id: string) => {
+    const current = dataRef.current
+    const habitLog: Record<string, string[]> = {}
+    for (const [date, ids] of Object.entries(current.habitLog)) {
+      habitLog[date] = ids.filter((habitId) => habitId !== id)
+    }
+    commitUndoable({ ...current, habits: current.habits.filter((habit) => habit.id !== id), habitLog }, 'Habit deleted')
+  }, [commitUndoable])
+
+  const toggleHabit = useCallback((habitId: string, date = dateRef.current) => {
+    const current = dataRef.current
+    const existing = current.habitLog[date] ?? []
+    const next = existing.includes(habitId) ? existing.filter((id) => id !== habitId) : [...existing, habitId]
+    commit({ ...current, habitLog: { ...current.habitLog, [date]: next } })
+  }, [commit])
+
+  const addCategory = useCallback((name: string, color: BlockColor) => {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const current = dataRef.current
+    const category: Category = { id: uid(), name: trimmed, color }
+    commit({ ...current, categories: [...current.categories, category] })
+  }, [commit])
+
+  const deleteCategory = useCallback((id: string) => {
+    const current = dataRef.current
+    if (current.categories.length <= 1) return
+    commitUndoable(
+      {
+        ...current,
+        categories: current.categories.filter((category) => category.id !== id),
+      },
+      'Category deleted',
+    )
+  }, [commitUndoable])
+
+  const addRecurring = useCallback((box: Omit<RecurringBox, 'id'>) => {
+    const current = dataRef.current
+    const created = { ...box, id: uid(), title: box.title.trim() || 'Repeating box' }
+    commit(applyRecurring({ ...current, recurring: [...current.recurring, created] }, dateRef.current))
+  }, [commit])
+
+  const deleteRecurring = useCallback((id: string) => {
+    const current = dataRef.current
+    commitUndoable({ ...current, recurring: current.recurring.filter((box) => box.id !== id) }, 'Repeating box removed')
+  }, [commitUndoable])
+
+  const applyDayPlan = useCallback((draft: DayPlanDraft) => {
+    const current = dataRef.current
+    const date = dateRef.current
+    let next = withDay(current, date, (page) => {
+      const priorities = [...page.priorities] as DayPage['priorities']
+      draft.priorities.forEach((text, index) => {
+        const trimmed = text.trim()
+        if (!trimmed || priorities[index]) return
+        priorities[index] = { id: uid(), text: trimmed, done: false }
+      })
+      return { ...page, priorities }
+    })
+    for (const block of draft.blocks) {
+      const page = getDay(next, date)
+      const durationMinutes = Math.max(30, block.durationMinutes)
+      if (
+        block.startMinutes < next.settings.dayStartMinutes ||
+        block.startMinutes + durationMinutes > next.settings.dayEndMinutes ||
+        !canPlace(page.blocks, { startMinutes: block.startMinutes, durationMinutes })
+      ) {
+        continue
+      }
+      const category = next.categories.find((item) => item.id === block.categoryId)
+      next = withDay(next, date, (dayPage) => ({
+        ...dayPage,
+        blocks: [
+          ...dayPage.blocks,
+          {
+            id: uid(),
+            title: block.title.trim() || 'Time box',
+            startMinutes: block.startMinutes,
+            durationMinutes,
+            color: category?.color ?? 'sage',
+            done: false,
+            priority: false,
+            categoryId: block.categoryId,
+          },
+        ],
+      }))
+    }
+    commit(next)
+  }, [commit])
+
+  const applyBreakdown = useCallback((scope: 'month' | 'week' | 'day', items: string[], parentId?: string) => {
+    const cleaned = items.map((item) => item.trim()).filter(Boolean)
+    if (cleaned.length === 0) return
+    if (scope === 'day') {
+      commit(
+        withDay(dataRef.current, dateRef.current, (page) => ({
+          ...page,
+          dump: [...page.dump, ...cleaned.map((text) => ({ id: uid(), text, done: false }))],
+        })),
+      )
+      return
+    }
+    const current = dataRef.current
+    const anchor = dateRef.current
+    if (scope === 'month') {
+      const month = monthKey(anchor)
+      const page = getMonth(current, month)
+      commit({
+        ...current,
+        months: {
+          ...current.months,
+          [month]: {
+            ...page,
+            goals: [...page.goals, ...cleaned.map((text) => ({ id: uid(), text, done: false, ...(parentId ? { parentId } : {}) }))],
+          },
+        },
+      })
+      return
+    }
+    const weekStart = weekStartKey(anchor)
+    const page = getWeek(current, weekStart)
+    commit({
+      ...current,
+      weeks: {
+        ...current.weeks,
+        [weekStart]: {
+          ...page,
+          goals: [...page.goals, ...cleaned.map((text) => ({ id: uid(), text, done: false, ...(parentId ? { parentId } : {}) }))],
+        },
+      },
+    })
   }, [commit])
 
   const value = useMemo<PlannerContextValue>(
@@ -519,6 +766,23 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       updateSettings,
       replaceData,
       carryOver,
+      nvidiaKey,
+      setNvidiaKey,
+      setGoalCategory,
+      addHabit,
+      updateHabit,
+      deleteHabit,
+      toggleHabit,
+      addCategory,
+      deleteCategory,
+      addRecurring,
+      deleteRecurring,
+      applyDayPlan,
+      applyBreakdown,
+      markBlockDone,
+      undoLabel,
+      undo,
+      dismissUndo,
     }),
     [
       ready,
@@ -555,6 +819,23 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       updateSettings,
       replaceData,
       carryOver,
+      nvidiaKey,
+      setNvidiaKey,
+      setGoalCategory,
+      addHabit,
+      updateHabit,
+      deleteHabit,
+      toggleHabit,
+      addCategory,
+      deleteCategory,
+      addRecurring,
+      deleteRecurring,
+      applyDayPlan,
+      applyBreakdown,
+      markBlockDone,
+      undoLabel,
+      undo,
+      dismissUndo,
     ],
   )
 

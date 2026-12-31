@@ -1,4 +1,20 @@
-import type { BlockColor, DayPage, MonthPage, PlannerData, Settings, TimeBlock, WeekPage, YearPage } from './types'
+import type { BlockColor, Category, DayPage, Habit, MonthPage, PlannerData, Settings, TimeBlock, WeekPage, YearPage } from './types'
+
+export const DEFAULT_NVIDIA_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b'
+
+export const DEFAULT_CATEGORIES: Category[] = [
+  { id: 'work', name: 'Work', color: 'ink' },
+  { id: 'study', name: 'Study', color: 'ochre' },
+  { id: 'family', name: 'Family', color: 'rose' },
+  { id: 'health', name: 'Health', color: 'sage' },
+  { id: 'faith', name: 'Faith', color: 'teal' },
+]
+
+export const DEFAULT_HABITS: Habit[] = [
+  { id: 'habit-cfa', name: 'CFA study', categoryId: 'study' },
+  { id: 'habit-exercise', name: 'Exercise', categoryId: 'health' },
+  { id: 'habit-teach', name: 'Teach Joshi', categoryId: 'family' },
+]
 
 export const SLOT_MINUTES = 30
 export const BLOCK_COLORS: BlockColor[] = ['sage', 'clay', 'ink', 'ochre', 'rose', 'teal']
@@ -69,6 +85,11 @@ export function defaultSettings(): Settings {
     dayEndMinutes: 23 * 60,
     theme: 'system',
     remindersEnabled: false,
+    nvidiaModel: DEFAULT_NVIDIA_MODEL,
+    nvidiaProxyUrl: '',
+    planReminderEnabled: false,
+    planReminderMinutes: 8 * 60,
+    focusMinutes: 25,
   }
 }
 
@@ -78,6 +99,7 @@ export function emptyDay(date: string): DayPage {
     dump: [],
     priorities: [null, null, null],
     blocks: [],
+    skippedRecurring: [],
   }
 }
 
@@ -89,6 +111,10 @@ export function defaultData(): PlannerData {
     years: {},
     months: {},
     weeks: {},
+    categories: DEFAULT_CATEGORIES.map((category) => ({ ...category })),
+    habits: DEFAULT_HABITS.map((habit) => ({ ...habit })),
+    habitLog: {},
+    recurring: [],
   }
 }
 

@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type PointerEvent } from 'react'
+import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import type { DragPayload } from '../types'
 import { BoxIcon, CloseIcon, GripIcon, StarIcon } from './Icons'
@@ -51,7 +52,10 @@ export function BrainDump({ onDragStart, onNotice }: Props) {
         </button>
       </form>
       {day.dump.length === 0 ? (
-        <p className="empty">Nothing here yet. Start with whatever is loudest.</p>
+        <div className="empty-state">
+          <strong>Nothing here yet</strong>
+          <span>Start with whatever is loudest. Pin three priorities, then give them a time.</span>
+        </div>
       ) : (
         <ul className="item-list">
           {day.dump.map((item) => (
@@ -103,7 +107,13 @@ export function BrainDump({ onDragStart, onNotice }: Props) {
                   onClick={() => {
                     const placed = placeOnTimeline({ kind: 'dump', id: item.id, text: item.text, priority: false })
                     onNotice(placed ? `Boxed “${item.text}”.` : 'No free hour left on today’s timeline.')
-                    if (placed) document.getElementById('timeline-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    if (placed) {
+                      haptic()
+                      document.getElementById('timeline-panel')?.scrollIntoView({
+                        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+                        block: 'start',
+                      })
+                    }
                   }}
                 >
                   <BoxIcon />
@@ -122,7 +132,10 @@ export function BrainDump({ onDragStart, onNotice }: Props) {
                   type="button"
                   className="icon-btn"
                   aria-label={`Delete ${item.text}`}
-                  onClick={() => deleteDump(item.id)}
+                  onClick={() => {
+                    deleteDump(item.id)
+                    haptic()
+                  }}
                 >
                   <CloseIcon />
                 </button>

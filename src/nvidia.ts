@@ -1,0 +1,184 @@
+import type { DayPlanDraft, PlannerData, Settings } from './types'
+import { fitPlanBlocks } from './follow'
+import { formatMinutes, getDay } from './time'
+
+const NVIDIA_CHAT_URL = 'https://integrate.api.nvidia.com/v1/chat/completions'
+
+export class AiError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'AiError'
+  }
+}
+
+type ChatMessage = { role: 'system' | 'user'; content: string }
+
+function endpoint(settings: Settings): string {
+  const proxy = settings.nvidiaProxyUrl.trim().replace(/\/$/, '')
+  if (!proxy) return NVIDIA_CHAT_URL
+  return proxy.endsWith('/v1/chat/completions') ? proxy : `${proxy}/v1/chat/completions`
+}
+
+function extractJson(text: string): unknown {
+  const trimmed = text.trim()
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/)
+  const source = fenced?.[1] ?? trimmed
+  const start = source.indexOf('{')
+  const end = source.lastIndexOf('}')
+  if (start < 0 || end <= start) throw new AiError('The model did not return a usable plan.')
+  return JSON.parse(source.slice(start, end + 1)) as unknown
+}
+
+function mockReply(kind: string): unknown {
+  if (kind === 'day-plan') {
+    return {
+      priorities: ['Review the job pipeline', 'Study one CFA reading', 'Teach Joshi for 30 minutes'],
+      blocks: [
+        { title: 'CFA study', startMinutes: 9 * 60, durationMinutes: 90 },
+        { title: 'Teach Joshi', startMinutes: 16 * 60, durationMinutes: 30 },
+      ],
+    }
+  }
+  if (kind === 'breakdown') {
+    return { items: ['Choose the next concrete step', 'Block two focused sessions', 'Review progress on Friday'] }
+  }
+  return { improvement: 'Protect one uninterrupted study block before noon.' }
+}
+
+export async function askNemotron(
+  settings: Settings,
+  apiKey: string,
+  kind: string,
+  messages: ChatMessage[],
+): Promise<unknown> {
+  const key = apiKey.trim()
+  if (!key) {
+    throw new AiError('Add your NVIDIA API key in Settings. The planner still works without it.')
+  }
+  if (key === 'mock') return mockReply(kind)
+
+  let response: Response
+  try {
+    response = await fetch(endpoint(settings), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: settings.nvidiaModel.trim() || 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        temperature: 0.3,
+        max_tokens: 900,
+        messages,
+      }),
+    })
+  } catch {
+    throw new AiError(
+      settings.nvidiaProxyUrl.trim()
+        ? 'The AI proxy could not be reached. Check the proxy URL in Settings.'
+        : 'The browser blocked the NVIDIA request. Add the proxy URL from the README in Settings.',
+    )
+  }
+
+  if (!response.ok) {
+    throw new AiError(`NVIDIA returned ${response.status}. Check the key, model id, and proxy URL.`)
+  }
+
+  const payload = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> }
+  const content = payload.choices?.[0]?.message?.content
+  if (!content) throw new AiError('The model returned an empty reply.')
+  try {
+    return extractJson(content)
+  } catch (error) {
+    if (error instanceof AiError) throw error
+    throw new AiError('The model reply could not be read as a plan.')
+  }
+}
+
+export async function suggestDayPlan(data: PlannerData, date: string, apiKey: string): Promise<DayPlanDraft> {
+  const page = getDay(data, date)
+  const raw = await askNemotron(data.settings, apiKey, 'day-plan', [
+    {
+      role: 'system',
+      content:
+        'You help a person plan one day. Reply with JSON only: {"priorities":["","",""],"blocks":[{"title":"","startMinutes":0,"durationMinutes":30}]}. Use at most 3 priorities. startMinutes and durationMinutes are minutes from midnight, in 30-minute steps. Do not overlap existing blocks. Stay inside the day hours.',
+    },
+    {
+      role: 'user',
+      content: JSON.stringify({
+        date,
+        dayStart: formatMinutes(data.settings.dayStartMinutes),
+        dayEnd: formatMinutes(data.settings.dayEndMinutes),
+        dayStartMinutes: data.settings.dayStartMinutes,
+        dayEndMinutes: data.settings.dayEndMinutes,
+        dump: page.dump.filter((item) => !item.done).map((item) => item.text),
+        priorities: page.priorities.map((item) => item?.text ?? null),
+        blocks: page.blocks.map((block) => ({
+          title: block.title,
+          startMinutes: block.startMinutes,
+          durationMinutes: block.durationMinutes,
+        })),
+        weekGoals: data.weeks,
+        monthGoals: data.months,
+      }),
+    },
+  ])
+  const row = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const priorities = Array.isArray(row.priorities) ? row.priorities.map((item) => String(item).trim()).filter(Boolean) : []
+  const blocks = Array.isArray(row.blocks)
+    ? row.blocks.flatMap((item) => {
+        if (!item || typeof item !== 'object') return []
+        const block = item as Record<string, unknown>
+        const title = String(block.title ?? '').trim()
+        const startMinutes = Number(block.startMinutes)
+        const durationMinutes = Number(block.durationMinutes)
+        if (!title || !Number.isFinite(startMinutes) || !Number.isFinite(durationMinutes)) return []
+        return [{ title, startMinutes, durationMinutes }]
+      })
+    : []
+  return {
+    priorities: [priorities[0] ?? '', priorities[1] ?? '', priorities[2] ?? ''],
+    blocks: fitPlanBlocks(data, date, blocks),
+  }
+}
+
+export async function suggestBreakdown(
+  data: PlannerData,
+  apiKey: string,
+  input: { level: 'year' | 'month' | 'week'; text: string; target: string },
+): Promise<string[]> {
+  const raw = await askNemotron(data.settings, apiKey, 'breakdown', [
+    {
+      role: 'system',
+      content:
+        'Break one planning goal into the next smaller horizon. Reply with JSON only: {"items":["",""]}. Return 2 to 4 short items.',
+    },
+    {
+      role: 'user',
+      content: JSON.stringify(input),
+    },
+  ])
+  const row = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const items = Array.isArray(row.items) ? row.items.map((item) => String(item).trim()).filter(Boolean) : []
+  if (items.length === 0) throw new AiError('The model did not suggest any next steps.')
+  return items.slice(0, 4)
+}
+
+export async function suggestReview(
+  data: PlannerData,
+  apiKey: string,
+  input: { scope: 'day' | 'week'; summary: unknown },
+): Promise<string> {
+  const raw = await askNemotron(data.settings, apiKey, 'review', [
+    {
+      role: 'system',
+      content:
+        'Read the completion summary and suggest one practical improvement. Reply with JSON only: {"improvement":""}.',
+    },
+    { role: 'user', content: JSON.stringify(input) },
+  ])
+  const row = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const improvement = String(row.improvement ?? '').trim()
+  if (!improvement) throw new AiError('The model did not suggest an improvement.')
+  return improvement
+}

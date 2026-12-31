@@ -1,6 +1,7 @@
 import { usePlanner } from '../PlannerContext'
 import { dayCompletion, daysInMonth, getMonth, monthKey, todayKey, yearKey } from '../time'
 import { GoalList } from './GoalList'
+import type { GoalItem } from '../types'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -23,18 +24,19 @@ function monthProgress(data: ReturnType<typeof usePlanner>['data'], month: strin
   return { ratio: score / planned, label: planned === 1 ? '1 planned day' : `${planned} planned days` }
 }
 
-export function YearView() {
+export function YearView({ onBreakDown }: { onBreakDown: (goal: GoalItem) => void }) {
   const { data, date, yearPage, openMonth } = usePlanner()
   const year = yearKey(date)
   const currentMonth = monthKey(todayKey())
 
   return (
-    <div className="horizon-stack">
+    <div className="horizon-stack year-layout">
       <GoalList
         scope="year"
         heading="Year goals"
         lead="Set the year’s direction. Check a goal off when it is done."
         goals={yearPage.goals}
+        onBreakDown={onBreakDown}
       />
       <section className="panel" aria-labelledby="year-months-heading">
         <div className="panel-head">

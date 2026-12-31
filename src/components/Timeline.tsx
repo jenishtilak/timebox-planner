@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import {
   SLOT_MINUTES,
@@ -106,7 +107,10 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
       startMinutes,
       durationMinutes,
     })
-    if (created) onCreated(created.id)
+    if (created) {
+      haptic()
+      onCreated(created.id)
+    }
   }
 
   function onSlotPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
@@ -138,7 +142,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
       }
       setDraft({ startSlot: gesture.slot, endSlot: gesture.slot })
       setActive(true)
-      navigator.vibrate?.(12)
+      haptic()
     }, LONG_PRESS_MS)
   }
 
@@ -261,6 +265,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
         startMinutes: moved.startMinutes,
         durationMinutes: moved.durationMinutes,
       })
+      haptic()
     }
 
     setDraft(null)
@@ -287,6 +292,12 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
         Tap a slot for 30 minutes, or press and drag to box a longer stretch. Drag a block to move it, and use the
         handles to resize.
       </p>
+      {visibleBlocks.length === 0 ? (
+        <div className="empty-state timeline-empty">
+          <strong>The day is still open</strong>
+          <span>Tap a time to place a 30-minute box, or drag a priority onto the schedule.</span>
+        </div>
+      ) : null}
       <div className="timeline-scroll">
         <div
           ref={timelineRef}

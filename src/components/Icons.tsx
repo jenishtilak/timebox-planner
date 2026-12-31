@@ -53,6 +53,48 @@ export function GearIcon() {
   )
 }
 
+export function NavIcon({ name }: { name: 'year' | 'month' | 'week' | 'day' | 'habits' | 'stats' }) {
+  const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      {name === 'year' ? (
+        <>
+          <rect x="4" y="5" width="16" height="15" rx="2.5" {...common} />
+          <path d="M8 3.5v3M16 3.5v3M4 10h16" {...common} />
+        </>
+      ) : null}
+      {name === 'month' ? (
+        <>
+          <rect x="4" y="5" width="16" height="15" rx="2.5" {...common} />
+          <path d="M8 3.5v3M16 3.5v3M4 10h16M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01" {...common} />
+        </>
+      ) : null}
+      {name === 'week' ? (
+        <>
+          <rect x="3.5" y="6" width="17" height="13" rx="2.5" {...common} />
+          <path d="M8 6v13M12 6v13M16 6v13" {...common} />
+        </>
+      ) : null}
+      {name === 'day' ? (
+        <>
+          <circle cx="12" cy="12" r="7.5" {...common} />
+          <path d="M12 8v4.2l2.6 1.6" {...common} />
+        </>
+      ) : null}
+      {name === 'habits' ? (
+        <>
+          <path d="M12 20s-6.5-4.1-6.5-8.4A3.6 3.6 0 0 1 12 8.2a3.6 3.6 0 0 1 6.5 3.4C18.5 15.9 12 20 12 20z" {...common} />
+        </>
+      ) : null}
+      {name === 'stats' ? (
+        <>
+          <path d="M5 19V11M12 19V6M19 19v-5" {...common} />
+        </>
+      ) : null}
+    </svg>
+  )
+}
+
 export function ChevronIcon({ dir }: { dir: 'left' | 'right' }) {
   return (
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">

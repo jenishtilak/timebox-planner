@@ -2,8 +2,8 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import { usePlanner } from '../PlannerContext'
 import { requestReminderPermission } from '../reminders'
 import { downloadBackup } from '../storage'
-import { formatHourChoice, hourOptions } from '../time'
-import type { ThemePreference } from '../types'
+import { DEFAULT_NVIDIA_MODEL, formatHourChoice, formatMinutes, hourOptions } from '../time'
+import type { BlockColor, ThemePreference } from '../types'
 
 type Props = {
   onClose: () => void
@@ -11,9 +11,12 @@ type Props = {
 }
 
 export function SettingsSheet({ onClose, onNotice }: Props) {
-  const { data, updateSettings, replaceData } = usePlanner()
+  const { data, nvidiaKey, setNvidiaKey, updateSettings, replaceData, addCategory, deleteCategory } = usePlanner()
   const fileRef = useRef<HTMLInputElement>(null)
   const [importError, setImportError] = useState('')
+  const [keyDraft, setKeyDraft] = useState(nvidiaKey)
+  const [categoryName, setCategoryName] = useState('')
+  const [categoryColor, setCategoryColor] = useState<BlockColor>('sage')
   const startChoices = hourOptions(0, 22)
   const endChoices = hourOptions(1, 24)
 
@@ -32,6 +35,16 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
     if (permission === 'denied') onNotice('Notifications are blocked. Timebox will still show an in-app reminder.')
     if (permission === 'unsupported') onNotice('This browser cannot show system notifications. In-app reminders still work.')
     if (permission === 'default') updateSettings({ remindersEnabled: false })
+  }
+
+  async function onPlanReminder(enabled: boolean) {
+    if (!enabled) {
+      updateSettings({ planReminderEnabled: false })
+      return
+    }
+    const permission = await requestReminderPermission()
+    updateSettings({ planReminderEnabled: permission === 'granted' || permission === 'unsupported' ? true : permission !== 'denied' })
+    if (permission === 'denied') onNotice('Notifications are blocked, so the daily plan reminder cannot appear.')
   }
 
   async function onImport(event: ChangeEvent<HTMLInputElement>) {
@@ -106,6 +119,19 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
             </select>
           </label>
         </div>
+        <label className="field">
+          <span>Focus length</span>
+          <select
+            value={data.settings.focusMinutes}
+            onChange={(event) => updateSettings({ focusMinutes: Number(event.target.value) })}
+          >
+            {[15, 25, 45, 50].map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {minutes} minutes
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="toggle-row">
           <input
             type="checkbox"
@@ -114,10 +140,94 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
           />
           <span>Remind me when a time box starts</span>
         </label>
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            checked={data.settings.planReminderEnabled}
+            onChange={(event) => void onPlanReminder(event.target.checked)}
+          />
+          <span>Remind me to plan the day</span>
+        </label>
+        <label className="field">
+          <span>Plan reminder time</span>
+          <select
+            value={data.settings.planReminderMinutes}
+            onChange={(event) => updateSettings({ planReminderMinutes: Number(event.target.value) })}
+          >
+            {hourOptions(5, 21).map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {formatMinutes(minutes)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>NVIDIA API key</span>
+          <input
+            type="password"
+            value={keyDraft}
+            autoComplete="off"
+            aria-label="NVIDIA API key"
+            onChange={(event) => setKeyDraft(event.target.value)}
+            onBlur={() => setNvidiaKey(keyDraft)}
+          />
+        </label>
+        <label className="field">
+          <span>Nemotron model id</span>
+          <input
+            value={data.settings.nvidiaModel}
+            aria-label="Nemotron model id"
+            onChange={(event) => updateSettings({ nvidiaModel: event.target.value })}
+          />
+        </label>
+        <label className="field">
+          <span>AI proxy URL</span>
+          <input
+            value={data.settings.nvidiaProxyUrl}
+            placeholder="https://your-worker.workers.dev"
+            aria-label="AI proxy URL"
+            onChange={(event) => updateSettings({ nvidiaProxyUrl: event.target.value })}
+          />
+        </label>
         <p className="fine-print">
-          Reminders use your browser’s notification permission. They work best while the planner is open or installed on
-          your home screen.
+          The NVIDIA key stays on this device and is not included in backups. Default model: {DEFAULT_NVIDIA_MODEL}.
+          Browsers cannot call NVIDIA directly, so paste the proxy URL after deploying the worker in the README. The planner works without a key.
         </p>
+        <div className="panel-head">
+          <h2>Categories</h2>
+        </div>
+        <ul className="stat-list">
+          {data.categories.map((category) => (
+            <li key={category.id}>
+              <span className={`category-dot color-${category.color}`} />
+              <span>{category.name}</span>
+              <button type="button" className="text-btn" onClick={() => deleteCategory(category.id)}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form
+          className="composer"
+          onSubmit={(event) => {
+            event.preventDefault()
+            addCategory(categoryName, categoryColor)
+            setCategoryName('')
+          }}
+        >
+          <input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder="Add a category" aria-label="Add a category" />
+          <select value={categoryColor} aria-label="Category color" onChange={(event) => setCategoryColor(event.target.value as BlockColor)}>
+            <option value="sage">Sage</option>
+            <option value="clay">Clay</option>
+            <option value="ink">Ink</option>
+            <option value="ochre">Ochre</option>
+            <option value="rose">Rose</option>
+            <option value="teal">Teal</option>
+          </select>
+          <button type="submit" className="primary-btn">
+            Add
+          </button>
+        </form>
         <div className="sheet-actions stacked">
           <button type="button" className="ghost-btn" onClick={() => downloadBackup(data)}>
             Export backup
@@ -128,7 +238,7 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(event) => void onImport(event)} />
         </div>
         {importError ? <p className="error-text">{importError}</p> : null}
-        <p className="fine-print">Everything stays on this device. Export a JSON file whenever you want a spare copy.</p>
+        <p className="fine-print">Planner data stays on this device. Export a JSON file whenever you want a spare copy.</p>
       </div>
     </div>
   )

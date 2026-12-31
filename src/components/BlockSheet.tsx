@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import { BLOCK_COLORS, SLOT_MINUTES, formatMinutes, slotCount, slotToMinutes } from '../time'
 import type { BlockColor } from '../types'
@@ -6,9 +7,10 @@ import type { BlockColor } from '../types'
 type Props = {
   blockId: string
   onClose: () => void
+  onFocus: (blockId: string) => void
 }
 
-export function BlockSheet({ blockId, onClose }: Props) {
+export function BlockSheet({ blockId, onClose, onFocus }: Props) {
   const { data, day, updateBlock, deleteBlock, toggleBlock } = usePlanner()
   const block = day.blocks.find((item) => item.id === blockId)
   const [title, setTitle] = useState(block?.title ?? '')
@@ -16,6 +18,7 @@ export function BlockSheet({ blockId, onClose }: Props) {
   const [startMinutes, setStartMinutes] = useState(block?.startMinutes ?? data.settings.dayStartMinutes)
   const [durationMinutes, setDurationMinutes] = useState(block?.durationMinutes ?? SLOT_MINUTES)
   const [priority, setPriority] = useState(block?.priority ?? false)
+  const [categoryId, setCategoryId] = useState(block?.categoryId ?? '')
 
   if (!block) return null
 
@@ -26,12 +29,14 @@ export function BlockSheet({ blockId, onClose }: Props) {
 
   function save() {
     if (!block) return
+    const category = data.categories.find((item) => item.id === categoryId)
     updateBlock(block.id, {
       title,
-      color,
+      color: category?.color ?? color,
       startMinutes,
       durationMinutes,
       priority,
+      categoryId: categoryId || undefined,
     })
     onClose()
   }
@@ -71,6 +76,17 @@ export function BlockSheet({ blockId, onClose }: Props) {
             </select>
           </label>
         </div>
+        <label className="field">
+          <span>Category</span>
+          <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+            <option value="">No category</option>
+            {data.categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <fieldset className="swatches">
           <legend>Color</legend>
           {BLOCK_COLORS.map((value) => (
@@ -92,12 +108,23 @@ export function BlockSheet({ blockId, onClose }: Props) {
           <input type="checkbox" checked={block.done} onChange={() => toggleBlock(block.id)} />
           <span>Mark done</span>
         </label>
+        <button
+          type="button"
+          className="ghost-btn"
+          onClick={() => {
+            onFocus(block.id)
+            onClose()
+          }}
+        >
+          Start focus timer
+        </button>
         <div className="sheet-actions">
           <button
             type="button"
             className="danger-btn"
             onClick={() => {
               deleteBlock(block.id)
+              haptic()
               onClose()
             }}
           >

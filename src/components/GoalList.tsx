@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import type { GoalItem } from '../types'
 import { CloseIcon } from './Icons'
@@ -12,18 +13,20 @@ type Props = {
   goals: GoalItem[]
   parents?: ParentOption[]
   parentLabel?: string
+  onBreakDown?: (goal: GoalItem) => void
 }
 
-export function GoalList({ scope, heading, lead, goals, parents, parentLabel }: Props) {
-  const { addGoal, updateGoal, toggleGoal, deleteGoal, setGoalParent } = usePlanner()
+export function GoalList({ scope, heading, lead, goals, parents, parentLabel, onBreakDown }: Props) {
+  const { data, addGoal, updateGoal, toggleGoal, deleteGoal, setGoalParent, setGoalCategory } = usePlanner()
   const [draft, setDraft] = useState('')
   const [parentId, setParentId] = useState('')
+  const [categoryId, setCategoryId] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingText, setEditingText] = useState('')
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    addGoal(scope, draft, parentId || undefined)
+    addGoal(scope, draft, parentId || undefined, categoryId || undefined)
     setDraft('')
   }
 
@@ -39,11 +42,17 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel }: 
       </div>
       <p className="panel-lead">{lead}</p>
       <ul className="goal-list">
-        {goals.length === 0 ? <li className="empty">No goals yet.</li> : null}
+        {goals.length === 0 ? (
+          <li className="empty-state">
+            <strong>No goals yet</strong>
+            <span>Add one below. You can link it later and break it into the next smaller horizon.</span>
+          </li>
+        ) : null}
         {goals.map((goal) => {
           const linked = parents?.find((parent) => parent.id === goal.parentId)
+          const category = data.categories.find((item) => item.id === goal.categoryId)
           return (
-            <li key={goal.id} className={`goal-item${goal.done ? ' done' : ''}`}>
+            <li key={goal.id} className={`goal-item${goal.done ? ' done' : ''}${category ? ` cat-${category.color}` : ''}`}>
               <button
                 type="button"
                 className="check"
@@ -79,6 +88,24 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel }: 
                     {goal.text}
                   </button>
                 )}
+                <label className="goal-link">
+                  <span>Category</span>
+                  <select
+                    value={goal.categoryId ?? ''}
+                    aria-label={`Category for ${goal.text}`}
+                    onChange={(event) => setGoalCategory(scope, goal.id, event.target.value)}
+                  >
+                    <option value="">No category</option>
+                    {data.categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" className="text-btn goal-break" onClick={() => onBreakDown?.(goal)}>
+                  Break down
+                </button>
                 {parents && scope !== 'year' ? (
                   <label className="goal-link">
                     <span>{parentLabel}</span>
@@ -99,9 +126,19 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel }: 
                   <p className="goal-linked">{linked.text}</p>
                 ) : null}
               </div>
-              <button type="button" className="icon-btn" aria-label={`Delete ${goal.text}`} onClick={() => deleteGoal(scope, goal.id)}>
-                <CloseIcon />
-              </button>
+              <div className="goal-actions">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Delete ${goal.text}`}
+                  onClick={() => {
+                    deleteGoal(scope, goal.id)
+                    haptic()
+                  }}
+                >
+                  <CloseIcon />
+                </button>
+              </div>
             </li>
           )
         })}
@@ -123,6 +160,14 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel }: 
             ))}
           </select>
         ) : null}
+        <select value={categoryId} aria-label="Goal category" onChange={(event) => setCategoryId(event.target.value)}>
+          <option value="">No category</option>
+          {data.categories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.name}
+            </option>
+          ))}
+        </select>
         <button type="submit" className="primary-btn">
           Add
         </button>
