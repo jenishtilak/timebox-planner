@@ -168,6 +168,14 @@ export function formatMonthLabel(month: string): string {
   })
 }
 
+/** Compact week range without the year, for narrow headers: "Dec 28 – Jan 3". */
+export function formatWeekLabelShort(weekStart: string): string {
+  const endDate = parseDateKey(addDays(weekStart, 6))
+  const start = parseDateKey(weekStart).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  const finish = endDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return start + ' – ' + finish
+}
+
 export function formatWeekLabel(weekStart: string): string {
   const end = addDays(weekStart, 6)
   const startDate = parseDateKey(weekStart)

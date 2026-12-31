@@ -2,8 +2,10 @@ import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import {
   formatDayLabel,
+  formatLongDay,
   formatMonthLabel,
   formatWeekLabel,
+  formatWeekLabelShort,
   monthKey,
   todayKey,
   weekStartKey,
@@ -15,6 +17,21 @@ import type { PlannerView } from '../types'
 
 type Props = {
   onOpenSettings: () => void
+}
+
+function greeting(): string {
+  const hour = new Date().getHours()
+  if (hour < 5) return 'Up late? Plan tomorrow'
+  if (hour < 12) return 'Good morning'
+  if (hour < 17) return 'Good afternoon'
+  return 'Good evening'
+}
+
+function heroDate(view: PlannerView, date: string): string {
+  if (view === 'year') return yearKey(date)
+  if (view === 'month') return formatMonthLabel(monthKey(date))
+  if (view === 'week') return formatWeekLabel(weekStartKey(date))
+  return formatLongDay(date)
 }
 
 const VIEWS: Array<{ id: PlannerView; label: string }> = [
@@ -68,9 +85,17 @@ export function Header({ onOpenSettings }: Props) {
   return (
     <header className="app-header">
       <div className="brand-row">
-        <div>
-          <p className="brand-kicker">{KICKER[view]}</p>
-          <h1>Timebox</h1>
+        <div className="brand-title">
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 7.5V12l3 2" />
+            </svg>
+          </span>
+          <div>
+            <p className="brand-kicker">{KICKER[view]}</p>
+            <h1>Timebox</h1>
+          </div>
         </div>
         <div className="header-actions">
           <SyncChip onOpenSettings={onOpenSettings} />
@@ -79,6 +104,8 @@ export function Header({ onOpenSettings }: Props) {
           </button>
         </div>
       </div>
+      <p className="hero-greeting">{greeting()}</p>
+      <p className="hero-date">{heroDate(view, date)}</p>
       <div className="view-switch header-switch" role="tablist" aria-label="Planner view">
         {VIEWS.map((item) => (
           <button
@@ -124,7 +151,16 @@ export function Header({ onOpenSettings }: Props) {
             </label>
           ) : (
             <div className="date-picker period-label">
-              <span>{periodLabel}</span>
+              {view === 'week' ? (
+                <>
+                  <span className="label-full">{periodLabel}</span>
+                  <span className="label-short" aria-hidden="true">
+                    {formatWeekLabelShort(weekStartKey(date))}
+                  </span>
+                </>
+              ) : (
+                <span>{periodLabel}</span>
+              )}
             </div>
           )}
           <button

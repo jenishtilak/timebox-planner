@@ -18,8 +18,8 @@ export default defineConfig({
         name: 'Timebox Planner',
         short_name: 'Timebox',
         description: 'A calm daily timeboxing planner for brain dump, top priorities, and a 30-minute schedule.',
-        theme_color: '#f4efe6',
-        background_color: '#f4efe6',
+        theme_color: '#5b3df0',
+        background_color: '#f3f1fb',
         display: 'standalone',
         start_url: base,
         scope: base,
@@ -44,6 +44,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        cacheId: 'timebox-planner-v3',
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         navigateFallback: `${base}index.html`,
       },

@@ -15,12 +15,32 @@ export function DaySummary({ onNotice, onReview }: Props) {
   const boxed = day.blocks.reduce((sum, block) => sum + block.durationMinutes, 0)
   const boxedDone = day.blocks.filter((block) => block.done).reduce((sum, block) => sum + block.durationMinutes, 0)
   const dumpDone = day.dump.filter((item) => item.done).length
+  const blocksDone = day.blocks.filter((block) => block.done).length
+  const totalCount = priorities.length + day.blocks.length
+  const doneCount = prioritiesDone + blocksDone
+  const completion = totalCount ? Math.round((doneCount / totalCount) * 100) : 0
 
   return (
     <section className="panel summary-panel" aria-labelledby="summary-heading">
       <div className="panel-head">
         <p className="eyebrow">04</p>
         <h2 id="summary-heading">End of day</h2>
+      </div>
+      <div className="summary-hero">
+        <div
+          className="progress-ring"
+          style={{ ['--p' as string]: String(completion) }}
+          role="img"
+          aria-label={completion + '% of the day complete'}
+        >
+          <span>{completion}%</span>
+        </div>
+        <div className="summary-hero-text">
+          <strong>{completion === 100 && totalCount > 0 ? 'All done for today' : 'Day completion'}</strong>
+          <span>
+            {doneCount} of {totalCount} priorities and time boxes finished
+          </span>
+        </div>
       </div>
       <div className="summary-grid">
         <div>
