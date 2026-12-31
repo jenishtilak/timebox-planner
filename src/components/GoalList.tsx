@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { haptic } from '../haptic'
+import { goalChipCounts } from '../analytics'
 import { usePlanner } from '../PlannerContext'
 import type { GoalItem } from '../types'
 import { CloseIcon } from './Icons'
@@ -23,6 +24,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
   const [categoryId, setCategoryId] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingText, setEditingText] = useState('')
+  const chipCounts = goalChipCounts(data, goals)
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -41,6 +43,19 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
         <h2 id={`${scope}-goals-heading`}>{heading}</h2>
       </div>
       <p className="panel-lead">{lead}</p>
+      {chipCounts.length > 0 ? (
+        <ul className="goal-chips" aria-label="Goals by category">
+          {chipCounts.map((chip) => (
+            <li key={chip.id} className="goal-chip">
+              <span
+                className="category-dot"
+                style={{ background: chip.color === 'none' ? 'var(--muted)' : chip.color === 'ink' ? 'var(--inkblue)' : 'var(--' + chip.color + ')' }}
+              />
+              {chip.name} <strong>{chip.count}</strong>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <ul className="goal-list">
         {goals.length === 0 ? (
           <li className="empty-state">

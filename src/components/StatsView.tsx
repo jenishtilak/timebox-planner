@@ -1,4 +1,5 @@
 import { usePlanner } from '../PlannerContext'
+import { AnalyticsPanels } from './AnalyticsPanels'
 import { dayStats, habitStreak, hoursByCategory, recentWeekStarts, weekDates } from '../follow'
 import { hoursFromMinutes, todayKey, weekStartKey } from '../time'
 
@@ -23,7 +24,8 @@ export function StatsView() {
   const maxRate = Math.max(0.01, ...trend.map((item) => item.rate))
 
   return (
-    <div className="horizon-stack stats-layout">
+    <div className="horizon-stack stats-layout analytics-layout">
+      <AnalyticsPanels />
       <section className="panel">
         <div className="panel-head">
           <h2>This week</h2>
