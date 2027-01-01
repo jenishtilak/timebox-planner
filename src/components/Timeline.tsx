@@ -23,6 +23,8 @@ const SLOT_HEIGHT = 62
 const LONG_PRESS_MS = 360
 
 type Props = {
+  aiActionRef?: (element: HTMLDivElement | null) => void
+  aiPanelRef?: (element: HTMLDivElement | null) => void
   dropMinutes: number | null
   onOpenBlock: (id: string) => void
   onCreated: (id: string) => void
@@ -36,7 +38,7 @@ type Gesture =
   | { kind: 'moving'; id: string; pointerId: number; grabOffset: number; duration: number }
   | { kind: 'resizing'; id: string; edge: 'start' | 'end'; pointerId: number }
 
-export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
+export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiPanelRef }: Props) {
   const { data, date, day, addBlock, updateBlock, toggleBlock } = usePlanner()
   const isMissed = (block: TimeBlock) => {
     if (block.done || block.travel) return false
@@ -297,15 +299,21 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
 
   return (
     <section className="panel timeline-panel" id="timeline-panel" aria-labelledby="timeline-heading">
-      <div className="panel-head">
-        <p className="eyebrow">03</p>
-        <h2 id="timeline-heading">Daily schedule</h2>
+      <div className="timeline-header-row">
+        <div className="timeline-header-main">
+          <div className="panel-head">
+            <p className="eyebrow">03</p>
+            <h2 id="timeline-heading">Daily schedule</h2>
+          </div>
+          <BlockedHoursSummary dates={[date]} period="day" />
+        </div>
+        {aiActionRef ? <div className="day-schedule-ai-action" ref={aiActionRef} /> : null}
       </div>
-      <p className="panel-lead">
+      {aiPanelRef ? <div className="day-schedule-ai-content" ref={aiPanelRef} /> : null}
+      <p className="panel-lead timeline-instructions">
         Tap a slot for 30 minutes, or press and drag to box a longer stretch. Drag a block to move it, and use the
         handles to resize.
       </p>
-      <BlockedHoursSummary dates={[date]} period="day" />
       {day.blocks.length > 0 ? (
         <details className="day-box-list" open>
           <summary>Existing time boxes ({day.blocks.length})</summary>

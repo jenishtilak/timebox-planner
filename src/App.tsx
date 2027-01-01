@@ -1,3 +1,4 @@
+import { useState as useDayState } from 'react'
 import { TravelView } from './components/TravelView'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from 'react'
 import { PlannerProvider, usePlanner } from './PlannerContext'
@@ -57,6 +58,8 @@ function resolveTheme(preference: 'light' | 'dark' | 'system'): 'light' | 'dark'
 }
 
 function PlannerApp() {
+  const [dayAiAction, setDayAiAction] = useDayState<HTMLDivElement | null>(null)
+  const [dayAiPanel, setDayAiPanel] = useDayState<HTMLDivElement | null>(null)
   const planner = usePlanner()
   const {
     ready,
@@ -484,11 +487,14 @@ function PlannerApp() {
                 <Priorities dropSlot={dropSlot} onDragStart={startDrag} onNotice={setNotice} />
               </div>
               </div>
+              <div className="schedule-grid">
               <div className="area-timebox">
-                <DayTimeboxPanel onTimebox={(ids) => openTimebox('day', ids)} busy={busy} />
+                <DayTimeboxPanel onTimebox={(ids) => openTimebox('day', ids)} busy={busy} actionTarget={dayAiAction} panelTarget={dayAiPanel} />
               </div>
               <div className="area-timeline">
                 <Timeline
+                  aiActionRef={setDayAiAction}
+                  aiPanelRef={setDayAiPanel}
                   dropMinutes={dropMinutes === null ? null : Math.round(dropMinutes / SLOT_MINUTES) * SLOT_MINUTES}
                   onOpenBlock={setOpenBlockId}
                   onCreated={setOpenBlockId}
@@ -496,6 +502,7 @@ function PlannerApp() {
               </div>
               <div className="area-summary">
                 <RecurringPanel />
+              </div>
               </div>
             </main>
           </>

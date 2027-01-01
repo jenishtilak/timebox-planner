@@ -6,6 +6,7 @@ import './redesign.css'
 import './kits.css'
 import './place-tags.css'
 import './layout-hours.css'
+import './ai-row.css'
 import App from './App.tsx'
 
 registerSW({ immediate: true })

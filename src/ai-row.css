@@ -1,0 +1,70 @@
+/* AI timeboxing beside the daily schedule */
+.planner-grid,
+.planner-grid.planner-grid {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "capture"
+    "schedule";
+}
+.schedule-grid {
+  grid-area: schedule;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+.schedule-grid > * { grid-area: auto; min-width: 0; }
+.timeline-header-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 10px;
+}
+.timeline-header-main { flex: 1 1 auto; min-width: 0; }
+.timeline-header-main .panel-head { margin-bottom: 6px; }
+.timeline-header-main .blocked-hours { margin: 0; }
+.timeline-instructions { margin-top: 10px; }
+
+@media (min-width: 960px) {
+  .schedule-grid {
+    grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+  .schedule-grid > .area-timebox { grid-column: 1; grid-row: 1; }
+  .schedule-grid > .area-timeline { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; }
+  .schedule-grid > .area-summary { grid-column: 1; grid-row: 2; }
+  .day-schedule-ai-action, .day-schedule-ai-content { display: none; }
+  .schedule-grid .day-timebox .day-goal-picks { max-height: 520px; }
+}
+
+@media (max-width: 959px) {
+  .schedule-grid > .area-timebox { display: none; }
+  .schedule-grid > .area-timeline { order: 1; }
+  .schedule-grid > .area-summary { order: 2; }
+  .day-timebox-toggle {
+    flex: 0 0 auto;
+    max-width: 116px;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 12px;
+    font-size: .78rem;
+    line-height: 1.25;
+    white-space: normal;
+    text-align: center;
+  }
+  .timeline-header-row { gap: 8px; align-items: flex-start; }
+  .timeline-header-main .panel-head h2 { font-size: 1rem; line-height: 1.25; margin: 0; }
+  .timeline-header-main .panel-head { gap: 6px; }
+  .timeline-header-main .panel-head .eyebrow { min-width: 24px; height: 24px; padding: 0 3px; }
+  .timeline-header-main .blocked-hours { padding: 8px 9px; gap: 4px; }
+  .timeline-header-main .blocked-hours-text { display: grid; gap: 2px; }
+  .timeline-header-main .blocked-hours-text strong { font-size: .82rem; line-height: 1.3; }
+  .timeline-header-main .blocked-hours-free { font-size: .76rem; }
+  .timeline-header-main .blocked-hours small { font-size: .68rem; }
+  .day-timebox-close { margin-left: auto; width: 36px; min-height: 36px; }
+  .compact-day-timebox { margin: 0 0 12px; padding: 10px; box-shadow: none; background: var(--paper-2); }
+  .compact-day-timebox[hidden] { display: none; }
+  .compact-day-timebox .panel-lead { font-size: .8rem; margin-bottom: 8px; }
+}
