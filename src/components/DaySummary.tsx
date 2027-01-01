@@ -5,13 +5,10 @@ import { addDays, formatDayLabel, hoursFromMinutes } from '../time'
 
 type Props = {
   onNotice: (message: string) => void
-  onReview: () => void
-  onReschedule?: () => void
-  missedCount?: number
   onEveningRitual?: () => void
 }
 
-export function DaySummary({ onNotice, onReview, onReschedule, missedCount = 0, onEveningRitual }: Props) {
+export function DaySummary({ onNotice, onEveningRitual }: Props) {
   const { data, date, day, setDate, carryOver } = usePlanner()
   const [confirming, setConfirming] = useState(false)
   const priorities = day.priorities.filter(Boolean)
@@ -95,17 +92,9 @@ export function DaySummary({ onNotice, onReview, onReschedule, missedCount = 0, 
         </div>
       ) : (
         <div className="summary-actions">
-          <button type="button" className="ghost-btn" onClick={onReview}>
-            AI review
-          </button>
           {onEveningRitual ? (
             <button type="button" className="ghost-btn evening-ritual" onClick={onEveningRitual}>
               Evening shutdown
-            </button>
-          ) : null}
-          {onReschedule && missedCount > 0 ? (
-            <button type="button" className="ghost-btn reschedule-open" onClick={onReschedule}>
-              Reschedule missed ({missedCount})
             </button>
           ) : null}
           <button type="button" className="ghost-btn" onClick={() => setConfirming(true)}>

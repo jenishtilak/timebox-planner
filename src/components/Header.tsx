@@ -19,6 +19,7 @@ import type { PlannerView } from '../types'
 type Props = {
   onOpenSettings: () => void
   addButton?: ReactNode
+  planningActions?: ReactNode
 }
 
 function greeting(): string {
@@ -66,7 +67,7 @@ const CURRENT: Record<PlannerView, string> = {
   travel: 'Today',
 }
 
-export function Header({ onOpenSettings, addButton }: Props) {
+export function Header({ onOpenSettings, addButton, planningActions }: Props) {
   const { date, setDate, view, setView, shiftPeriod, goCurrent } = usePlanner()
   const today = todayKey()
   const isCurrent =
@@ -183,8 +184,10 @@ export function Header({ onOpenSettings, addButton }: Props) {
           <button type="button" className={`today-btn${isCurrent ? ' current' : ''}`} onClick={goCurrent}>
             {view === 'habits' ? 'Today' : CURRENT[view]}
           </button>
+          {planningActions}
         </div>
       )}
+      {view === 'stats' || view === 'travel' ? <div className="date-row planning-only-row">{planningActions}</div> : null}
     </header>
   )
 }

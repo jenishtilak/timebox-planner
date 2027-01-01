@@ -2,13 +2,11 @@ import { PlaceChip, PlaceSelect } from './Places'
 import { resolver } from '../places'
 import { habitDone, habitStreak } from '../follow'
 import { useState, type FormEvent } from 'react'
-import { suggestHabitPlan, type HabitPlanItem } from '../aiHabitPlan'
 import { habitDue, preferredLabel, WEEKDAY_NAMES } from '../habitSchedule'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import { addDays, formatDayLabel, formatMinutes, parseDateKey, weekStartKey } from '../time'
 import type { Habit } from '../types'
-import { HabitPlanSheet } from './HabitPlanSheet'
 import { HabitLinks, HabitScheduleFields, scheduleSummary } from './HabitScheduleFields'
 
 function HabitEditor({ habit }: { habit: Habit }) {
@@ -38,12 +36,9 @@ function HabitEditor({ habit }: { habit: Habit }) {
 }
 
 export function HabitsView() {
-  const { data, date, addHabit, updateHabit, deleteHabit, toggleHabit, nvidiaKey } = usePlanner()
+  const { data, date, addHabit, updateHabit, deleteHabit, toggleHabit } = usePlanner()
   const [draft, setDraft] = useState('')
   const [categoryId, setCategoryId] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [plan, setPlan] = useState<HabitPlanItem[] | null>(null)
   const week = Array.from({ length: 7 }, (_, index) => addDays(weekStartKey(date), index))
 
   function submit(event: FormEvent) {
@@ -52,29 +47,13 @@ export function HabitsView() {
     setDraft('')
   }
 
-  async function planWithAi() {
-    setBusy(true)
-    setError('')
-    try {
-      setPlan(await suggestHabitPlan(data, date, nvidiaKey))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not plan habits. Try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
     <div className="horizon-stack">
       <section className="panel">
         <div className="panel-head habit-panel-head">
           <h2>Daily habits</h2>
-          <button type="button" className="primary-btn" disabled={busy} onClick={() => void planWithAi()}>
-            {busy ? 'Asking Nemotron…' : 'Plan habits with AI'}
-          </button>
         </div>
         <p className="panel-lead">Check a habit for {formatDayLabel(date)}. Streaks count consecutive days.</p>
-        {error ? <p className="error-text" role="alert">{error}</p> : null}
         {data.habits.length === 0 ? (
           <div className="empty-state">
             <strong>No habits yet</strong>
@@ -178,7 +157,6 @@ export function HabitsView() {
         )}
         <p className="fine-print">✓ done · coloured cells are scheduled. Times show when a habit has a time box or a specific time.</p>
       </section>
-      {plan ? <HabitPlanSheet items={plan} onClose={() => setPlan(null)} /> : null}
     </div>
   )
 }

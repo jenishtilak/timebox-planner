@@ -20,7 +20,7 @@ export function PeriodPriorities({ scope, onTimebox, timeboxBusy }: {
   return <Panel key={periodPriorityStorageKey(scope, date)} scope={scope} date={date} onTimebox={onTimebox} timeboxBusy={timeboxBusy} />
 }
 
-function Panel({ scope, date, onTimebox, timeboxBusy }: {
+function Panel({ scope, date }: {
   scope: PriorityScope
   date: string
   onTimebox?: (ids: string[]) => void
@@ -200,11 +200,6 @@ function Panel({ scope, date, onTimebox, timeboxBusy }: {
           )
         })}
       </ol>
-      {onTimebox && slots.some((p) => p && !p.done) ? (
-        <button type="button" className="text-btn period-priority-ai" disabled={timeboxBusy} onClick={() => onTimebox([])}>
-          {timeboxBusy ? 'Asking Nemotron…' : 'Timebox priorities with AI'}
-        </button>
-      ) : null}
     </section>
   )
 }

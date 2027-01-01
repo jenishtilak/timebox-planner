@@ -1,3 +1,4 @@
+import { isSkipDay } from './skipDays'
 import { habitPortable, tripOn } from './trips'
 import { isAutoTravel, placeName, resolver, travelDay } from './places'
 import { applyRecurring, habitDone } from './follow'
@@ -43,6 +44,8 @@ export function reserveHabits(
   date: string,
   opts: { start?: number; end?: number; notBefore?: number; ignore?: Set<string>; automatic?: boolean } = {},
 ): { blocks: TimeBlock[]; unplaced: string[] } {
+  if (isSkipDay(data, date) && !opts.automatic) return { blocks: [], unplaced: [] }
+  if (isSkipDay(data, date) && opts.automatic && data.settings.skipDays?.[date]) return { blocks: [], unplaced: [] }
   const page = getDay(applyRecurring(data, date), date)
   const hasPlaces = !!data.places?.items.length
   const existing = page.blocks.filter((b) => !opts.ignore?.has(b.id) && !(hasPlaces && isAutoTravel(b)))

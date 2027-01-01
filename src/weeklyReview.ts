@@ -1,3 +1,4 @@
+import { isSkipDay } from './skipDays'
 import { applyRecurring } from './follow'
 import { addDays, getDay, getMonth, getWeek, monthKey, parseDateKey, todayKey, weekStartKey } from './time'
 import { chatNemotronJson, AiError } from './nvidia'
@@ -60,11 +61,15 @@ export function computeReviewStats(data: PlannerData, weekStart: string, today =
   let missedCount = 0
   let missedMinutes = 0
   for (const day of days) {
+    const stored = data.days[day]?.blocks ?? []
+    const skip = isSkipDay(data, day)
     for (const block of blocksOf(data, day)) {
       plannedMinutes += block.durationMinutes
       if (block.done) doneMinutes += block.durationMinutes
       const past = day < today || (day === today && block.startMinutes + block.durationMinutes <= nowMin)
-      if (!block.done && past) {
+      const recurring = block.recurringId ? data.recurring.find((r) => r.id === block.recurringId) : undefined
+      const existed = !recurring?.createdOn || day >= recurring.createdOn
+      if (!skip && existed && stored.includes(block) && !block.done && past) {
         missedCount += 1
         missedMinutes += block.durationMinutes
       }

@@ -23,15 +23,10 @@ type Props = {
 export function StatsView({
   reviewWeek,
   onChangeReviewWeek,
-  onTimeboxNextWeek,
   onNotice,
-  onReviewDay,
-  onReviewWeek,
-  onReschedule,
-  missedCount,
   onEveningRitual,
 }: Props) {
-  const { data, date, setDate, setWeekReview, nvidiaKey } = usePlanner()
+  const { data, date, setDate, setWeekReview } = usePlanner()
   const today = todayKey()
   const week = weekDates(weekStartKey(today))
   const weekStats = week.map((d) => dayStats(data, d))
@@ -62,7 +57,7 @@ export function StatsView({
             <button type="button" className="text-btn" onClick={() => setDate(today)}>Today</button>
           ) : null}
         </div>
-        <DaySummary onNotice={onNotice} onReview={onReviewDay} onReschedule={onReschedule} missedCount={missedCount} onEveningRitual={onEveningRitual} />
+        <DaySummary onNotice={onNotice} onEveningRitual={onEveningRitual} />
       </section>
       {data.places?.items.length ? (
         <section className="panel travel-stats" aria-labelledby="travel-stats-heading">
@@ -77,15 +72,12 @@ export function StatsView({
       <PeriodPriorityStats />
       <WeeklyReviewSheet
         weekStart={reviewWeek}
-        apiKey={nvidiaKey}
-        onTimeboxNextWeek={onTimeboxNextWeek}
         onChangeWeek={onChangeReviewWeek}
         manualReview={{
           well: reviewPage.reviewWell,
           improve: reviewPage.reviewImprove,
           onChange: (field, text) => setWeekReview(field, text, reviewWeek),
         }}
-        onAiReview={onReviewWeek}
       />
       <AnalyticsPanels />
       <section className="panel">

@@ -1,3 +1,4 @@
+import { isSkipDay } from './skipDays'
 import { getPeriodPriorities, setPeriodPriorities, type PriorityScope } from './periodPriorities'
 import type { PeriodPrioritySlots as PlannerPeriodPrioritySlots } from './types'
 import { applyScheduledHabits, reconcileScheduledHabits } from './autoHabits'
@@ -911,7 +912,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
 
   const addRecurring = useCallback((box: Omit<RecurringBox, 'id'>) => {
     const current = dataRef.current
-    const created = { ...box, id: uid(), title: box.title.trim() || 'Repeating box' }
+    const created = { ...box, id: uid(), title: box.title.trim() || 'Repeating box', createdOn: todayKey() }
     commit(applyRecurring({ ...current, recurring: [...current.recurring, created] }, dateRef.current))
   }, [commit])
 
@@ -934,6 +935,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     })
     const dailyLedger = new CapacityLedger(next)
     for (const block of [...draft.blocks].sort((a, b) => Number(!!b.habitId) - Number(!!a.habitId))) {
+      if (isSkipDay(next, date)) continue
       next = materializeRecurring(next, date)
       const page = getDay(next, date)
       const durationMinutes = Math.max(30, block.durationMinutes)
@@ -1132,7 +1134,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     // Save habit reservations before goal boxes.
     const ordered = [...proposal.blocks].sort((a, b) => Number(!!b.habitId) - Number(!!a.habitId))
     for (const block of ordered) {
-      if (!block.include) continue
+      if (!block.include || isSkipDay(dataRef.current, block.date)) continue
       byDate.set(block.date, [...(byDate.get(block.date) ?? []), block])
     }
     for (const [date, blocks] of byDate) {

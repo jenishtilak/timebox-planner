@@ -1,0 +1,84 @@
+.date-row:has(.planner-toolbar) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.date-row .date-picker { flex: 1 1 auto; min-width: 0; }
+.date-row > button { flex-shrink: 0; }
+.planner-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
+.planner-toolbar-spacer { display: none; }
+.planning-only-row { justify-content: flex-end; }
+.planner-menu-trigger {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 36px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--card); color: var(--ink); font: inherit; font-size: .85rem; font-weight: 700;
+  white-space: nowrap; cursor: pointer;
+}
+.plan-ai-trigger { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.day-menu-trigger { width: 36px; padding: 0; font-size: 1.2rem; line-height: 1; }
+.planner-menu-trigger:focus-visible, .planner-menu button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.planner-ritual { min-height: 36px; padding: 5px 10px; font-size: .82rem; white-space: nowrap; }
+.planner-menu {
+  position: fixed; z-index: 1000; width: min(300px, calc(100vw - 24px)); box-sizing: border-box;
+  overflow-y: auto; overscroll-behavior: contain; padding: 6px; border-radius: 14px;
+  background: var(--card); color: var(--ink); border: 1px solid var(--line);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .24);
+}
+.planner-menu > button {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; width: 100%;
+  min-height: 40px; padding: 8px 10px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--ink); font: inherit; font-size: .9rem; text-align: left; cursor: pointer; overflow-wrap: anywhere;
+}
+.planner-menu > button:hover:not(:disabled), .planner-menu > button:focus-visible { background: var(--accent-soft); }
+.planner-menu > button:disabled { opacity: .5; cursor: default; }
+.planner-menu small { flex-basis: 100%; color: var(--muted); font-size: .76rem; }
+.planner-menu .planner-menu-arrow { margin-left: auto; color: var(--muted); }
+.planner-menu-label { margin: 4px 10px 6px; color: var(--muted); font-size: .76rem; font-weight: 700; }
+.planner-menu-note { margin: 6px 10px; color: var(--muted); font-size: .82rem; }
+.day-skip-status { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 4px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--ink); font-size: .76rem; font-weight: 600; }
+
+.app-banner.priority-banner {
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 8px;
+  margin: 0 0 10px; padding: 6px 8px 6px 12px; color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+}
+.priority-banner .priority-banner-text { flex: 1 1 auto; min-width: 0; font-size: .86rem; }
+.priority-banner > button { flex-shrink: 0; }
+.priority-banner .priority-banner-more { font-size: .78rem; white-space: nowrap; padding: 4px; }
+.priority-banner .icon-btn { margin: 0; width: 30px; min-width: 30px; min-height: 30px; height: 30px; }
+
+.skip-days { display: grid; gap: 10px; }
+.skip-days h3, .skip-days-settings h3 { margin: 0 0 8px; }
+.skip-days > .panel-lead, .skip-days > .fine-print { margin: 0; }
+.skip-days-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .8fr); gap: 8px; }
+.skip-days-fields .field { min-width: 0; margin: 0; }
+.skip-days-fields input, .skip-days-fields select { width: 100%; min-width: 0; box-sizing: border-box; }
+.skip-days > .primary-btn { justify-self: start; }
+.skip-days-list { list-style: none; display: grid; gap: 6px; margin: 0; padding: 0; }
+.skip-days-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper-2); color: var(--ink); font-size: .84rem; }
+.skip-days-list li span { min-width: 0; overflow-wrap: anywhere; }
+.skip-days-list button { flex-shrink: 0; }
+.trip-skip-warning { margin: 8px 0; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ochre) 55%, var(--line));
+  background: color-mix(in srgb, var(--ochre) 12%, var(--card)); color: var(--ink); font-size: .84rem; }
+
+@media (max-width: 959px) {
+  .date-row:has(.planner-toolbar) .planner-toolbar { width: 100%; }
+  .planner-toolbar:has(.planner-ritual) { justify-content: space-between; }
+  .planner-toolbar:has(.planner-ritual) .planner-toolbar-spacer { display: block; flex: 1; }
+}
+@media (min-width: 600px) and (max-width: 959px) {
+  .date-row:has(.planner-toolbar) .planner-toolbar { width: auto; }
+}
+@media (max-width: 600px) {
+  .planner-menu-trigger { min-height: 34px; }
+  .date-row.planning-only-row .planner-toolbar { justify-content: flex-end; }
+  .app-banner.priority-banner {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 6px;
+    padding: 6px 6px 6px 10px;
+  }
+  .priority-banner .priority-banner-text { grid-column: 1 / 3; grid-row: 1; }
+  .priority-banner > .primary-btn { grid-column: 1; grid-row: 2; justify-self: start; font-size: .8rem; padding: 4px 10px; min-height: 30px; }
+  .priority-banner .priority-banner-more { grid-column: 2 / 4; grid-row: 2; justify-self: end; }
+  .priority-banner .icon-btn { grid-column: 3; grid-row: 1; }
+  .skip-days-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .skip-days-fields .field:last-child { grid-column: 1 / -1; }
+}

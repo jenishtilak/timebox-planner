@@ -1,3 +1,4 @@
+import { isSkipDay } from './skipDays'
 import { promptFits } from './chatContext'
 import { placeName, resolver } from './places'
 import { allGoals, capacitySummary } from './capacity'
@@ -24,6 +25,7 @@ export type HabitPlanItem = {
 }
 
 function freeTime(data: PlannerData, date: string): Array<{ start: number; end: number }> {
+  if (isSkipDay(data, date)) return []
   const busy = getDay(applyRecurring(data, date), date).blocks
     .map((b) => ({ start: b.startMinutes, end: b.startMinutes + b.durationMinutes }))
     .sort((a, b) => a.start - b.start)
@@ -153,7 +155,7 @@ export async function suggestHabitPlan(data: PlannerData, date: string, apiKey: 
       for (let start = Math.ceil(data.settings.dayStartMinutes / 30) * 30; start + duration <= data.settings.dayEndMinutes; start += 30) {
         let conflicts = 0
         dates.forEach((d, i) => {
-          if (!days.includes(parseDateKey(d).getDay())) return
+          if (!days.includes(parseDateKey(d).getDay()) || isSkipDay(data, d)) return
           const fits = free[i].some((f) => start >= f.start && start + duration <= f.end)
           const clash = used.some((u) => u.day === i && start < u.end && start + duration > u.start)
           if (!fits || clash) conflicts += 1
@@ -175,7 +177,7 @@ export async function suggestHabitPlan(data: PlannerData, date: string, apiKey: 
     'Return one tweak for each existing habit, suggesting duration, preferred time and days, fitting around existing goals and free time. Prioritise High goals and nearer target months. Do not duplicate existing habits. ' +
     (data.places?.items.length ? 'Each tweak and new habit may include placeId chosen only from the saved places. Choose a suitable saved place or keep the current one; group habits at the same place and leave time for travel between different places. ' : '') +
     (suggestNew ? 'Do not duplicate existing habits. ' : '') +
-    'Prefer times that are free on the chosen days. Reply with JSON only: ' +
+    'Prefer times that are free on the chosen days. Do not use skip days for planning; they are omitted from upcomingFreeTime. Reply with JSON only: ' +
     '{"newHabits":[{"name":"","categoryId":"","goalId":"","durationMinutes":30,"preferredTime":"morning","weekdays":[1,2,3,4,5],"reason":""}],' +
     '"tweaks":[{"habitId":"","durationMinutes":60,"preferredTime":"06:00","weekdays":[0,1,2,3,4,5,6],"placeId":"","reason":""}]}. ' + 'durationMinutes must be 30, 60, 90 or 120. ' +
     'preferredTime is morning, afternoon, evening, or a specific 24-hour time HH:MM in 30-minute steps. weekdays: 0=Sunday ... 6=Saturday. ' +
@@ -192,11 +194,11 @@ export async function suggestHabitPlan(data: PlannerData, date: string, apiKey: 
       return id ? [{ date: d, time: clock(b.startMinutes) + '-' + clock(Math.min(1439, b.startMinutes + b.durationMinutes)), placeId: id }] : []
     })).slice(0, 40) : undefined,
     existingHabits: data.habits.map((h) => ({ id: h.id, name: h.name, placeId: places.habitPlace(h.id), place: placeName(data, places.habitPlace(h.id)) || undefined, categoryId: h.categoryId, goalId: h.goalId, durationMinutes: h.durationMinutes ?? 30, preferredTime: h.preferredTime ? preferredLabel(h) : undefined, days: h.weekdays ? h.weekdays.map((d) => WEEKDAY_NAMES[d]) : 'daily' })),
-    upcomingFreeTime: dates.map((d, i) => ({
+    upcomingFreeTime: dates.flatMap((d, i) => isSkipDay(data, d) ? [] : [({
       date: d,
       weekday: WEEKDAY_NAMES[parseDateKey(d).getDay()],
       free: free[i].map((f) => clock(f.start) + '-' + clock(f.end > 1439 ? 1439 : f.end)),
-    })),
+    })]),
     monthlyGoalCapacity: capacity.available === undefined ? undefined : { availableHours: capacity.available / 60, remainingHours: (capacity.remaining ?? 0) / 60 },
   }
 

@@ -1,3 +1,4 @@
+import { skipDayInfo } from './skipDays'
 import { tripOn } from './trips'
 import { CapacityLedger, capacitySummary } from './capacity'
 import { addTempBlocks, habitContext, reserveHabits } from './habitSchedule'
@@ -132,6 +133,8 @@ export async function chatNemotronJson(
 }
 
 export async function suggestDayPlan(data: PlannerData, date: string, apiKey: string): Promise<DayPlanDraft> {
+  const off = skipDayInfo(data, date)
+  if (off) throw new AiError('This day is marked as a skip day (' + off.label + '). Restore it or pick another day.')
   const reserved = reserveHabits(data, date)
   const withHabits = addTempBlocks(data, reserved.blocks.map((block) => ({ date, block })))
   const page = getDay(withHabits, date)

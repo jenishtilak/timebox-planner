@@ -250,7 +250,10 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
     ? { ...remote.settings, nvidiaProxyUrl: local.settings.nvidiaProxyUrl }
     : local.settings
   const monthlyCapacity = mergeCapacity(local.settings.monthlyCapacity, remote.settings.monthlyCapacity)
-  const settings = monthlyCapacity ? { ...mergedSettings, monthlyCapacity } : mergedSettings
+  const withCapacity = monthlyCapacity ? { ...mergedSettings, monthlyCapacity } : mergedSettings
+  const settings = local.settings.skipDays || remote.settings.skipDays
+    ? { ...withCapacity, skipDays: { ...remote.settings.skipDays, ...local.settings.skipDays } }
+    : withCapacity
 
   const places = mergePlaces(local.places, remote.places)
   const trips = mergeTrips(local.trips, remote.trips)

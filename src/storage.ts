@@ -1,3 +1,4 @@
+import { isDateKey, sanitizeSkipDays } from './skipDays'
 import { sanitizePeriodPriorities } from './periodPriorities'
 import { sanitizeTrips } from './trips'
 import { sanitizePlaces } from './places'
@@ -336,6 +337,7 @@ function sanitizeRecurring(value: unknown): RecurringBox[] {
       weekday: Math.min(7, Math.max(1, Math.round(asNumber(row.weekday, 1)))),
       priority: asBoolean(row.priority),
     }
+    if (isDateKey(row.createdOn)) box.createdOn = row.createdOn
     if (typeof row.categoryId === 'string' && row.categoryId) box.categoryId = row.categoryId
     if (typeof row.placeId === 'string' && row.placeId) box.placeId = row.placeId
     return [box]
@@ -373,6 +375,7 @@ function sanitizeSettings(value: unknown): Settings {
     planReminderMinutes,
     focusMinutes,
     ...(row.autoRescheduleMissed === true ? { autoRescheduleMissed: true } : {}),
+    ...(sanitizeSkipDays(row.skipDays) !== undefined ? { skipDays: sanitizeSkipDays(row.skipDays) } : {}),
     ...(sanitizeCapacity(row.monthlyCapacity) ? { monthlyCapacity: sanitizeCapacity(row.monthlyCapacity) } : {}),
   }
 }

@@ -1,3 +1,4 @@
+import { useAiSelection } from './PlannerMenu'
 import { PlaceChip } from './Places'
 import { resolver } from '../places'
 import { useState } from 'react'
@@ -6,7 +7,7 @@ import { monthKey, todayKey, yearKey } from '../time'
 import { monthShort } from './GoalList'
 
 /** Year goals targeted at this month, or overdue and not done, offered as suggestions to timebox. */
-export function MonthTargetSuggestions({ onTimebox, busy }: { onTimebox?: (ids: string[]) => void; busy?: boolean }) {
+export function MonthTargetSuggestions({ onTimebox }: { onTimebox?: (ids: string[]) => void }) {
   const { data, date } = usePlanner()
   const month = monthKey(date)
   const year = yearKey(date)
@@ -14,8 +15,9 @@ export function MonthTargetSuggestions({ onTimebox, busy }: { onTimebox?: (ids: 
   const goals = (data.years[year]?.goals ?? []).filter(
     (goal) => !goal.done && goal.targetMonth && (goal.targetMonth === month || goal.targetMonth < month),
   )
-  if (goals.length === 0) return null
   const chosen = selected.filter((id) => goals.some((goal) => goal.id === id))
+  useAiSelection(onTimebox ? chosen : [])
+  if (goals.length === 0) return null
   return (
     <section className="panel target-suggestions" aria-labelledby="target-suggestions-heading">
       <div className="panel-head">
@@ -52,14 +54,6 @@ export function MonthTargetSuggestions({ onTimebox, busy }: { onTimebox?: (ids: 
           )
         })}
       </ul>
-      {onTimebox ? (
-        <div className="timebox-bar">
-          <span>{chosen.length > 0 ? chosen.length + ' selected' : 'Tick year goals to include them'}</span>
-          <button type="button" className="primary-btn" disabled={chosen.length === 0 || busy} onClick={() => onTimebox(chosen)}>
-            {busy ? 'Asking Nemotron…' : 'Timebox with AI'}
-          </button>
-        </div>
-      ) : null}
     </section>
   )
 }

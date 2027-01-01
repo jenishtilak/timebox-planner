@@ -52,7 +52,7 @@ export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenB
         onTimebox={onTimebox}
         timeboxBusy={timeboxBusy}
       />
-      <MonthTargetSuggestions onTimebox={onTimebox} busy={timeboxBusy} />
+      <MonthTargetSuggestions onTimebox={onTimebox} />
       <section className="panel" aria-labelledby="month-calendar-heading">
         <div className="panel-head">
           <h2 id="month-calendar-heading">Calendar</h2>

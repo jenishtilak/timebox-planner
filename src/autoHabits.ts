@@ -1,3 +1,4 @@
+import { isSkipDay } from './skipDays'
 import { applyRecurring } from './follow'
 import { habitDue, reserveHabits } from './habitSchedule'
 import { getDay, todayKey } from './time'
@@ -14,7 +15,7 @@ export function applyScheduledHabits(data: PlannerData, dates: string[], today =
   if (!data.habits.length) return data
   let next = data
   for (const date of [...new Set(dates)]) {
-    if (date < today) continue
+    if (date < today || isSkipDay(next, date)) continue
     const page = getDay(next, date)
     const missing = data.habits.some((h) => habitDue(h, date) && !page.skippedHabits?.includes(h.id) && !hasHabitBlock(page.blocks, h))
     if (!missing) continue
@@ -53,7 +54,7 @@ export function reconcileScheduledHabits(next: PlannerData, previous: PlannerDat
   let days = next.days
   const regenerate: string[] = []
   for (const [date, page] of Object.entries(next.days)) {
-    if (date < today) continue
+    if (date < today || isSkipDay(next, date)) continue
     const remaining = page.blocks.filter((b) => !(b.autoHabit && !b.done && b.habitId && changed.has(b.habitId)))
     if (remaining.length === page.blocks.length) continue
     if (days === next.days) days = { ...days }

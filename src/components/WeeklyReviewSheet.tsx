@@ -1,39 +1,24 @@
 import { useState } from 'react'
 import { usePlanner } from '../PlannerContext'
-import { computeReviewStats, writeWeeklyReview } from '../weeklyReview'
+import { computeReviewStats } from '../weeklyReview'
 import { addDays, formatWeekLabel, hoursFromMinutes } from '../time'
 import type { WeeklyReview } from '../types'
 
 type Props = {
   weekStart: string
-  apiKey: string
-  onTimeboxNextWeek: (items: WeeklyReview['nextFocus']) => void
+  apiKey?: string
+  onTimeboxNextWeek?: (items: WeeklyReview['nextFocus']) => void
 }
 
-export function WeeklyReviewSheet({ weekStart, apiKey, onTimeboxNextWeek, onChangeWeek, manualReview, onAiReview }: Props & { onChangeWeek?: (weekStart: string) => void; manualReview?: { well: string; improve: string; onChange: (field: 'reviewWell' | 'reviewImprove', text: string) => void }; onAiReview?: () => void }) {
-  const { data, saveWeeklyReview } = usePlanner()
+export function WeeklyReviewSheet({ weekStart, onChangeWeek, manualReview }: Props & { onChangeWeek?: (weekStart: string) => void; manualReview?: { well: string; improve: string; onChange: (field: 'reviewWell' | 'reviewImprove', text: string) => void }; onAiReview?: () => void }) {
+  const { data } = usePlanner()
   const stats = computeReviewStats(data, weekStart)
   const saved = data.weeks[weekStart]?.aiReview
   const past = Object.entries(data.weeks)
     .filter(([start, page]) => page.aiReview && start !== weekStart)
     .sort((a, b) => b[0].localeCompare(a[0]))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const [showPast, setShowPast] = useState<string | null>(null)
   const rate = stats.plannedMinutes ? Math.round((stats.doneMinutes / stats.plannedMinutes) * 100) : 0
-
-  async function generate() {
-    setBusy(true)
-    setError('')
-    try {
-      const review = await writeWeeklyReview(data, stats, apiKey)
-      saveWeeklyReview(weekStart, review)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The AI helper could not be reached.')
-    } finally {
-      setBusy(false)
-    }
-  }
 
   return (
     <section className="panel weekly-review" id="stats-weekly-review" aria-labelledby="weekly-review-title">
@@ -109,18 +94,11 @@ export function WeeklyReviewSheet({ weekStart, apiKey, onTimeboxNextWeek, onChan
               <span>What to improve</span>
               <textarea value={manualReview.improve} rows={3} onChange={(e) => manualReview.onChange('reviewImprove', e.target.value)} />
             </label>
-            {onAiReview ? (
-              <button type="button" className="ghost-btn" onClick={onAiReview}>AI review</button>
-            ) : null}
           </section>
         ) : null}
         <section className="review-section">
           <h3>AI review</h3>
           {saved ? <p className="review-text">{saved.text}</p> : <p className="fine-print">Nemotron writes wins, what slipped, and 3 suggestions, then proposes next week's focus.</p>}
-          {error ? <p className="form-error">{error}</p> : null}
-          <button type="button" className="ghost-btn" disabled={busy} onClick={() => void generate()}>
-            {busy ? 'Asking Nemotron…' : saved ? 'Rewrite review' : 'Write review with AI'}
-          </button>
         </section>
 
         {saved && saved.nextFocus.length ? (
@@ -131,9 +109,6 @@ export function WeeklyReviewSheet({ weekStart, apiKey, onTimeboxNextWeek, onChan
                 <li key={f.text}><span>{f.text}</span><span>{f.hours}h</span></li>
               ))}
             </ul>
-            <button type="button" className="primary-btn" onClick={() => onTimeboxNextWeek(saved.nextFocus)}>
-              Timebox next week
-            </button>
           </section>
         ) : null}
 

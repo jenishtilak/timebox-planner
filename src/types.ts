@@ -20,7 +20,11 @@ export type MonthCapacity = {
   useDefault?: boolean
 }
 
+export type SkipReason = 'sick' | 'holiday' | 'travel'
+export type SkipDays = Record<string, SkipReason>
+
 export type Settings = {
+  skipDays?: SkipDays
   /** Default monthly hours for goals. Missing means no limit. */
   monthlyCapacity?: MonthCapacity
   dayStartMinutes: number
@@ -223,6 +227,8 @@ export type Habit = {
 }
 
 export type RecurringBox = {
+  /** Day the repeating box was created. Earlier days are not scheduled or counted as missed. */
+  createdOn?: string
   placeId?: string
   id: string
   title: string

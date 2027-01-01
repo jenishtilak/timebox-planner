@@ -1,3 +1,4 @@
+import { isSkipDay, skipDayInfo } from './skipDays'
 import { getPeriodPriorities, periodPriorityPlace, periodPriorityStorageKey } from './periodPriorities'
 import { goalPortable, habitPortable, tripOn } from './trips'
 import { placeName, plainBlocks, resolver, travelDay, travelMinutes } from './places'
@@ -226,6 +227,7 @@ export function occupiedBlocks(data: PlannerData, date: string): Array<{ startMi
 }
 
 export function freeSlots(data: PlannerData, date: string, options: TimeboxOptions, extra: Slot[] = []): Slot[] {
+  if (isSkipDay(data, date)) return []
   const start = Math.max(options.windowStart, data.settings.dayStartMinutes)
   const end = Math.min(options.windowEnd, data.settings.dayEndMinutes)
   if (end - start < 30) return []
@@ -308,6 +310,7 @@ function overlapsAny(start: number, end: number, list: Array<{ startMinutes: num
 type TakenBlock = { portable?: boolean; startMinutes: number; durationMinutes: number; placeId?: string; goalId?: string; habitId?: string }
 const TRIP_GOAL_MINUTES = 60
 function placeNear(...args: Parameters<typeof placeNearBase>): TakenBlock | null {
+  if (isSkipDay(args[0], args[1])) return null
   const result = placeNearBase(...args)
   if (result && tripOn(args[0], args[1])) return { startMinutes: result.startMinutes, durationMinutes: result.durationMinutes, portable: true }
   return result
@@ -516,7 +519,7 @@ function priorityFirstItems(value: unknown, byShort: Map<string, SelectableGoal>
 
 async function planWeekDays(input: WeekPlanInput): Promise<{ blocks: ProposedBlock[]; dropped: number; skipped: string[] }> {
   const { data, goals, options } = input
-  const days = input.days.filter((day) => !options.skipWeekdays.includes(weekdayOf(day)))
+  const days = input.days.filter((day) => !options.skipWeekdays.includes(weekdayOf(day)) && !isSkipDay(data, day))
   const skipped = input.days.filter((day) => options.skipWeekdays.includes(weekdayOf(day)))
   if (days.length === 0 || goals.length === 0) return { blocks: [], dropped: 0, skipped }
 
@@ -650,7 +653,7 @@ async function planMonthRough(
   today?: string,
 ): Promise<{ subGoals: ProposedSubGoal[]; skipped: string[] }> {
   const weeks = monthWeeks(anchor, today)
-    .map((week) => ({ ...week, days: week.days.filter((day) => !options.skipWeekdays.includes(weekdayOf(day))) }))
+    .map((week) => ({ ...week, days: week.days.filter((day) => !options.skipWeekdays.includes(weekdayOf(day)) && !isSkipDay(data, day)) }))
   const active = weeks.filter((week) => week.days.length > 0)
   const skipped = weeks.filter((week) => week.days.length === 0).map((week) => week.weekStart)
   if (active.length === 0 || goals.length === 0) return { subGoals: [], skipped }
@@ -1080,7 +1083,7 @@ export function capacityMonths(level: TimeboxLevel, anchor: string, today?: stri
 async function buildTimeboxProposalBase(input: BuildInput): Promise<TimeboxProposal> {
   const original = input.data
   const { level, anchor, options } = input
-  const days = periodDays(level, anchor, input.today).filter((day) => !options.skipWeekdays.includes(weekdayOf(day)))
+  const days = periodDays(level, anchor, input.today).filter((day) => !options.skipWeekdays.includes(weekdayOf(day)) && !isSkipDay(original, day))
   const months = capacityMonths(level, anchor, input.today)
   const limited = months.filter((month) => effectiveCapacity(original, month).capacity !== undefined)
   if (original.habits.length === 0 && limited.length === 0) return buildBaseTimeboxProposal(input)
@@ -1505,6 +1508,29 @@ export function proposalCapacityIssues(data: PlannerData, proposal: TimeboxPropo
 }
 
 export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+  const planningDays = periodDays(input.level, input.anchor, input.today)
+  const off = planningDays.filter((day) => isSkipDay(input.data, day))
+  if (off.length) {
+    const available = planningDays.some((day) => !isSkipDay(input.data, day) && !input.options.skipWeekdays.includes(weekdayOf(day)))
+    if (!available) {
+      if (input.level === 'day') throw new AiError('This day is marked as a skip day (' + skipDayInfo(input.data, input.anchor)!.label + '). Restore it or pick another day.')
+      throw new AiError('Every available day in this period is a skip day. Restore a day or choose another period.')
+    }
+  }
+  const proposal = await buildScheduledTimeboxProposal(input)
+  if (!off.length) return proposal
+  return {
+    ...proposal,
+    blocks: proposal.blocks.filter((b) => !isSkipDay(input.data, b.date)),
+    subGoals: proposal.subGoals.filter((s) => {
+      const week = monthWeeks(input.anchor, input.today).find((w) => w.weekStart === s.weekStart)
+      return !week || week.days.some((day) => !isSkipDay(input.data, day))
+    }),
+    notes: [...proposal.notes, off.length + ' skip day' + (off.length === 1 ? '' : 's') + ' left free: ' + off.map(formatDayLabel).join(', ') + '.'],
+  }
+}
+
+async function buildScheduledTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
   if (input.level === 'day' || !input.goals.some((g) => !g.done && g.topPriority !== undefined)) {
     return buildTimeboxWithTrips(input)
   }

@@ -1,3 +1,4 @@
+import { SkipDaysSettings } from './SkipDays'
 import { PlacesSettings } from './Places'
 import { CapacityEditor } from './CapacityEditor'
 import { useRef, useState, type ChangeEvent } from 'react'
@@ -80,6 +81,7 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
         </div>
         <AccountPanel />
         <PlacesSettings />
+        <SkipDaysSettings />
         <label className="field">
           <span>Theme</span>
           <select

@@ -1,4 +1,4 @@
-import { getPeriodPriorities } from '../periodPriorities'
+import { useAiSelection } from './PlannerMenu'
 import { PlaceChip, PlaceSelect } from './Places'
 import { resolver } from '../places'
 import { Fragment, useState, type FormEvent } from 'react'
@@ -35,7 +35,7 @@ export function goalPriority(goal: GoalItem): GoalPriority {
   return goal.priority ?? 'medium'
 }
 
-export function GoalList({ scope, heading, lead, goals, parents, parentLabel, onBreakDown, onChat, onTimebox, timeboxBusy }: Props) {
+export function GoalList({ scope, heading, lead, goals, parents, parentLabel, onChat, onTimebox }: Props) {
   const { data, date, addGoal, updateGoal, toggleGoal, deleteGoal, setGoalParent, setGoalCategory, setGoalPriority, setGoalTargetMonth, setGoalBrief, setItemPlace } = usePlanner()
   const [draft, setDraft] = useState('')
   const [parentId, setParentId] = useState('')
@@ -63,10 +63,8 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
           : a.index - b.index,
     )
     .map((item) => item.goal)
-  const periodPriorityCount = scope === 'week' || scope === 'month'
-    ? getPeriodPriorities(data, scope, date).filter((p) => p && !p.done).length
-    : 0
   const selectedOpen = selected.filter((id) => goals.some((goal) => goal.id === id && !goal.done))
+  useAiSelection(onTimebox ? selectedOpen : [])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -298,9 +296,6 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                   inherited={resolver(data).goalPlace(goal.parentId)}
                   onChange={(value) => setItemPlace(scope, goal.id, value)}
                 />
-                <button type="button" className="text-btn goal-break" onClick={() => onBreakDown?.(goal)}>
-                  Break down with AI
-                </button>
                 {onChat ? (
                   <button type="button" className="text-btn goal-chat-open" onClick={() => onChat(goal)}>
                     Chat
@@ -347,25 +342,8 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
           )
         })}
       </ul>
-      {onTimebox ? (
-        <div className="timebox-bar">
-          <span>
-            {selectedOpen.length > 0
-              ? selectedOpen.length + (selectedOpen.length === 1 ? ' goal selected' : ' goals selected')
-              : periodPriorityCount > 0 ? 'Timebox your ' + periodPriorityCount + (periodPriorityCount === 1 ? ' top priority' : ' top priorities') + ' first' : 'Tick goals to timebox them with AI'}
-          </span>
-          <button
-            type="button"
-            className="primary-btn"
-            disabled={(selectedOpen.length === 0 && periodPriorityCount === 0) || timeboxBusy}
-            onClick={() => {
-              onTimebox(selectedOpen)
-              haptic()
-            }}
-          >
-            {timeboxBusy ? 'Asking Nemotron…' : 'Timebox with AI'}
-          </button>
-        </div>
+      {onTimebox && selectedOpen.length > 0 ? (
+        <p className="fine-print ai-selection-note">{selectedOpen.length} selected for Timebox with AI in Plan with AI.</p>
       ) : null}
       <form className="composer goal-composer" onSubmit={submit}>
         <input

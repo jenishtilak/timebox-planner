@@ -1,4 +1,10 @@
-import { useState as useDayState } from 'react'
+import { computeReviewStats, writeWeeklyReview } from './weeklyReview'
+import { collectAiSelection, PlanWithAiMenu, PriorityBanners, useBannerDismissals, usePlannerClock, type BannerItem, type MenuAction } from './components/PlannerMenu'
+import { DaySkipMenu } from './components/SkipDays'
+import { suggestHabitPlan, type HabitPlanItem } from './aiHabitPlan'
+import { HabitPlanSheet } from './components/HabitPlanSheet'
+import { getMonth, getWeek } from './time'
+import { skipDayInfo } from './skipDays'
 import { TravelView } from './components/TravelView'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from 'react'
 import { PlannerProvider, usePlanner } from './PlannerContext'
@@ -58,8 +64,6 @@ function resolveTheme(preference: 'light' | 'dark' | 'system'): 'light' | 'dark'
 }
 
 function PlannerApp() {
-  const [dayAiAction, setDayAiAction] = useDayState<HTMLDivElement | null>(null)
-  const [dayAiPanel, setDayAiPanel] = useDayState<HTMLDivElement | null>(null)
   const planner = usePlanner()
   const {
     ready,
@@ -265,11 +269,9 @@ function PlannerApp() {
   const [chatGoalId, setChatGoalId] = useState<string | null>(null)
   const [breakdownDraft, setBreakdownDraft] = useState<BreakdownDraft | null>(null)
   const [timeboxError, setTimeboxError] = useState('')
-  const [eveningBannerDismissed, setEveningBannerDismissed] = useState(false)
   const [statsWeek, setStatsWeek] = useState<string | null>(null)
-  const [reviewBannerDismissed, setReviewBannerDismissed] = useState(false)
   const [rescheduleMoves, setRescheduleMoves] = useState<RescheduleMove[] | null>(null)
-  const [missedBannerDismissed, setMissedBannerDismissed] = useState(false)
+  const [habitPlan, setHabitPlan] = useState<HabitPlanItem[] | null>(null)
   const autoRan = useRef(false)
 
   function openTimebox(level: TimeboxLevel, ids: string[], note = '', anchor = date) {
@@ -320,8 +322,11 @@ function PlannerApp() {
   }
 
 
-  const bannerWeek = reviewBannerWeek(data)
-  const missedRecent = findMissed(data)
+  const bannerNow = usePlannerClock()
+  const bannerDay = todayKey(bannerNow)
+  const bannerDismissals = useBannerDismissals(bannerDay)
+  const bannerWeek = reviewBannerWeek(data, bannerNow)
+  const missedRecent = findMissed(data, bannerNow)
 
   useEffect(() => {
     if (!ready || autoRan.current) return
@@ -393,6 +398,168 @@ function PlannerApp() {
     )
   }
 
+
+  function showWeeklyReview(week: string) {
+    setStatsWeek(week)
+    planner.setView('stats')
+    window.setTimeout(() => document.getElementById('stats-weekly-review')?.scrollIntoView({ block: 'start' }), 60)
+  }
+
+  function startUnifiedTimebox(level: TimeboxLevel) {
+    const available = goalsForLevel(data, level, date).filter((g) => !g.done)
+    const chosen = collectAiSelection().filter((id) => available.some((g) => g.id === id))
+    let ids = chosen
+    if (!ids.length) {
+      const top = available.filter((g) => g.source === 'priority')
+      if (top.length) ids = top.map((g) => g.id)
+      else {
+        const own = available.filter((g) => g.source === (level === 'day' ? 'week' : level))
+        ids = (own.length ? own : available).map((g) => g.id)
+      }
+    }
+    openTimebox(level, ids)
+  }
+
+  const aiActions: MenuAction[] = []
+  {
+    const planningOff = view === 'day' ? skipDayInfo(data, date) : undefined
+    const reviewWeek = view === 'stats' ? (statsWeek ?? weekStartKey(todayKey())) : weekStartKey(date)
+    if (view === 'day' || view === 'week' || view === 'month') {
+      aiActions.push({
+        id: 'timebox', label: 'Timebox with AI', disabled: busy || !!planningOff,
+        hint: planningOff ? 'Skip day: ' + planningOff.label : undefined,
+        run: () => startUnifiedTimebox(view as TimeboxLevel),
+      })
+    }
+    if (view === 'day') {
+      aiActions.push({
+        id: 'suggest-day', label: 'Suggest today’s plan', disabled: busy || !!planningOff,
+        hint: planningOff ? 'Skip day: ' + planningOff.label : undefined,
+        run: suggestPlan,
+      })
+    }
+    if (view === 'day' || view === 'week' || view === 'month' || view === 'year') {
+      const groups: Array<{ scope: 'year' | 'month' | 'week'; goals: GoalItem[] }> =
+        view === 'year' ? [{ scope: 'year', goals: data.years[date.slice(0, 4)]?.goals ?? [] }]
+        : view === 'month' ? [{ scope: 'month', goals: getMonth(data, monthKey(date)).goals }]
+        : view === 'week' ? [{ scope: 'week', goals: getWeek(data, weekStartKey(date)).goals }]
+        : [
+            { scope: 'week', goals: getWeek(data, weekStartKey(date)).goals },
+            { scope: 'month', goals: getMonth(data, monthKey(date)).goals },
+          ]
+      const children = groups.flatMap((group) => group.goals.filter((g) => !g.done).map((goal) => ({
+        id: goal.id, label: goal.text,
+        run: () => {
+          void runAi(async () => {
+            setBreakdownDraft(await suggestGoalBreakdown(data, group.scope, goal, date, nvidiaKey))
+          })
+        },
+      })))
+      aiActions.push({ id: 'breakdown', label: 'Break down', children, disabled: busy, hint: children.length ? undefined : 'Add a goal to this period first' })
+    }
+    if (view === 'travel') {
+      const trips = (data.trips?.items ?? []).filter((t) => t.status !== 'cancelled' && t.status !== 'completed')
+        .sort((a, b) => a.startDate.localeCompare(b.startDate))
+      aiActions.push({
+        id: 'trips', label: 'Plan trip with AI',
+        children: trips.map((trip) => ({
+          id: trip.id, label: trip.title,
+          warning: Object.keys(data.settings.skipDays ?? {}).some((d) => d >= trip.startDate && d <= trip.endDate),
+          run: () => window.dispatchEvent(new CustomEvent('timebox-plan-trip', { detail: trip.id })),
+        })),
+        hint: trips.length ? undefined : 'Add a trip first',
+      })
+    }
+    if (view !== 'travel' && view !== 'year' && view !== 'stats') {
+      aiActions.push({
+        id: 'habits', label: 'Plan habits', disabled: busy || data.habits.length === 0,
+        hint: data.habits.length === 0 ? 'Add a habit first' : undefined,
+        run: () => {
+          void runAi(async () => { setHabitPlan(await suggestHabitPlan(data, date, nvidiaKey)) })
+        },
+      })
+    }
+    if (view !== 'year') {
+      aiActions.push({
+        id: 'reschedule', label: 'Reschedule missed', disabled: busy || missedRecent.length === 0,
+        hint: missedRecent.length ? missedRecent.length + ' missed' : 'No missed boxes',
+        run: openReschedule,
+      })
+    }
+    if (view === 'week' || view === 'stats') {
+      {
+        const target = view === 'stats' ? reviewWeek : (bannerWeek ?? reviewWeek)
+        aiActions.push({
+          id: 'weekly-review', label: 'Weekly review',
+          children: [
+            { id: 'open-review', label: 'Open weekly review', run: () => showWeeklyReview(target) },
+            ...(!busy ? [
+              { id: 'write-review', label: data.weeks[target]?.aiReview ? 'Rewrite review with AI' : 'Write review with AI', run: () => {
+                showWeeklyReview(target)
+                void runAi(async () => {
+                  planner.saveWeeklyReview(target, await writeWeeklyReview(data, computeReviewStats(data, target), nvidiaKey))
+                })
+              } },
+              { id: 'week-summary', label: 'AI review of the week', run: () => review('week') },
+            ] : []),
+          ],
+        })
+      }
+      aiActions.push({
+        id: 'next-week', label: 'Timebox next week', disabled: busy,
+        run: () => {
+          const saved = data.weeks[reviewWeek]?.aiReview
+          if (saved?.nextFocus.length) {
+            timeboxNextWeek(reviewWeek, saved.nextFocus)
+            return
+          }
+          const next = addDays(reviewWeek, 7)
+          const available = goalsForLevel(data, 'week', next).filter((g) => !g.done)
+          const top = available.filter((g) => g.topPriority !== undefined)
+          const own = available.filter((g) => g.source === 'week')
+          const ids = (top.length ? top : own.length ? own : available).map((g) => g.id)
+          planner.setDate(next)
+          planner.setView('week')
+          openTimebox('week', ids, '', next)
+        },
+      })
+    }
+    if (view === 'stats') {
+      aiActions.push({ id: 'day-review', label: 'AI review of the day', disabled: busy, run: () => review('day') })
+    }
+  }
+
+  const banners: BannerItem[] = []
+  if (missedRecent.length > 0 && !data.settings.autoRescheduleMissed) {
+    banners.push({
+      id: 'missed', className: 'missed-banner',
+      text: missedRecent.length + ' missed box' + (missedRecent.length === 1 ? '' : 'es') + ' from the last 7 days.',
+      action: 'Reschedule missed', run: openReschedule, dismissLabel: 'Dismiss missed boxes banner',
+    })
+  }
+  if (bannerWeek) {
+    banners.push({
+      id: 'review',
+      text: bannerNow.getDay() === 0 ? 'It is Sunday. Review your week?' : "You missed Sunday's weekly review.",
+      action: 'Weekly review',
+      run: () => { showWeeklyReview(bannerWeek); bannerDismissals.dismiss('review') },
+      dismissLabel: 'Dismiss weekly review banner',
+    })
+  }
+  if (view === 'day' && date === bannerDay && bannerNow.getHours() >= 15) {
+    banners.push({
+      id: 'evening', className: 'evening-banner',
+      text: 'Evening shutdown: see how today went.',
+      action: 'End of day',
+      run: () => {
+        planner.setView('stats')
+        bannerDismissals.dismiss('evening')
+        window.setTimeout(() => document.getElementById('stats-end-of-day')?.scrollIntoView({ block: 'start' }), 60)
+      },
+      dismissLabel: 'Dismiss evening banner',
+    })
+  }
+
   const focusBlock = focusId ? day.blocks.find((block) => block.id === focusId) : null
 
   const renderAdd = (kind: 'fab' | 'desktop-add') => {
@@ -435,28 +602,19 @@ function PlannerApp() {
       <a className="skip-link" href="#main-content">
         Skip to planner
       </a>
-      <Header onOpenSettings={() => setSettingsOpen(true)} addButton={renderAdd("desktop-add")} />
-      {bannerWeek && !reviewBannerDismissed ? (
-        <div className="app-banner" role="status">
-          <span>{new Date().getDay() === 0 ? 'It is Sunday. Review your week?' : 'You missed Sunday\'s weekly review.'}</span>
-          <button type="button" className="primary-btn" onClick={() => { setStatsWeek(bannerWeek); planner.setView('stats'); setReviewBannerDismissed(true); window.setTimeout(() => document.getElementById('stats-weekly-review')?.scrollIntoView({ block: 'start' }), 60) }}>Weekly review</button>
-          <button type="button" className="icon-btn" aria-label="Dismiss weekly review banner" onClick={() => setReviewBannerDismissed(true)}>×</button>
+      <Header onOpenSettings={() => setSettingsOpen(true)} addButton={renderAdd("desktop-add")} planningActions={<>
+        <div className="planner-toolbar" aria-label={(view === 'day' ? 'Day' : view.charAt(0).toUpperCase() + view.slice(1)) + ' planning actions'}>
+          {view === 'day' && date === todayKey() ? (
+            <button type="button" className="ghost-btn planner-ritual" onClick={() => setRitual(new Date().getHours() < 15 ? 'morning' : 'evening')}>
+              Plan ritual
+            </button>
+          ) : null}
+          <span className="planner-toolbar-spacer" />
+          <PlanWithAiMenu key={view + ':' + date} actions={aiActions} busy={busy} />
+          {view === 'day' ? <DaySkipMenu key={'skip:' + date} /> : null}
         </div>
-      ) : null}
-      {view === 'day' && date === todayKey() && new Date().getHours() >= 15 && !eveningBannerDismissed ? (
-        <div className="app-banner evening-banner" role="status">
-          <span>Evening shutdown: see how today went.</span>
-          <button type="button" className="primary-btn" onClick={() => { planner.setView('stats'); setEveningBannerDismissed(true); window.setTimeout(() => document.getElementById('stats-end-of-day')?.scrollIntoView({ block: 'start' }), 60) }}>End of day</button>
-          <button type="button" className="icon-btn" aria-label="Dismiss evening banner" onClick={() => setEveningBannerDismissed(true)}>×</button>
-        </div>
-      ) : null}
-      {missedRecent.length > 0 && !missedBannerDismissed && !data.settings.autoRescheduleMissed ? (
-        <div className="app-banner missed-banner" role="status">
-          <span>{missedRecent.length} missed box{missedRecent.length === 1 ? '' : 'es'} from the last 7 days.</span>
-          <button type="button" className="primary-btn" onClick={openReschedule}>Reschedule missed</button>
-          <button type="button" className="icon-btn" aria-label="Dismiss missed boxes banner" onClick={() => setMissedBannerDismissed(true)}>×</button>
-        </div>
-      ) : null}
+</>} />
+      <PriorityBanners items={banners} day={bannerDay} dismissed={bannerDismissals.current} onDismiss={bannerDismissals.dismiss} />
       <div
         id="main-content"
         className="swipe-surface"
@@ -468,20 +626,6 @@ function PlannerApp() {
         {view === 'day' ? (
           <>
             <p className="day-caption">{formatLongDay(date)}</p>
-            {date === todayKey() ? (
-              <div className="ritual-row">
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  onClick={() => setRitual(new Date().getHours() < 15 ? 'morning' : 'evening')}
-                >
-                  Plan ritual
-                </button>
-                <button type="button" className="ghost-btn" onClick={suggestPlan} disabled={busy}>
-                  {busy ? 'Asking Nemotron…' : 'Suggest today’s plan'}
-                </button>
-              </div>
-            ) : null}
             <HabitStrip />
             <ReferenceStrip />
             <main className="planner-grid">
@@ -495,12 +639,10 @@ function PlannerApp() {
               </div>
               <div className="schedule-grid">
               <div className="area-timebox">
-                <DayTimeboxPanel onTimebox={(ids) => openTimebox('day', ids)} busy={busy} actionTarget={dayAiAction} panelTarget={dayAiPanel} />
+                <DayTimeboxPanel />
               </div>
               <div className="area-timeline">
                 <Timeline
-                  aiActionRef={setDayAiAction}
-                  aiPanelRef={setDayAiPanel}
                   dropMinutes={dropMinutes === null ? null : Math.round(dropMinutes / SLOT_MINUTES) * SLOT_MINUTES}
                   onOpenBlock={setOpenBlockId}
                   onCreated={setOpenBlockId}
@@ -579,6 +721,7 @@ function PlannerApp() {
           }}
         />
       ) : null}
+      {habitPlan ? <HabitPlanSheet items={habitPlan} onClose={() => setHabitPlan(null)} /> : null}
       {settingsOpen ? <SettingsSheet onClose={() => setSettingsOpen(false)} onNotice={setNotice} /> : null}
       {rescheduleMoves ? (
         <ReschedulePreview

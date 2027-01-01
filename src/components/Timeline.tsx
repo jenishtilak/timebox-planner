@@ -348,7 +348,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
       {tripOn(data, date) ? (
         <div className="day-trip-banner">
           <strong>{tripOn(data, date)!.title}</strong>
-          <span>Trip day · Only portable habits and goals are planned automatically today.</span>
+          <span>Trip day · Skip day for AI timeboxing and rescheduling.</span>
           <span className="card-place-tags"><PlaceChip data={data} name={tripOn(data, date)!.from} /><span aria-hidden="true">→</span><PlaceChip data={data} name={tripOn(data, date)!.to} /></span>
         </div>
       ) : null}

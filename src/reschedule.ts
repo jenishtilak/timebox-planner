@@ -1,3 +1,4 @@
+import { isSkipDay } from './skipDays'
 import { goalPortable, habitPortable, tripOn } from './trips'
 import { isAutoTravel, plainBlocks, resolver, travelDay } from './places'
 import { applyRecurring } from './follow'
@@ -53,9 +54,11 @@ export function findMissed(data: PlannerData, now = new Date(), lookback = 7): M
   for (let i = lookback; i >= 0; i--) {
     const date = addDays(today, -i)
     const page = data.days[date]
-    if (!page) continue
+    if (!page || isSkipDay(data, date)) continue
     for (const block of page.blocks) {
       if (block.done || block.travel) continue
+      const recurring = block.recurringId ? data.recurring.find((r) => r.id === block.recurringId) : undefined
+      if (recurring?.createdOn && date < recurring.createdOn) continue
       // Habits are daily; a previous day's habit is not moved onto another day.
       if (block.habitId && date < today) continue
       const ended = date < today || block.startMinutes + block.durationMinutes <= nowMin
@@ -118,6 +121,8 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
     const categoryId = item.block.categoryId ?? goalOf(data, item.block.goalId)?.categoryId
     for (let offset = 0; offset <= horizonDays && !found; offset++) {
       const date = addDays(today, offset)
+      if (isSkipDay(data, item.date)) break
+      if (isSkipDay(data, date)) continue
       if (item.block.habitId && date !== item.date) continue
       if (skipWeekdays.includes(parseDateKey(date).getDay())) continue
       const trip = tripOn(data, date)
@@ -223,6 +228,7 @@ export function applyMoves(data: PlannerData, moves: RescheduleMove[]): { data: 
   const requiredDates = new Set(moves.filter((m) => !m.newHabit && m.include && m.toDate).map((m) => m.toDate))
   for (const move of moves) {
     if (!move.newHabit || !move.include || !move.toDate || !requiredDates.has(move.toDate)) continue
+    if (isSkipDay(next, move.toDate)) continue
     next = applyRecurring(next, move.toDate)
     const page = getDay(next, move.toDate)
     const habit = move.newHabit
@@ -234,6 +240,7 @@ export function applyMoves(data: PlannerData, moves: RescheduleMove[]): { data: 
   for (const move of moves) {
     if (move.newHabit) continue
     if (!move.include || !move.toDate || move.toStart === null) continue
+    if (isSkipDay(next, move.toDate) || isSkipDay(next, move.fromDate)) continue
     const source = next.days[move.fromDate]
     const block = source?.blocks.find((b) => b.id === move.blockId)
     if (!source || !block || block.done) continue

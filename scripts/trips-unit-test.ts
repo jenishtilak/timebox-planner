@@ -66,7 +66,8 @@ const deleted = deleteTrip(applied, trip.id, true)
 assert(!mergePlanners(deleted, applied, new Set(['trips'])).trips!.items.some(t => t.id === trip.id))
 assert(!deleted.days['2027-01-05'].blocks.some(b => b.tripId === trip.id))
 
-assert.deepEqual(reserveHabits(applied, '2027-01-05').blocks.map(b => b.habitId), ['read'])
+assert.deepEqual(reserveHabits(applied, '2027-01-05').blocks.map(b => b.habitId), [])
+assert.deepEqual(reserveHabits(applied, '2027-01-05', { automatic: true }).blocks.map(b => b.habitId), ['garden'])
 assert.equal(reserveHabits(applied, '2027-01-04').blocks.length, 2)
 
 for (const [level, mode, anchor] of [
@@ -74,7 +75,7 @@ for (const [level, mode, anchor] of [
   ['month', 'full', '2027-01-04'], ['month', 'rough', '2027-01-04'],
 ] as Array<[TimeboxLevel, 'full' | 'rough', string]>) {
   let prompts = ''
-  const proposal = await buildTimeboxProposal({
+  const build = () => buildTimeboxProposal({
     data: applied, level, anchor, goals: goalsForLevel(applied, level, anchor),
     options: { ...defaultTimeboxOptions(applied), monthMode: mode }, apiKey: '', today: '2027-01-04',
     chat: async messages => {
@@ -90,12 +91,14 @@ for (const [level, mode, anchor] of [
       ]) }
     },
   })
-  assert.match(prompts, /Trip days are busy/)
-  for (const b of proposal.blocks) {
-    if (!tripOn(applied, b.date)) continue
-    assert(b.habitId === 'read' || b.goalId === 'linked', level + ' scheduled nonportable item ' + b.title)
-    assert.equal(b.portable, true)
+  if (level === 'day') {
+    await assert.rejects(build, /skip day/)
+    assert.equal(prompts, '')
+    continue
   }
+  const proposal = await build()
+  assert(proposal.blocks.every(b => !tripOn(applied, b.date)), level + ' skipped trip days')
+  assert(proposal.notes.some(n => /skip day/.test(n)))
 }
 
 // A whole week away must not allocate that week to a nonportable monthly goal.

@@ -36,6 +36,7 @@ export function applyRecurring(data: PlannerData, date: string): PlannerData {
   let changed = false
 
   for (const box of data.recurring) {
+    if (box.createdOn && date < box.createdOn) continue
     if (!recurringMatches(box, date) || skipped.has(box.id) || present.has(box.id)) continue
     const candidate = { startMinutes: box.startMinutes, durationMinutes: box.durationMinutes }
     if (

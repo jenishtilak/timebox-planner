@@ -1,3 +1,4 @@
+import { TripSkipWarning } from './SkipDays'
 import { PlaceChip } from './Places'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { planTrip } from '../aiTripPlan'
@@ -60,6 +61,18 @@ export function TravelView() {
       setBusy('')
     }
   }
+
+  const generateRef = useRef(generate)
+  generateRef.current = generate
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail
+      const trip = data.trips?.items.find((t) => t.id === id)
+      if (trip) void generateRef.current(trip)
+    }
+    window.addEventListener('timebox-plan-trip', handler)
+    return () => window.removeEventListener('timebox-plan-trip', handler)
+  }, [data.trips])
 
   function saveTrip(event: FormEvent) {
     event.preventDefault()
@@ -127,7 +140,7 @@ export function TravelView() {
           <h2>Trips</h2>
           <button type="button" className="primary-btn" onClick={newTrip}>Add trip</button>
         </div>
-        <p className="panel-lead">Plan your journeys, packing and preparations. On trip days, AI timeboxing schedules only portable habits and goals.</p>
+        <p className="panel-lead">Plan your journeys, packing and preparations. Trip days count as skip days, so AI timeboxing and rescheduling leave them free.</p>
         <div className="travel-actions" role="group" aria-label="Show trips">
           <button type="button" className={filter === 'upcoming' ? 'ghost-btn selected' : 'text-btn'} aria-pressed={filter === 'upcoming'} onClick={() => setFilter('upcoming')}>Upcoming</button>
           <button type="button" className={filter === 'all' ? 'ghost-btn selected' : 'text-btn'} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All trips</button>
@@ -165,6 +178,7 @@ export function TravelView() {
             {formatDayLabel(trip.startDate)}{trip.endDate !== trip.startDate ? ' – ' + formatDayLabel(trip.endDate) : ''}
             {' · '}{tripDates(trip).length} day{tripDates(trip).length === 1 ? '' : 's'}
           </p>
+          <TripSkipWarning data={data} trip={trip} />
           {trip.purpose ? <p>{trip.purpose}</p> : null}
           {trip.goalIds.length ? (
             <div className="travel-actions">
@@ -173,9 +187,7 @@ export function TravelView() {
           ) : null}
           {trip.notes ? <p className="trip-notes">{trip.notes}</p> : null}
           <div className="travel-actions">
-            <button type="button" className="primary-btn" disabled={!!busy} onClick={() => void generate(trip)}>
-              {busy === trip.id ? 'Planning trip…' : 'Plan trip with AI'}
-            </button>
+            {busy === trip.id ? <span className="fine-print" role="status">Planning trip…</span> : null}
             <button type="button" className="ghost-btn" disabled={!!busy} onClick={() => { setError(''); setEditing({ ...trip, goalIds: [...trip.goalIds] }) }}>Edit</button>
             <button type="button" className="text-btn" disabled={!!busy} onClick={() => setDeleting(deleting === trip.id ? '' : trip.id)}>Delete</button>
           </div>
@@ -306,6 +318,7 @@ export function TravelView() {
                 {goals.size === 0 ? <p className="fine-print">No goals yet.</p> : null}
               </fieldset>
               <label className="field"><span>Notes</span><textarea rows={3} maxLength={2000} placeholder="Transport, dietary needs, one-way trip, priorities…" value={editing.notes} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></label>
+              <TripSkipWarning data={data} trip={editing.status === 'cancelled' ? undefined : editing} />
               {editing.plan ? <p className="fine-print">If you change dates or places, plan the trip again with AI to update its scheduled items.</p> : null}
               {error ? <p className="form-error" role="alert">{error}</p> : null}
               <div className="sheet-actions">
@@ -328,6 +341,7 @@ export function TravelView() {
                 <h2 id="trip-preview-title">Trip plan preview</h2>
                 <button type="button" className="icon-btn" aria-label="Close trip preview" onClick={() => setPreview(null)}>×</button>
               </div>
+              <TripSkipWarning data={data} trip={trip} />
               <p className="panel-lead">{trip.title} · {trip.from} → {trip.to}. Untick anything you don't want.{trip.plan ? ' Applying replaces the unfinished items from the previous plan for this trip.' : ' Existing time boxes stay as they are.'}</p>
               {tripDates(trip).map((d) => {
                 const items = plan.itinerary.filter((i) => i.date === d)
