@@ -1,3 +1,4 @@
+import '../v28.css'
 import { UnplannedControls } from './GoalHealth'
 import type { ReactNode } from 'react'
 import { haptic } from '../haptic'
@@ -69,6 +70,7 @@ const CURRENT: Record<PlannerView, string> = {
 }
 
 export function Header({ onOpenSettings, addButton, planningActions }: Props) {
+  const history = usePlanner()
   const { date, setDate, view, setView, shiftPeriod, goCurrent } = usePlanner()
   const today = todayKey()
   const isCurrent =
@@ -106,6 +108,18 @@ export function Header({ onOpenSettings, addButton, planningActions }: Props) {
         </div>
         <div className="header-actions">
           {addButton}
+          <div className="history-buttons" role="group" aria-label="Undo and redo">
+            <button type="button" className="icon-btn header-btn" aria-label="Undo" disabled={!history.canUndo}
+              title={history.canUndo ? 'Undo: ' + history.undoActionLabel + ' (Ctrl/Cmd+Z)' : 'Nothing to undo'}
+              onClick={history.undo}>
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+            <button type="button" className="icon-btn header-btn" aria-label="Redo" disabled={!history.canRedo}
+              title={history.canRedo ? 'Redo: ' + history.redoActionLabel + ' (Ctrl/Cmd+Shift+Z)' : 'Nothing to redo'}
+              onClick={history.redo}>
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+          </div>
           <SyncChip onOpenSettings={onOpenSettings} />
           <button type="button" className="icon-btn header-btn" aria-label="Open settings" onClick={onOpenSettings}>
             <GearIcon />

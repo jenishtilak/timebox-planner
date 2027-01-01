@@ -82,6 +82,10 @@ function PlannerApp() {
     undoLabel,
     undoVersion,
     undo,
+    redo,
+    canUndo,
+    canRedo,
+    undoDirection,
     dismissUndo,
     promoteDump,
     placeOnTimeline,
@@ -146,6 +150,23 @@ function PlannerApp() {
   }, [notice, undoLabel, undoVersion, dismissUndo])
 
   const toast = undoLabel || notice
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey)) return
+      const key = event.key.toLowerCase()
+      if (key !== 'z') return
+      const targets = [...event.composedPath(), event.target]
+      if (targets.some((target) => target instanceof HTMLElement &&
+          (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+           target.getAttribute('role') === 'textbox'))) return
+      event.preventDefault()
+      if (event.shiftKey) redo()
+      else undo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [undo, redo])
 
   useEffect(() => {
     if (!ready) return
@@ -874,19 +895,31 @@ function PlannerApp() {
       <ApplyResultPanel />
       <StaleClientGuard />
       {toast ? (
-        <div className="toast" role="status">
+        <div className={'toast' + (undoLabel ? ' history-toast' : '')} role="status">
           <span>{toast}</span>
-          {undoLabel ? (
+          {undoLabel && undoDirection === 'change' && canUndo ? (
             <button
               type="button"
               className="toast-undo"
               onClick={() => {
                 undo()
                 publishApplyResult(null)
-                setNotice('Restored.')
+                setNotice('')
               }}
             >
               Undo
+            </button>
+          ) : null}
+          {undoLabel && undoDirection === 'undo' && canRedo ? (
+            <button
+              type="button"
+              className="toast-undo"
+              onClick={() => {
+                redo()
+                setNotice('')
+              }}
+            >
+              Redo
             </button>
           ) : null}
         </div>

@@ -13,7 +13,7 @@ import { topPriorityCount } from './prioritySlots'
 import { completePriorityById as completeRankedPriority } from './completedPriorities'
 import { isPastTime } from './capacityTime'
 import { WeekCapacityLedger } from './weekCapacity'
-import { PriorityUndo } from './priorityUndo'
+import { UndoHistory, applyHistory } from './undoHistory'
 import { applyQueueAction, normalizePriorityPlanner, type QueueAction } from './completedPriorities'
 import type { PeriodPriority } from "./types"
 import { rankedPriorities, priorityPage, restorePriority, type PriorityScopeAll } from './completedPriorities'
@@ -136,6 +136,12 @@ type PlannerContextValue = {
   undoVersion: number
   undo: () => void
   dismissUndo: () => void
+  redo: () => void
+  canUndo: boolean
+  canRedo: boolean
+  undoActionLabel: string
+  redoActionLabel: string
+  undoDirection: 'change' | 'undo' | 'redo'
   updateGoal: (scope: GoalScope, id: string, text: string) => void
   toggleGoal: (scope: GoalScope, id: string) => void
   deleteGoal: (scope: GoalScope, id: string) => void
@@ -197,7 +203,22 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const [undoVersion, setUndoVersion] = useState(0)
   const dataRef = useRef(data)
   const dateRef = useRef(date)
-  const undoRef = useRef(new PriorityUndo())
+  const undoRef = useRef(new UndoHistory())
+  const lastGroup = useRef<string | null>(null)
+  const groupTimer = useRef(false)
+  const coalesce = useRef<{ key: string; at: number } | null>(null)
+  const [historyStatus, setHistoryStatus] = useState({ undo: '', redo: '', canUndo: false, canRedo: false })
+  useEffect(() => {
+    const history = undoRef.current
+    const next = {
+      undo: history.past.at(-1)?.label ?? '',
+      redo: history.future.at(-1)?.label ?? '',
+      canUndo: history.past.length > 0,
+      canRedo: history.future.length > 0,
+    }
+    setHistoryStatus((old) => old.undo === next.undo && old.redo === next.redo && old.canUndo === next.canUndo && old.canRedo === next.canRedo ? old : next)
+  }, [undoVersion, data])
+  const [undoDirection, setUndoDirection] = useState<'change' | 'undo' | 'redo'>('change')
   const [pendingPriorityDelete, setPendingPriorityDelete] = useState<{ scope: PriorityScopeAll; date: string; id: string } | null>(null)
 
   useEffect(() => {
@@ -205,7 +226,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     dateRef.current = date
   }, [data, date])
 
-  const commit = useCallback((next: PlannerData, incoming = false, reason?: string) => {
+  const commit = useCallback((next: PlannerData, incoming = false, reason?: string, label?: string) => {
     if (!checkClientVersion()) return
     const previous = dataRef.current
     const incomingMarked = incoming ? migratePriorityHierarchy(next) : stampNewPriorities(next, previous)
@@ -225,11 +246,13 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       synced = trackLocalChanges(previous, synced)
       // Incoming sync applies automatic priorities afterwards as a local change,
       // so those derived changes are uploaded to other devices.
-      synced = trackAutoPriorityChanges(synced, syncAutoPriorities(synced, {
-        previous,
-        dates: [dateRef.current],
-        trackManual: reason !== 'undo' && reason !== 'import',
-      }))
+      if (reason !== 'undo') {
+        synced = trackAutoPriorityChanges(synced, syncAutoPriorities(synced, {
+          previous,
+          dates: [dateRef.current],
+          trackManual: reason !== 'import',
+        }))
+      }
     }
 
     const before = collectItems(previous)
@@ -245,30 +268,65 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     else if (removed) void takeSnapshot(previous, 'Before deleting items')
     else if (migrated) void takeSnapshot(previous, 'Before migration')
 
+    const history = undoRef.current
+    if (reason === 'clear') {
+      history.clear()
+      setUndoLabel('')
+      lastGroup.current = null
+    } else if (incoming || reason === 'auto' || reason === 'undo' || reason === 'chat') {
+      lastGroup.current = null
+    } else {
+      const review = reason?.startsWith('review:') ? reason : null
+      const merge = lastGroup.current === 'event' ||
+        (review !== null && lastGroup.current === review) ||
+        (review !== null && coalesce.current?.key === review && Date.now() - coalesce.current.at < 1500 && history.past.length > 0)
+      const recorded = history.record(previous, synced, label, merge)
+      if (recorded) {
+        setUndoLabel(history.past.at(-1)?.label ?? '')
+        setUndoVersion((v) => v + 1)
+        setUndoDirection('change')
+        lastGroup.current = 'event'
+        coalesce.current = review ? { key: review, at: Date.now() } : null
+        if (!groupTimer.current) {
+          groupTimer.current = true
+          queueMicrotask(() => {
+            lastGroup.current = null
+            groupTimer.current = false
+          })
+        }
+      }
+    }
     dataRef.current = synced
     setData(synced)
   }, [])
 
   const commitUndoable = useCallback((next: PlannerData, label: string) => {
-    undoRef.current.save(dataRef.current)
-    setUndoLabel(label)
-    setUndoVersion((v) => v + 1)
-    commit(next)
+    const batch = ['AI breakdown applied', 'AI timebox applied', 'Missed boxes rescheduled', 'Habit plan applied', 'Restored dismissed'].includes(label)
+    commit(next, false, undefined, batch || label.startsWith('Dismissed priorities restored') ? label : undefined)
   }, [commit])
 
-  const undo = useCallback(() => {
-    const previous = undoRef.current.take()
-    if (!previous) return
-    void takeSnapshot(dataRef.current, 'Before undo')
-    const restored = { ...previous }
-    if (dataRef.current.recovery) restored.recovery = dataRef.current.recovery
-    else delete restored.recovery
-    commit(restored, false, 'undo')
-    setUndoLabel('')
+  const travelHistory = useCallback((direction: 'undo' | 'redo') => {
+    if (!checkClientVersion()) return
+    const history = undoRef.current
+    const from = direction === 'undo' ? history.past : history.future
+    const to = direction === 'undo' ? history.future : history.past
+    const entry = from.at(-1)
+    if (!entry) return
+    from.pop()
+    to.push(entry)
+    lastGroup.current = null
+    coalesce.current = null
+    void takeSnapshot(dataRef.current, direction === 'undo' ? 'Before undo' : 'Before redo')
+    commit(applyHistory(dataRef.current, entry, direction), false, 'undo')
+    setUndoLabel((direction === 'undo' ? 'Undone: ' : 'Redone: ') + entry.label)
+    setUndoDirection(direction)
+    setUndoVersion((v) => v + 1)
   }, [commit])
+
+  const undo = useCallback(() => travelHistory('undo'), [travelHistory])
+  const redo = useCallback(() => travelHistory('redo'), [travelHistory])
 
   const dismissUndo = useCallback(() => {
-    undoRef.current.clear()
     setUndoLabel('')
   }, [])
 
@@ -305,7 +363,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
             else {
               const latest = dataRef.current
               const now = Date.now()
-              commit(mergeById(latest, merged, (side) => side === 'local' ? now + 1 : now, now), false)
+              commit(mergeById(latest, merged, (side) => side === 'local' ? now + 1 : now, now), false, 'auto')
             }
           }
         } while (again)
@@ -357,7 +415,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       dates.push(...daysInMonth(monthKey(date)))
     }
     next = applyScheduledHabits(next, dates)
-    if (next !== dataRef.current) commit(next)
+    if (next !== dataRef.current) commit(next, false, 'auto')
   }, [ready, date, view, data, commit])
 
   useEffect(() => {
@@ -570,8 +628,6 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [mutateGoals])
 
   const deleteGoal = useCallback((scope: GoalScope, id: string) => {
-    undoRef.current.save(dataRef.current)
-    setUndoLabel('Goal deleted')
     mutateGoals(scope, (goals) => goals.filter((goal) => goal.id !== id))
   }, [mutateGoals])
 
@@ -662,7 +718,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     commit({
       ...current,
       weeks: { ...current.weeks, [weekStart]: { ...page, [field]: text } },
-    })
+    }, false, 'review:' + weekStart + ':' + field)
   }, [commit])
 
   const addDump = useCallback((text: string) => {
@@ -1007,14 +1063,14 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const replaceData = useCallback((raw: unknown) => {
     const parsed = sanitizePlanner(raw)
     if (!parsed) return false
-    commit(parsed, false, 'import')
+    commit(parsed, false, 'import', 'Imported backup')
     return true
   }, [commit])
 
   const restoreMissing = useCallback(async (entries: ItemEntry[]) => {
     await takeSnapshot(dataRef.current, 'Before restoring items')
     await flushSnapshots()
-    commit(restoreEntries(dataRef.current, entries))
+    commit(restoreEntries(dataRef.current, entries), false, undefined, 'Restored missing items')
   }, [commit])
 
   const clearPlanner = useCallback((next: PlannerData) => {
@@ -1591,6 +1647,12 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       undoVersion,
       undo,
       dismissUndo,
+      redo,
+      canUndo: historyStatus.canUndo,
+      canRedo: historyStatus.canRedo,
+      undoActionLabel: historyStatus.undo,
+      redoActionLabel: historyStatus.redo,
+      undoDirection,
     }),
     [
       ready,
@@ -1670,6 +1732,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       undoVersion,
       undo,
       dismissUndo,
+      redo,
+      undoDirection,
+      historyStatus,
       pendingPriorityDelete,
       resolvePriorityDelete,
     ],

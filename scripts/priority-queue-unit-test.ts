@@ -1,4 +1,4 @@
-import { PriorityUndo } from '../src/priorityUndo.ts'
+import { UndoHistory, applyHistory } from '../src/undoHistory.ts'
 import assert from 'node:assert/strict'
 import { applyQueueAction, completePriority, normalizePriorityPlanner, priorityPage, rankedPriorities, restorePriority, type PriorityScopeAll } from '../src/completedPriorities.ts'
 import { defaultData, dayCompletion, emptyDay } from '../src/time.ts'
@@ -132,20 +132,22 @@ assert.deepEqual(restorePriority(done, 'day', date, 'A').data.days[date]!.blocks
 
 for (const scope of ['day', 'week', 'month'] as const) {
   const initial = fixture(scope)
-  const undo = new PriorityUndo()
-  undo.save(initial)
+  const undo = new UndoHistory()
   const ticked = completePriority(initial, scope, date, 1)
   assert.notDeepEqual(order(ticked, scope), order(initial, scope))
-  assert.deepEqual(undo.take(), initial)
-  assert.equal(undo.take(), null)
+  undo.record(initial, ticked)
+  const restored = applyHistory(ticked, undo.past.pop()!, 'undo')
+  assert.deepEqual(order(restored, scope), order(initial, scope))
+  assert.deepEqual(priorityPage(restored, scope, date).donePriorities ?? [], priorityPage(initial, scope, date).donePriorities ?? [])
+  assert.equal(undo.past.pop(), undefined)
 
-  undo.save(initial)
   const dragged = applyQueueAction(initial, scope, date, { type: 'swap', id: 'A', targetId: 'D' })
   assert.deepEqual(order(dragged, scope), ['D', 'B', 'C', 'A', 'E'])
-  assert.deepEqual(undo.take(), initial)
-  undo.save(initial)
+  undo.record(initial, dragged)
+  assert.deepEqual(order(applyHistory(dragged, undo.past.pop()!, 'undo'), scope), order(initial, scope))
+  undo.record(initial, dragged)
   undo.clear()
-  assert.equal(undo.take(), null)
+  assert.equal(undo.past.pop(), undefined)
 }
 
 console.log('priority queue unit tests passed')
