@@ -1,3 +1,4 @@
+import { InfoTip } from './InfoTip'
 import { TermQueue } from './TermPlanning'
 import { TermPlanning } from './TermPlanning'
 import { CapacityLedger } from '../capacity'
@@ -359,8 +360,13 @@ function PeriodTimeboxWorkspace({ request, actions, breakdownGoals, onBreakDown,
       <section className="tw-intro">
         <div>
           <p className="eyebrow">AI planning workspace</p>
-          <h2>Plan your time</h2>
-          <p>Choose what to work on, preview a plan, and apply it when it looks right. Year goals are broken down into months, weeks and days.</p>
+          <h2>
+            Plan your time
+            <InfoTip
+              label="About Timebox workspace"
+              text="Choose what to work on, preview a plan, and apply it when it looks right. Year goals are broken down into months, weeks and days."
+            />
+          </h2>
         </div>
         <div className="tw-capacity" aria-label="Remaining capacity">
           <strong>{h(capacity.remaining)}</strong>

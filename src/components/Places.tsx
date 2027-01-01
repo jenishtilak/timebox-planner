@@ -49,7 +49,10 @@ export function BlockPlaceChip({ data, block, date }: { data: PlannerData; block
 }
 
 export function PlaceChips({ data, placeIds }: { data: PlannerData; placeIds: string[] }) {
-  return <>{placeIds.map((id) => <PlaceChip key={id} data={data} placeId={id} />)}</>
+  const defaultId = data.places?.defaultPlaceId
+  const shown = defaultId ? placeIds.filter((id) => id !== defaultId) : placeIds
+  if (!shown.length) return null
+  return <>{shown.map((id) => <PlaceChip key={id} data={data} placeId={id} />)}</>
 }
 
 const dayMaps = new WeakMap<PlannerData, Map<string, Map<PlaceBlock, string | undefined>>>()

@@ -154,7 +154,19 @@ export function GoalHealthBadge({ goalId, action = true }: { goalId: string; act
   const { data } = usePlanner()
   const now = usePlannerClock()
   const actions = useContext(Context)
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLSpanElement>(null)
   const health = goalHealth(data, goalId, now)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [open])
+
   if (!health) return null
   const details = [
     'Target: ' + formatMonthLabel(health.targetMonth),
@@ -163,19 +175,36 @@ export function GoalHealthBadge({ goalId, action = true }: { goalId: string; act
     Math.round(health.capacityMinutes / 60 * 10) / 10 + ' h remaining capacity',
   ].filter(Boolean).join(' · ')
   return (
-    <div className={'goal-health health-' + health.status} data-health={health.status}>
-      <span className="goal-health-reason" title={details}><span className="goal-health-dot" aria-hidden="true" />{health.reason}</span>
-      {action && !!health.parentShortfallMinutes && health.parentGoalId && (
-        <button type="button" className="text-btn health-fix" disabled={actions?.busy}
-          onClick={() => window.dispatchEvent(new CustomEvent('timebox-open-workspace', { detail: { selected: [health.parentGoalId] } }))}>
-          Add parent time with AI
-        </button>
-      )}
-      {action && health.status !== 'on-track' && actions && (
-        <button type="button" className="text-btn health-fix" disabled={actions.busy} aria-label={'Fix ' + health.goal.text + ' with AI'}
-          onClick={() => actions.fix(goalId)}>Fix with AI</button>
-      )}
-    </div>
+    <span className={'health-dot-wrap health-' + health.status} data-health={health.status} ref={ref}>
+      <button
+        type="button"
+        className="health-dot-btn"
+        title={health.reason + ' — ' + details}
+        aria-label={'Goal health for ' + health.goal.text + ': ' + health.reason}
+        aria-expanded={open}
+        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v) }}
+      >
+        <span className={'health-dot-circle status-' + health.status} aria-hidden="true" />
+      </button>
+      {open ? (
+        <div className="health-dot-popover" role="region" aria-label={'Health details for ' + health.goal.text}>
+          <strong>{health.reason}</strong>
+          <span className="fine-print">{details}</span>
+          <div className="health-dot-popover-actions">
+            {action && !!health.parentShortfallMinutes && health.parentGoalId && (
+              <button type="button" className="text-btn health-fix" disabled={actions?.busy}
+                onClick={() => { setOpen(false); window.dispatchEvent(new CustomEvent('timebox-open-workspace', { detail: { selected: [health.parentGoalId] } })) }}>
+                Add parent time with AI
+              </button>
+            )}
+            {action && health.status !== 'on-track' && actions && (
+              <button type="button" className="primary-btn health-fix" disabled={actions.busy} aria-label={'Fix ' + health.goal.text + ' with AI'}
+                onClick={() => { setOpen(false); actions.fix(goalId) }}>Fix with AI</button>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </span>
   )
 }
 

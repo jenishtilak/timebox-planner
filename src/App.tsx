@@ -3,6 +3,9 @@ import { rootGoalId } from './parentAllocation'
 import { TimeboxWorkspace, type WorkspaceRequest, type WorkspaceAction } from './components/TimeboxWorkspace'
 import type { WorkspaceScope } from './timeboxWorkspace'
 import './v29.css'
+import './v36.css'
+import { CollapsibleSection } from './components/CollapsibleSection'
+import { NowAndNext } from './components/NowAndNext'
 import { StaleClientGuard } from './components/RecoverySettings'
 import { ApplyResultPanel } from './components/SubgoalVisibility'
 import { publishApplyResult } from './subgoalVisibility'
@@ -11,7 +14,7 @@ import { GoalHealthProvider } from './components/GoalHealth'
 import { PriorityLayout } from './components/PriorityQueue'
 import { numberedText } from './goalNumbers'
 import { computeReviewStats, writeWeeklyReview } from './weeklyReview'
-import { collectAiSelection, PlanWithAiMenu, PriorityBanners, useBannerDismissals, usePlannerClock, type BannerItem, type MenuAction } from './components/PlannerMenu'
+import { collectAiSelection, HeaderNotifications, PlanWithAiMenu, useBannerDismissals, usePlannerClock, type BannerItem, type MenuAction } from './components/PlannerMenu'
 import { DaySkipMenu } from './components/SkipDays'
 import { suggestHabitPlan, type HabitPlanItem } from './aiHabitPlan'
 import { HabitPlanSheet } from './components/HabitPlanSheet'
@@ -22,7 +25,6 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { PlannerProvider, usePlanner } from './PlannerContext'
 import { SyncProvider } from './SyncContext'
 import { BrainDump } from './components/BrainDump'
-import { Priorities } from './components/Priorities'
 import { Timeline } from './components/Timeline'
 import { Header } from './components/Header'
 import { BlockSheet } from './components/BlockSheet'
@@ -64,7 +66,7 @@ import { TimeboxSetupSheet } from './components/TimeboxSetupSheet'
 import { TimeboxPreviewSheet } from './components/TimeboxPreviewSheet'
 import { DayTimeboxPanel } from './components/DayTimeboxPanel'
 import { dayStats, weekDates } from './follow'
-import { SLOT_MINUTES, addDays, formatLongDay, monthKey, todayKey, weekStartKey } from './time'
+import { SLOT_MINUTES, addDays, monthKey, todayKey, weekStartKey } from './time'
 import { haptic } from './haptic'
 import type { DayPlanDraft, DragPayload, GoalItem } from './types'
 
@@ -127,8 +129,7 @@ function PlannerApp() {
   const [drag, setDrag] = useState<DragPayload | null>(null)
   const [ghost, setGhost] = useState({ x: 0, y: 0 })
   const [dropMinutes, setDropMinutes] = useState<number | null>(null)
-  const [dropSlot, setDropSlot] = useState<number | null>(null)
-  const [onboarding, setOnboarding] = useState(() => localStorage.getItem(ONBOARD_KEY) !== 'yes')
+    const [onboarding, setOnboarding] = useState(() => localStorage.getItem(ONBOARD_KEY) !== 'yes')
   const [ritual, setRitual] = useState<'morning' | 'evening' | null>(null)
   const [planDraft, setPlanDraft] = useState<DayPlanDraft | null>(null)
   const [listDraft, setListDraft] = useState<{ title: string; items: string[]; scope: 'month' | 'week' | 'day'; parentId?: string } | null>(null)
@@ -214,13 +215,12 @@ function PlannerApp() {
       const priorityEl = target?.closest('[data-priority-slot]')
       if (slotEl instanceof HTMLElement && slotEl.dataset.minutes) {
         setDropMinutes(Number(slotEl.dataset.minutes))
-        setDropSlot(null)
+        void 0
       } else if (priorityEl instanceof HTMLElement && priorityEl.dataset.prioritySlot) {
-        setDropSlot(Number(priorityEl.dataset.prioritySlot))
         setDropMinutes(null)
       } else {
         setDropMinutes(null)
-        setDropSlot(null)
+        void 0
       }
       if (event.clientY > window.innerHeight - 72) window.scrollBy(0, 18)
       if (event.clientY < 72) window.scrollBy(0, -18)
@@ -247,7 +247,7 @@ function PlannerApp() {
       dragRef.current = null
       setDrag(null)
       setDropMinutes(null)
-      setDropSlot(null)
+      void 0
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
@@ -688,7 +688,7 @@ function PlannerApp() {
       <a className="skip-link" href="#main-content">
         Skip to planner
       </a>
-      <Header onOpenSettings={() => setSettingsOpen(true)} addButton={renderAdd("desktop-add")} planningActions={<>
+      <Header onOpenSettings={() => setSettingsOpen(true)} addButton={renderAdd("desktop-add")} notifications={<HeaderNotifications items={banners} day={bannerDay} dismissed={bannerDismissals.current} onDismiss={bannerDismissals.dismiss} />} planningActions={<>
         <div className="planner-toolbar" aria-label={(view === 'day' ? 'Day' : view.charAt(0).toUpperCase() + view.slice(1)) + ' planning actions'}>
           {view === 'day' && date === todayKey() ? (
             <button type="button" className="ghost-btn planner-ritual" onClick={() => setRitual(new Date().getHours() < 15 ? 'morning' : 'evening')}>
@@ -700,7 +700,6 @@ function PlannerApp() {
           {view === 'day' ? <DaySkipMenu key={'skip:' + date} /> : null}
         </div>
 </>} />
-      <PriorityBanners items={banners} day={bannerDay} dismissed={bannerDismissals.current} onDismiss={bannerDismissals.dismiss} />
       <div
         id="main-content"
         className="swipe-surface"
@@ -710,18 +709,11 @@ function PlannerApp() {
         onTouchEnd={onTouchEnd}
       >
         {view === 'day' ? (
-          <>
-            <p className="day-caption">{formatLongDay(date)}</p>
-            <HabitStrip />
-            <ReferenceStrip />
-            <main className="planner-grid">
-              <PriorityLayout key={'priorities-' + date} scope="day" date={date}
-                top={<div className="area-priorities"><Priorities dropSlot={dropSlot} onDragStart={startDrag} onNotice={setNotice} /></div>}
-                dump={<div className="area-dump"><BrainDump onDragStart={startDrag} onNotice={setNotice} /></div>} />
-              <div className="schedule-grid">
-              <div className="area-timebox">
-                <DayTimeboxPanel />
-                <BookedPeriodGoals scope="day" />
+          <main className="day-focus-stack">
+            <NowAndNext onOpenBlock={setOpenBlockId} />
+            <div className="day-focus-main">
+              <div className="day-focus-left">
+                <PriorityLayout key={'priorities-' + date} scope="day" date={date} />
               </div>
               <div className="area-timeline">
                 <Timeline
@@ -730,12 +722,22 @@ function PlannerApp() {
                   onCreated={setOpenBlockId}
                 />
               </div>
-              <div className="area-summary">
+            </div>
+            <div className="day-focus-secondary">
+              <CollapsibleSection id="day-brain-dump" title="Brain dump" badge={day.dump.filter((d) => !d.done).length || undefined} defaultOpen={false}>
+                <BrainDump onDragStart={startDrag} onNotice={setNotice} />
+              </CollapsibleSection>
+              <CollapsibleSection id="day-reference-strips" title="This week & this month" defaultOpen={false}>
+                <HabitStrip />
+                <ReferenceStrip />
+              </CollapsibleSection>
+              <CollapsibleSection id="day-hours-details" title="Hours blocked & recurring" defaultOpen={false}>
+                <DayTimeboxPanel />
+                <BookedPeriodGoals scope="day" />
                 <RecurringPanel />
-              </div>
-              </div>
-            </main>
-          </>
+              </CollapsibleSection>
+            </div>
+          </main>
         ) : (
           <main className="horizon-main">
             {view === 'timebox' || workspaceMounted ? (

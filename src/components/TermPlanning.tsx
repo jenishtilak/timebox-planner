@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { InfoTip } from './InfoTip'
 import { usePlanner } from '../PlannerContext'
 import { fmtHours, capacitySummary } from '../capacity'
 import { defaultTarget, TERM_LABEL, termOf } from '../goalTerms'
@@ -238,8 +239,15 @@ export function TermPlanning() {
   return (
     <div className="horizon-stack" data-term-planning>
       <section className="panel term-panel" aria-label="Plan entire term">
-        <div className="panel-head"><h2>Plan entire term</h2></div>
-        <p className="panel-lead">Goals are planned from now to their target month, following Year priority order. By default every available day gets real parent-goal time boxes; you can also restrict boxing to a week, month, or custom date range while keeping the rest of the term reserved.</p>
+        <div className="panel-head">
+          <h2>
+            Plan entire term
+            <InfoTip
+              label="How term planning works"
+              text="Goals are planned from now to their target month, following Year priority order. Every available day gets real parent-goal time boxes by default; you can restrict boxing to a week, month, or custom date range while keeping the rest of the term reserved."
+            />
+          </h2>
+        </div>
         <div className="term-controls">
           <label>Box for (all goals)
             <select
@@ -275,85 +283,105 @@ export function TermPlanning() {
             const days = availByGoal.get(goal.id) ?? 0
             const totalMin = Number.isFinite(hpd) && hpd > 0 ? termTotalMinutes(hpd, days) : 0
             const r = rangeOf(goal.id)
+            const overGoalBudget = Number.isFinite(hpd) && hpd > goalLimitHours + 0.001
             return (
-              <li key={goal.id}>
-                <label className="term-check">
-                  <input type="checkbox" aria-label={'Plan entire term for ' + goal.text} checked={chosenIds.has(goal.id)}
-                    onChange={(e) => {
-                      const next = new Set(chosenIds)
-                      if (e.target.checked) next.add(goal.id); else next.delete(goal.id)
-                      setSelection([...next]); setPreview(null)
-                    }} />
-                  <span><strong>{i + 1}. {goal.text}</strong><br />
-                    <span className="fine-print">{TERM_LABEL[termOf(data, goal)]} · until {formatMonthLabel(defaultTarget(data, goal, today))}</span>
-                  </span>
-                </label>
-                <div className="term-row">
-                  <label className="term-row">Hours/day
+              <li key={goal.id} className="term-item-compact">
+                <div className="term-row-compact">
+                  <label className="term-check-compact">
+                    <input type="checkbox" aria-label={'Plan entire term for ' + goal.text} checked={chosenIds.has(goal.id)}
+                      onChange={(e) => {
+                        const next = new Set(chosenIds)
+                        if (e.target.checked) next.add(goal.id); else next.delete(goal.id)
+                        setSelection([...next]); setPreview(null)
+                      }} />
+                    <span className="term-goal-name"><strong>{i + 1}. {goal.text}</strong></span>
+                  </label>
+                  <span className="term-chip-sm">{TERM_LABEL[termOf(data, goal)]} · {formatMonthLabel(defaultTarget(data, goal, today))}</span>
+                  <label className="term-hpd-field">
                     <input type="number" min="0.5" max="24" step="0.5" aria-label={'Hours per day for ' + goal.text}
                       value={value(goal.id)} onChange={(e) => { setHoursPerDay((h) => ({ ...h, [goal.id]: e.target.value })); setPreview(null) }} />
+                    <span>h/d</span>
                   </label>
-                  <span className="fine-print term-total-hint" data-term-total={goal.id}>
-                    {Number.isFinite(hpd) && hpd > 0
-                      ? hpd + 'h/day · ≈ ' + fmtHours(totalMin) + 'h this term (' + days + 'd)' +
-                        (hpd > goalLimitHours + 0.001
-                          ? ' · max ~' + fmtHours(termTotalMinutes(goalLimitHours, days)) + 'h fit after habits'
-                          : '')
-                      : ''}
+                  <span className="fine-print term-total-compact" data-term-total={goal.id}>
+                    {Number.isFinite(hpd) && hpd > 0 ? '≈ ' + fmtHours(totalMin) + 'h (' + days + 'd)' : ''}
                   </span>
-                  <label className="term-row">Box for
-                    <select
-                      aria-label={'Box for ' + goal.text}
-                      value={r.kind}
-                      onChange={(e) => {
-                        const kind = e.target.value as TermBoxRange['kind']
-                        const nextRange: TermBoxRange = kind === 'custom'
-                          ? { kind: 'custom', from: r.kind === 'custom' ? r.from : today, until: r.kind === 'custom' ? r.until : defaultCustomUntil }
-                          : { kind }
-                        setRanges((prev) => ({ ...prev, [goal.id]: nextRange }))
-                        setPreview(null)
-                      }}
-                    >
-                      <option value="term">Entire term</option>
-                      <option value="week">This week</option>
-                      <option value="month">This month</option>
-                      <option value="custom">Custom</option>
-                    </select>
-                  </label>
-                  {r.kind === 'custom' ? (
-                    <>
-                      <label className="term-row">From
-                        <input type="date" aria-label={'Box from for ' + goal.text} value={r.from}
-                          onChange={(e) => { setRanges((prev) => ({ ...prev, [goal.id]: { kind: 'custom', from: e.target.value, until: r.until } })); setPreview(null) }} />
-                      </label>
-                      <label className="term-row">Until
-                        <input type="date" aria-label={'Box until for ' + goal.text} value={r.until}
-                          onChange={(e) => { setRanges((prev) => ({ ...prev, [goal.id]: { kind: 'custom', from: r.from, until: e.target.value } })); setPreview(null) }} />
-                      </label>
-                    </>
-                  ) : null}
-                  {goal.termPlan ? <button type="button" className="ghost-btn" onClick={() => {
-                    const next = removeTermPlan(data, goal.id)
-                    updateTravelData(() => {
-                      const hasOthers = locatedGoals(next).some((l) => l.goal.termPlan)
-                      return hasOthers ? planEntireTerm(next, [], 'month', new Date(), true) : next
-                    }, 'Term plan removed')
-                    setSelection([...chosenIds].filter((id) => id !== goal.id))
-                    setPreview(null)
-                  }}>Remove plan</button> : null}
                 </div>
+                <details className="term-row-more">
+                  <summary>More options{r.kind !== 'term' ? ' · ' + r.kind : ''}</summary>
+                  <div className="term-row-more-body">
+                    <label className="term-row">Box for
+                      <select
+                        aria-label={'Box for ' + goal.text}
+                        value={r.kind}
+                        onChange={(e) => {
+                          const kind = e.target.value as TermBoxRange['kind']
+                          const nextRange: TermBoxRange = kind === 'custom'
+                            ? { kind: 'custom', from: r.kind === 'custom' ? r.from : today, until: r.kind === 'custom' ? r.until : defaultCustomUntil }
+                            : { kind }
+                          setRanges((prev) => ({ ...prev, [goal.id]: nextRange }))
+                          setPreview(null)
+                        }}
+                      >
+                        <option value="term">Entire term</option>
+                        <option value="week">This week</option>
+                        <option value="month">This month</option>
+                        <option value="custom">Custom</option>
+                      </select>
+                    </label>
+                    {r.kind === 'custom' ? (
+                      <>
+                        <label className="term-row">From
+                          <input type="date" aria-label={'Box from for ' + goal.text} value={r.from}
+                            onChange={(e) => { setRanges((prev) => ({ ...prev, [goal.id]: { kind: 'custom', from: e.target.value, until: r.until } })); setPreview(null) }} />
+                        </label>
+                        <label className="term-row">Until
+                          <input type="date" aria-label={'Box until for ' + goal.text} value={r.until}
+                            onChange={(e) => { setRanges((prev) => ({ ...prev, [goal.id]: { kind: 'custom', from: r.from, until: e.target.value } })); setPreview(null) }} />
+                        </label>
+                      </>
+                    ) : null}
+                    {overGoalBudget ? (
+                      <span className="fine-print">Max ~{fmtHours(termTotalMinutes(goalLimitHours, days))}h fit after habits ({goalLimitHours}h/day budget).</span>
+                    ) : null}
+                    {goal.termPlan ? <button type="button" className="ghost-btn" onClick={() => {
+                      const next = removeTermPlan(data, goal.id)
+                      updateTravelData(() => {
+                        const hasOthers = locatedGoals(next).some((l) => l.goal.termPlan)
+                        return hasOthers ? planEntireTerm(next, [], 'month', new Date(), true) : next
+                      }, 'Term plan removed')
+                      setSelection([...chosenIds].filter((id) => id !== goal.id))
+                      setPreview(null)
+                    }}>Remove plan</button> : null}
+                  </div>
+                </details>
               </li>
             )
           })}
         </ul> : <p className="empty-state">Add a goal to plan its entire term.</p>}
         {exceedsDaily ? (
-          <p className="term-warning" role="status" data-daily-overflow-warning>
-            Selected goals total {Math.round(selectedDailyTotal * 10) / 10}h/day, which exceeds your {goalLimitHours}h daily budget for goals
-            {habitHours > 0 ? ' (' + rawLimitHours + 'h limit − ' + habitHours + 'h habits = ' + goalLimitHours + 'h for goals)' : ''}.
-            {' '}Higher-priority goals will be booked first and overflow will move to the Queue.
-          </p>
+          <div className="term-warning-compact" role="status" data-daily-overflow-warning>
+            <span>{Math.round(selectedDailyTotal * 10) / 10}h/day exceeds {goalLimitHours}h goal budget — overflow moves to Queue</span>
+            <InfoTip
+              label="Daily budget overflow details"
+              text={
+                'Selected goals total ' + (Math.round(selectedDailyTotal * 10) / 10) + 'h/day, exceeding your ' + goalLimitHours + 'h daily goal budget' +
+                (habitHours > 0 ? ' (' + rawLimitHours + 'h daily limit − ' + habitHours + 'h habits = ' + goalLimitHours + 'h for goals)' : '') +
+                '. Higher-priority goals are booked first and any overflow moves to the Queue.'
+              }
+            />
+          </div>
         ) : null}
-        <p className="fine-print">Enter hours per day per goal (0.5h steps). Daily limits count scheduled and reserved habit time ({habitHours > 0 ? rawLimitHours + 'h limit − ' + habitHours + 'h habits = ' + goalLimitHours + 'h/day for goals' : rawLimitHours + 'h/day for goals'}). Term totals multiply by available days through the target month, excluding skip days and travel (and counting today only if time remains). Goals without an estimate default to 1h/day, or derive from sub-goal estimates. Restricting “Box for” keeps the rest of the term reserved so you can box it later without losing capacity.</p>
+        <p className="fine-print">
+          Daily budget: {goalLimitHours}h/day for goals (0.5h steps)
+          <InfoTip
+            label="How daily limits and totals are calculated"
+            text={
+              'Daily limits count scheduled and reserved habit time (' +
+              (habitHours > 0 ? rawLimitHours + 'h limit − ' + habitHours + 'h habits = ' + goalLimitHours + 'h/day for goals' : rawLimitHours + 'h/day for goals') +
+              '). Term totals multiply by available days through the target month, excluding skip days and travel (counting today only if time remains). Goals without an estimate default to 1h/day or derive from sub-goals. Restricting "Box for" keeps the rest of the term reserved.'
+            }
+          />
+        </p>
         {error ? <p role="alert">{error}</p> : null}
         <button type="button" className="primary-btn" disabled={!chosen.length} onClick={build}>Preview entire-term plan</button>
       </section>

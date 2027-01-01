@@ -228,3 +228,50 @@ export function useBannerDismissals(day: string) {
   }
   return { current, dismiss }
 }
+
+export function HeaderNotifications({ items, day, dismissed, onDismiss }: {
+  items: BannerItem[]
+  day: string
+  dismissed: Dismissal
+  onDismiss: (id: string) => void
+}) {
+  const visible = items.filter((item) => dismissed.day !== day || !dismissed.ids.includes(item.id))
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [open])
+
+  if (!visible.length) return null
+  return (
+    <div className="notif-wrap" ref={ref}>
+      <button
+        type="button"
+        className="notif-chip"
+        aria-label={visible.length + (visible.length === 1 ? ' notification' : ' notifications')}
+        aria-expanded={open}
+        data-notifications-chip
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span aria-hidden="true">🔔</span> {visible.length}
+      </button>
+      {open ? (
+        <div className="notif-popover" role="region" aria-label="Notifications">
+          {visible.map((item) => (
+            <div key={item.id} className="notif-item" data-banner={item.id}>
+              <span className="notif-item-text">{item.text}</span>
+              <button type="button" className="primary-btn" onClick={() => { setOpen(false); item.run() }}>{item.action}</button>
+              <button type="button" className="icon-btn" aria-label={item.dismissLabel} onClick={() => onDismiss(item.id)}>×</button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}

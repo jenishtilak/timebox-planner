@@ -6,8 +6,12 @@ import { LinkFields, initialLinks, savedLinks, type LinkDraft } from './Hierarch
 import { PriorityHierarchyInfo } from './PriorityHierarchy'
 import { priorityGoal, goalCatalog } from '../priorityHierarchy'
 import { topPriorityCount } from '../prioritySlots'
-import { LinkedPriorityNumbers, PriorityRank } from './PriorityRank'
+import { PriorityRank } from './PriorityRank'
 import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { CollapsibleSection } from './CollapsibleSection'
+import { DonePriorities } from './DonePriorities'
+import { InfoTip } from './InfoTip'
+import { GoalNumber } from './GoalNumber'
 import { priorityKey, priorityPage, rankedPriorities, type PriorityScopeAll } from '../completedPriorities'
 import { ownPlaces, placeFields, resolver } from '../places'
 import { usePlanner } from '../PlannerContext'
@@ -157,10 +161,12 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
   const heading = useId()
   const page = priorityPage(data, scope, date)
   const all = rankedPriorities(page)
+  const limit = topPriorityCount(data, scope)
   const goals = goalCatalog(data)
   const drag = usePriorityDrag(scope, date)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [text, setText] = useState('')
+  const [expandedId, setExpandedId] = useState<string | null>(null)
 
   const add = () => {
     if (!text.trim()) return
@@ -186,12 +192,12 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
   const editor = draft && (
     <form className="period-priority-editor queue-editor" onSubmit={(e) => { e.preventDefault(); save() }}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setDraft(null) } }}>
-      <input className="inline-edit" autoFocus maxLength={500} aria-label={'Edit ' + scope + ' queue priority'} value={draft.text}
+      <input className="inline-edit" autoFocus maxLength={500} aria-label={'Edit ' + scope + ' priority'} value={draft.text}
         placeholder="Write a priority" onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
-      <LinkFields scope={scope} date={date} value={draft.links} goalLabel={'Linked goal for ' + scope + ' queue priority'}
+      <LinkFields scope={scope} date={date} value={draft.links} goalLabel={'Linked goal for ' + scope + ' priority'}
         onChange={(links) => setDraft((current) => current ? { ...current, links, goalId: links.goalId } : current)}
-        onGoalText={(text) => setDraft((current) => current && !current.text.trim() ? { ...current, text } : current)} />
-      <PlaceMultiSelect compact label={'Places for ' + scope + ' queue priority'} item={draft}
+        onGoalText={(val) => setDraft((current) => current && !current.text.trim() ? { ...current, text: val } : current)} />
+      <PlaceMultiSelect compact label={'Places for ' + scope + ' priority'} item={draft}
         inherited={resolver(data).goalPlaces(draft.goalId)}
         onChange={(placeIds) => setDraft((d) => d ? { ...d, placeIds } : d)} />
       <div className="period-priority-editor-actions">
@@ -201,80 +207,121 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
     </form>
   )
 
+  const renderRow = (item: PeriodPriority, index: number) => {
+    const links = queuePriorityLinks(data, scope, date, item)
+    const isExpanded = expandedId === item.id
+    const goalNumId = item.dumpId || links.goalId
+    if (draft?.original?.id === item.id) {
+      return <li key={item.id} className="priority-one-line" data-priority-rank={index}>{editor}</li>
+    }
+    return (
+      <li
+        key={item.id}
+        className={'priority-one-line' + (index < limit ? ' is-top' : '') + (drag.dragging === item.id ? ' is-dragging' : '') + (planningIndex(data).get(planningKey.priority(scope, planningPeriodKey(scope, date), item.id)) ? ' unplanned-card' : '')}
+        hidden={onlyUnplanned && !planningIndex(data).get(planningKey.priority(scope, planningPeriodKey(scope, date), item.id))}
+        data-priority-rank={index}
+        data-priority-id={item.id}
+      >
+        <div className="priority-one-line-row">
+          <button type="button" className="icon-btn priority-drag" aria-label={'Drag priority ' + (index + 1)}
+            onPointerDown={(e) => drag.start(e, item.id)}><GripIcon /></button>
+          <PriorityRank index={index} />
+          <button type="button" className="check" aria-label={'Complete priority: ' + item.text}
+            onClick={() => updatePriorityQueue(scope, date, { type: 'complete', id: item.id })} />
+          <button type="button" className="item-text" onClick={() => setExpandedId(isExpanded ? null : item.id)}>
+            {item.text}
+          </button>
+          {goalNumId ? <GoalNumber id={goalNumId} /> : null}
+          <button
+            type="button"
+            className="priority-expand-btn"
+            aria-label={(isExpanded ? 'Hide details for ' : 'Show details for ') + item.text}
+            aria-expanded={isExpanded}
+            onClick={() => setExpandedId(isExpanded ? null : item.id)}
+          >
+            {isExpanded ? '▴' : '▾'}
+          </button>
+        </div>
+        {isExpanded ? (
+          <div className="priority-one-line-details">
+            {scope !== 'day' && <UnplannedPriority scope={scope} date={date} id={item.id} />}
+            <PriorityHierarchyInfo scope={scope} date={date} item={item} />
+            <div className="priority-one-line-actions">
+              {links.goalId && goals.has(links.goalId) && goals.get(links.goalId)!.text !== item.text ? (
+                <span className="fine-print">Goal: {goals.get(links.goalId)!.text}</span>
+              ) : null}
+              <PlaceChips data={data} placeIds={links.places} />
+              <button type="button" className="text-btn" onClick={() => setDraft({ original: item, text: item.text, links: initialLinks(data, scope, date, item), placeIds: ownPlaces(item) })}>Edit</button>
+              {index >= limit && (
+                <button type="button" className="text-btn" aria-label={'Move priority ' + (index + 1) + ' to Top'}
+                  onClick={() => updatePriorityQueue(scope, date, { type: 'swap', id: item.id, targetId: all[limit - 1]!.id })}>Move to Top</button>
+              )}
+              <button type="button" className="icon-btn" aria-label={'Move priority ' + (index + 1) + ' up'} disabled={index === 0}
+                onClick={() => updatePriorityQueue(scope, date, { type: 'move', id: item.id, rank: index - 1 })}>↑</button>
+              <button type="button" className="icon-btn" aria-label={'Move priority ' + (index + 1) + ' down'} disabled={index === all.length - 1}
+                onClick={() => updatePriorityQueue(scope, date, { type: 'move', id: item.id, rank: index + 1 })}>↓</button>
+              <button type="button" className="icon-btn" aria-label={'Remove priority: ' + item.text}
+                onClick={() => updatePriorityQueue(scope, date, { type: 'remove', id: item.id })}><CloseIcon /></button>
+            </div>
+          </div>
+        ) : null}
+      </li>
+    )
+  }
+
+  const topItems = all.slice(0, limit)
+  const restItems = all.slice(limit)
+
   return (
-    <section className="panel priority-queue" aria-labelledby={heading} data-priority-section="queue" data-priority-scope={scope}>
+    <section className="panel priority-queue priority-unified" aria-labelledby={heading} data-priority-section="queue" data-priority-scope={scope}>
       <div className="panel-head">
         <p className="eyebrow">{all.length}</p>
-        <h2 id={heading}>Priorities</h2>
+        <h2 id={heading}>
+          Priorities
+          <InfoTip
+            label="About ranked priorities"
+            text={'Ranked for this ' + scope + '. The first ' + limit + (limit === 1 ? ' is highlighted as Top.' : ' are highlighted as Top.') + ' Tap any item to view links, parent trail, and actions. Drag or use arrows to reorder.'}
+          />
+        </h2>
       </div>
       <RestoreDismissedPriorities scope={scope} date={date} />
-      <p className="panel-lead">Ranked for this {scope}. {topPriorityCount(data, scope) === 3 ? 'The first three are your top priorities.' : 'The first ' + topPriorityCount(data, scope) + (topPriorityCount(data, scope) === 1 ? ' is your top priority.' : ' are your top priorities.')}</p>
       <form className="queue-add" onSubmit={(e) => { e.preventDefault(); add() }}>
-        <input className="inline-edit" maxLength={500} aria-label={'Add ' + scope + ' priority to queue'} placeholder="Add a priority"
+        <input className="inline-edit" maxLength={500} aria-label={'Add ' + scope + ' priority'} placeholder="Add a priority"
           value={text} onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="primary-btn" disabled={!text.trim()}>Add</button>
         <button type="button" className="text-btn" onClick={() => { setDraft({ text, links: initialLinks(data, scope, date), goalId: '', placeIds: [] }); setText('') }}>Details</button>
       </form>
       {draft && !draft.original && editor}
       {all.length === 0 ? <p className="queue-empty">Add priorities in the order you want to do them.</p> : (
-        <ol className="queue-list">
-          {all.map((item, index) => {
-            const limit = topPriorityCount(data, scope)
-            const links = queuePriorityLinks(data, scope, date, item)
-            if (draft?.original?.id === item.id) return <li key={item.id} className="queue-item" data-priority-rank={index}>{editor}</li>
-            return (
-              <li key={item.id} className={'queue-item' + (index < limit ? ' is-top' : '') + (drag.dragging === item.id ? ' is-dragging' : '') + (planningIndex(data).get(planningKey.priority(scope, planningPeriodKey(scope, date), item.id)) ? ' unplanned-card' : '')}
-                hidden={onlyUnplanned && !planningIndex(data).get(planningKey.priority(scope, planningPeriodKey(scope, date), item.id))}
-                data-priority-rank={index} data-priority-id={item.id}>
-                <div className="queue-item-main">
-                  <button type="button" className="icon-btn priority-drag" aria-label={'Drag queued priority ' + (index + 1)}
-                    onPointerDown={(e) => drag.start(e, item.id)}><GripIcon /></button>
-                  <PriorityRank index={index} />
-                  <button type="button" className="check" aria-label={'Complete queued priority: ' + item.text}
-                    onClick={() => updatePriorityQueue(scope, date, { type: 'complete', id: item.id })}></button>
-                  <button type="button" className="item-text" onClick={() => setDraft({ original: item, text: item.text, links: initialLinks(data, scope, date, item), placeIds: ownPlaces(item) })}>{item.text}</button>
-                  <button type="button" className="icon-btn" aria-label={'Remove queued priority: ' + item.text}
-                    onClick={() => updatePriorityQueue(scope, date, { type: 'remove', id: item.id })}><CloseIcon /></button>
-                </div>
-                {scope !== 'day' && <UnplannedPriority scope={scope} date={date} id={item.id} />}
-                <PriorityHierarchyInfo scope={scope} date={date} item={item} compact />
-                <div className="period-priority-meta queue-meta">
-                  {index < limit && <span className="queue-top-badge">Top</span>}
-                  {item.dumpId && <LinkedPriorityNumbers index={index} id={item.dumpId} />}
-                  {links.goalId && goals.has(links.goalId) && <span className="period-priority-goal">{item.dumpId !== links.goalId && <LinkedPriorityNumbers index={index} id={links.goalId} />}{goals.get(links.goalId)!.text}</span>}
-                  <PlaceChips data={data} placeIds={links.places} />
-                  <span className="queue-order">
-                    {index >= limit && (
-                      <button type="button" className="text-btn" aria-label={'Move queued priority ' + (index + 1) + ' to Top priorities'}
-                        onClick={() => updatePriorityQueue(scope, date, { type: 'swap', id: item.id, targetId: all[limit - 1]!.id })}>Top</button>
-                    )}
-                    <button type="button" className="icon-btn" aria-label={'Move queued priority ' + (index + 1) + ' up'} disabled={index === 0}
-                      onClick={() => updatePriorityQueue(scope, date, { type: 'move', id: item.id, rank: index - 1 })}>↑</button>
-                    <button type="button" className="icon-btn" aria-label={'Move queued priority ' + (index + 1) + ' down'} disabled={index === all.length - 1}
-                      onClick={() => updatePriorityQueue(scope, date, { type: 'move', id: item.id, rank: index + 1 })}>↓</button>
-                  </span>
-                </div>
-              </li>
+        <>
+          <ol className="priority-unified-list" aria-label="Top priorities">
+            {topItems.map((item, idx) => renderRow(item, idx))}
+          </ol>
+          {restItems.length > 0 ? (
+            scope === 'day' ? (
+              <CollapsibleSection id="day-more-priorities" title="More priorities" badge={restItems.length} defaultOpen={false}>
+                <ol className="priority-unified-list" start={limit + 1}>
+                  {restItems.map((item, idx) => renderRow(item, limit + idx))}
+                </ol>
+              </CollapsibleSection>
+            ) : (
+              <ol className="priority-unified-list" start={limit + 1} aria-label="Remaining priorities">
+                {restItems.map((item, idx) => renderRow(item, limit + idx))}
+              </ol>
             )
-          })}
-        </ol>
+          ) : null}
+        </>
       )}
+      <DonePriorities scope={scope} date={date} />
     </section>
   )
 }
 
-export function PriorityLayout({ scope, date, top, dump, extra }: { scope: PriorityScopeAll; date: string; top: ReactNode; dump?: ReactNode; extra?: ReactNode }) {
-  const [tab, setTab] = useState<'top' | 'queue' | 'dump'>('top')
+export function PriorityLayout({ scope, date, dump, extra }: { scope: PriorityScopeAll; date: string; top?: ReactNode; dump?: ReactNode; extra?: ReactNode }) {
   return (
-    <div className={'priority-layout ' + (scope === 'day' ? 'capture-grid priority-layout-day' : 'priority-layout-period')} data-priority-tab={tab}>
-      <div className="priority-mobile-tabs" role="tablist" aria-label={scope + ' priority sections'}>
-        <button type="button" role="tab" aria-selected={tab === 'top'} onClick={() => setTab('top')}>Top priorities</button>
-        <button type="button" role="tab" aria-selected={tab === 'queue'} onClick={() => setTab('queue')}>Priorities</button>
-        {dump && <button type="button" role="tab" aria-selected={tab === 'dump'} onClick={() => setTab('dump')}>Brain dump</button>}
-      </div>
-      <div className="priority-column priority-column-top">{top}</div>
-      <div className="priority-column priority-column-queue"><PriorityQueue key={scope + priorityKey(scope, date)} scope={scope} date={date} /></div>
-      {dump && <div className="priority-column priority-column-dump">{dump}</div>}
+    <div className={'priority-layout-unified ' + (scope === 'day' ? 'priority-layout-day' : 'priority-layout-period')}>
+      <PriorityQueue key={scope + priorityKey(scope, date)} scope={scope} date={date} />
+      {dump}
       {extra && <div className="priority-column-extra period-priority-row">{extra}</div>}
     </div>
   )
