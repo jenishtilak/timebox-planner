@@ -1,3 +1,6 @@
+import { priorityKey as priorityPageKey } from '../completedPriorities'
+import { planningIndex, planningKey } from '../goalHealth'
+import { UnplannedPriority, useUnplannedFilter } from './GoalHealth'
 import { LinkFields, initialLinks, savedLinks, type LinkDraft } from './HierarchyPickers'
 import { PriorityHierarchyInfo } from './PriorityHierarchy'
 import { priorityGoal, goalCatalog } from '../priorityHierarchy'
@@ -35,6 +38,7 @@ function Panel({ scope, date }: {
 }) {
   const { data, completePeriodPriority, updatePriorityQueue } = usePlanner()
   const drag = usePriorityDrag(scope, date)
+  const onlyUnplanned = useUnplannedFilter()
   const [draft, setDraft] = useState<Draft | null>(null)
   const slots = topPrioritySlots(data, scope, priorityPage(data, scope, date))
   const limit = topPriorityCount(data, scope)
@@ -111,7 +115,8 @@ function Panel({ scope, date }: {
             </form>
           ) : null
           return (
-            <li key={index} className={'priority-slot' + (priority?.done ? ' done' : '')} data-period-slot={index} data-priority-rank={priority ? index : undefined}>
+            <li key={index} className={'priority-slot' + (priority?.done ? ' done' : '') + (priority && planningIndex(data).get(planningKey.priority(scope, priorityPageKey(scope, date), priority.id)) ? ' unplanned-card' : '')}
+                hidden={onlyUnplanned && (!priority || (!editing && !planningIndex(data).get(planningKey.priority(scope, priorityPageKey(scope, date), priority.id))))} data-period-slot={index} data-priority-rank={priority ? index : undefined}>
               <PriorityRank index={index} />
               {priority ? (
                 <>
@@ -123,7 +128,7 @@ function Panel({ scope, date }: {
                     }}>{priority.done ? '✓' : ''}</button>
                   {editing ? <span /> : <button type="button" className="item-text" onClick={() => begin(index, priority)}>{priority.text}</button>}
                   {editor}
-                  {!editing ? <PriorityHierarchyInfo scope={scope} date={date} item={priority} /> : null}
+                  {!editing ? <><UnplannedPriority scope={scope} date={date} id={priority.id} /><PriorityHierarchyInfo scope={scope} date={date} item={priority} /></> : null}
                   {!editing && ((linked && !priority.parent) || place) ? (
                     <div className="period-priority-meta">
                       {linked && !priority.parent ? <span className="period-priority-goal" title={'Linked goal: ' + linked.text}>↳ <LinkedPriorityNumbers index={index} id={linked.id} />{linked.text}</span> : null}

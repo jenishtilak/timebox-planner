@@ -103,6 +103,9 @@ export type ProposedSubGoal = {
 }
 
 export type TimeboxProposal = {
+  /** Custom range for a goal's catch-up plan, which can cross week and month boundaries. */
+  catchUpDates?: string[]
+  catchUpGoalId?: string
   level: TimeboxLevel
   anchor: string
   blocks: ProposedBlock[]

@@ -1,3 +1,4 @@
+import { UnplannedControls } from './GoalHealth'
 import type { ReactNode } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
@@ -187,6 +188,7 @@ export function Header({ onOpenSettings, addButton, planningActions }: Props) {
           {planningActions}
         </div>
       )}
+      <UnplannedControls />
       {view === 'stats' || view === 'travel' ? <div className="date-row planning-only-row">{planningActions}</div> : null}
     </header>
   )

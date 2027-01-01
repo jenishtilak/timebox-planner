@@ -1,0 +1,25 @@
+
+.goal-health { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 5px 0; font-size: .8rem; min-width: 0; }
+.goal-health-reason { display: inline-flex; align-items: flex-start; gap: 6px; color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
+.goal-health-dot { flex: 0 0 9px; width: 9px; height: 9px; border-radius: 50%; margin-top: .35em; background: #15803d; }
+.health-at-risk .goal-health-dot { background: #d97706; }
+.health-behind .goal-health-dot { background: #dc2626; }
+.health-fix { padding: 2px 6px; }
+.unplanned-card { outline: 1.5px solid #d9a441 !important; outline-offset: -1px; border-radius: 10px; }
+.unplanned-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 4px 0; }
+.needs-plan-chip, .unplanned-count { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 8px; font-size: .72rem; font-weight: 650; background: rgba(217,164,65,.16); color: var(--ink); white-space: nowrap; }
+.unplanned-count:not(.has-items) { background: var(--accent-soft); }
+.unplanned-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 6px 0 10px; font-size: .8rem; color: var(--ink); }
+.unplanned-controls label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+li.priority-slot[hidden], li.queue-item[hidden] { display: none !important; }
+.health-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.health-list > li { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.health-open { border: 0; background: none; padding: 0; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.health-open small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.unplanned-stats summary { cursor: pointer; color: var(--muted); font-size: .85rem; margin-top: 8px; }
+.health-feedback { position: fixed; z-index: 1200; left: 50%; top: 16px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+.daily-planned { font-size: .72rem; color: var(--muted); }
+.priority-slot > .unplanned-meta, .queue-item > .unplanned-meta { grid-column: 1 / -1; width: 100%; min-width: 0; }
+.unplanned-meta .text-btn { white-space: nowrap; padding: 2px 6px; }
+.goal-body > .goal-health, .goal-body > .unplanned-meta { width: 100%; justify-content: flex-start; text-align: left; }
+.app-header .unplanned-controls { padding: 4px 8px; border-radius: 10px; background: var(--card); color: var(--ink); margin-bottom: 0; }

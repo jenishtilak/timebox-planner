@@ -1,3 +1,6 @@
+import { planningIndex, planningKey } from '../goalHealth'
+import { priorityKey as planningPeriodKey } from '../completedPriorities'
+import { UnplannedPriority, useUnplannedFilter } from './GoalHealth'
 import { LinkFields, initialLinks, savedLinks, type LinkDraft } from './HierarchyPickers'
 import { PriorityHierarchyInfo } from './PriorityHierarchy'
 import { priorityGoal, goalCatalog } from '../priorityHierarchy'
@@ -149,6 +152,7 @@ type Draft = { links: LinkDraft; original?: PeriodPriority; text: string; goalId
 
 export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: string }) {
   const { data, updatePriorityQueue } = usePlanner()
+  const onlyUnplanned = useUnplannedFilter() && (scope === 'month' || scope === 'week')
   const heading = useId()
   const page = priorityPage(data, scope, date)
   const all = rankedPriorities(page)
@@ -217,7 +221,8 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
             const links = queuePriorityLinks(data, scope, date, item)
             if (draft?.original?.id === item.id) return <li key={item.id} className="queue-item" data-priority-rank={index}>{editor}</li>
             return (
-              <li key={item.id} className={'queue-item' + (index < limit ? ' is-top' : '') + (drag.dragging === item.id ? ' is-dragging' : '')}
+              <li key={item.id} className={'queue-item' + (index < limit ? ' is-top' : '') + (drag.dragging === item.id ? ' is-dragging' : '') + (planningIndex(data).get(planningKey.priority(scope, planningPeriodKey(scope, date), item.id)) ? ' unplanned-card' : '')}
+                hidden={onlyUnplanned && !planningIndex(data).get(planningKey.priority(scope, planningPeriodKey(scope, date), item.id))}
                 data-priority-rank={index} data-priority-id={item.id}>
                 <div className="queue-item-main">
                   <button type="button" className="icon-btn priority-drag" aria-label={'Drag queued priority ' + (index + 1)}
@@ -229,6 +234,7 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
                   <button type="button" className="icon-btn" aria-label={'Remove queued priority: ' + item.text}
                     onClick={() => updatePriorityQueue(scope, date, { type: 'remove', id: item.id })}><CloseIcon /></button>
                 </div>
+                {scope !== 'day' && <UnplannedPriority scope={scope} date={date} id={item.id} />}
                 <PriorityHierarchyInfo scope={scope} date={date} item={item} compact />
                 <div className="period-priority-meta queue-meta">
                   {index < limit && <span className="queue-top-badge">Top</span>}

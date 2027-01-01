@@ -1,3 +1,5 @@
+import { planningIndex, planningKey } from '../goalHealth'
+import { GoalHealthBadge, UnplannedGoal, useUnplannedFilter } from './GoalHealth'
 import { GoalProgressBadge } from './PriorityHierarchy'
 import { numberedText } from '../goalNumbers'
 import { GoalNumber } from './GoalNumber'
@@ -51,11 +53,13 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
   const [sortByPriority, setSortByPriority] = useState(false)
   const [priorityFilter, setPriorityFilter] = useState<'all' | GoalPriority>('all')
   const [groupByTarget, setGroupByTarget] = useState(false)
+  const onlyUnplanned = useUnplannedFilter()
+  const planning = planningIndex(data)
   const goalYear = scope === 'year' ? date.slice(0, 4) : (goals.find((g) => g.targetMonth)?.targetMonth ?? date).slice(0, 4)
   const thisMonth = todayKey().slice(0, 7)
   const hours = goalHours(data)
   const visibleGoals = goals
-    .filter((goal) => priorityFilter === 'all' || goalPriority(goal) === priorityFilter)
+    .filter((goal) => (priorityFilter === 'all' || goalPriority(goal) === priorityFilter) && (!onlyUnplanned || planning.get(planningKey.goal(goal.id)) === true))
     .map((goal, index) => ({ goal, index }))
     .sort((a, b) =>
       groupByTarget
@@ -147,7 +151,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
           return (
             <Fragment key={goal.id}>
             {showGroup ? <li className="goal-group-head">{groupLabel}</li> : null}
-            <li className={`goal-item${goal.done ? ' done' : ''}${category ? ` cat-${category.color}` : ''}`}>
+            <li className={`goal-item${goal.done ? ' done' : ''}${category ? ` cat-${category.color}` : ''}${planning.get(planningKey.goal(goal.id)) ? ' unplanned-card' : ''}`} data-goal-id={goal.id}>
               {onTimebox ? (
                 <label className={goal.done ? 'goal-select disabled' : 'goal-select'}>
                   <input
@@ -198,6 +202,8 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                     <GoalNumber id={goal.id} />{goal.text}
                   </button>
                 )}
+                <GoalHealthBadge goalId={goal.id} />
+                <UnplannedGoal goalId={goal.id} />
                 <div className="goal-meta">
                   <label className={'priority-chip priority-' + priority}>
                     <select

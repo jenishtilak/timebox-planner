@@ -1,3 +1,4 @@
+import { GoalHealthStats } from './GoalHealth'
 import { PeriodPriorityStats } from './PeriodPriorities'
 import { dailyTravelMinutes, formatTravel } from '../places'
 import { usePlanner } from '../PlannerContext'
@@ -59,6 +60,7 @@ export function StatsView({
         </div>
         <DaySummary onNotice={onNotice} onEveningRitual={onEveningRitual} />
       </section>
+      <GoalHealthStats />
       {data.places?.items.length ? (
         <section className="panel travel-stats" aria-labelledby="travel-stats-heading">
           <div className="panel-head"><h2 id="travel-stats-heading">Daily travel time</h2></div>

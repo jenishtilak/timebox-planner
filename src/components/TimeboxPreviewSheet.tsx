@@ -47,7 +47,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
     <div className="sheet-backdrop" onClick={onCancel}>
       <div className="sheet timebox-sheet preview-sheet" role="dialog" aria-modal="true" aria-labelledby="timebox-preview-title" onClick={(event) => event.stopPropagation()}>
         <div className="sheet-head">
-          <h2 id="timebox-preview-title">{title}</h2>
+          <h2 id="timebox-preview-title">{proposal.catchUpGoalId ? 'Catch-up plan preview' : title}</h2>
           <button type="button" className="icon-btn" aria-label="Close preview" onClick={onCancel}>
             ×
           </button>
@@ -240,7 +240,7 @@ groups={['blocks', 'subGoals']}
 encode={(p) => [...groupItems('blocks', p.blocks), ...groupItems('subGoals', p.subGoals)]}
 decode={(items, p) => ({ ...p, blocks: ungroup<TimeboxProposal['blocks'][number]>('blocks', items), subGoals: ungroup<TimeboxProposal['subGoals'][number]>('subGoals', items) })}
 context={() => {
-  const days = periodDays(proposal.level, proposal.anchor).filter((d) => !isSkipDay(data, d) && !options.skipWeekdays.includes(parseDateKey(d).getDay()))
+  const days = (proposal.catchUpDates ?? periodDays(proposal.level, proposal.anchor)).filter((d) => !isSkipDay(data, d) && !options.skipWeekdays.includes(parseDateKey(d).getDay()))
   return {
     kind: 'timebox', data, options, level: proposal.level,
     allowed: { blocks: days, subGoals: proposal.level === 'month' ? monthWeeks(proposal.anchor).map((w) => w.weekStart) : [], subGoalDays: days },
@@ -250,7 +250,7 @@ context={() => {
 onChange={onChange}
 onApply={onApply}
 onDiscard={onCancel}
-onBack={onBack}
+onBack={proposal.catchUpGoalId ? undefined : onBack}
 applyDisabled={includedBlocks.length + habitIncluded.length + includedSubs.length === 0 || capacityIssues.length > 0}
 />
       </div>

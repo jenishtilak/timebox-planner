@@ -1,3 +1,5 @@
+import { goalsNeedingAttention } from './goalHealth'
+import { GoalHealthProvider } from './components/GoalHealth'
 import { PriorityLayout } from './components/PriorityQueue'
 import { numberedText } from './goalNumbers'
 import { computeReviewStats, writeWeeklyReview } from './weeklyReview'
@@ -563,6 +565,24 @@ function PlannerApp() {
     })
   }
 
+  // Low-priority notification: always after the existing banners.
+  const attentionGoals = goalsNeedingAttention(data, bannerNow)
+  if (attentionGoals.length) {
+    const first = attentionGoals[0]!
+    banners.push({
+      id: 'goal-health', className: 'goal-health-banner',
+      text: attentionGoals.length === 1
+        ? first.goal.text + ' — ' + first.reason
+        : attentionGoals.length + ' goals need attention. ' + first.goal.text + ' — ' + first.reason,
+      action: 'View goals',
+      run: () => {
+        planner.setView('stats')
+        window.setTimeout(() => document.getElementById('stats-goal-health')?.scrollIntoView({ block: 'start' }), 60)
+      },
+      dismissLabel: 'Dismiss goal health banner',
+    })
+  }
+
   const focusBlock = focusId ? day.blocks.find((block) => block.id === focusId) : null
 
   const renderAdd = (kind: 'fab' | 'desktop-add') => {
@@ -884,7 +904,7 @@ export default function App() {
   return (
     <PlannerProvider>
       <SyncProvider>
-        <PlannerApp />
+        <GoalHealthProvider><PlannerApp /></GoalHealthProvider>
       </SyncProvider>
     </PlannerProvider>
   )
