@@ -422,7 +422,7 @@ function PlannerApp() {
   }
 
   return (
-    <div className={`app-shell theme-${theme}${view === 'stats' ? ' view-stats' : ''}`}>
+    <div className={`app-shell theme-${theme} view-${view}${view === 'stats' ? ' view-stats' : ''}`}>
       <a className="skip-link" href="#main-content">
         Skip to planner
       </a>

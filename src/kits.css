@@ -1,0 +1,364 @@
+/* ============================================================
+   Kit restyle (SAL-13)
+   Main planner screens follow the Time Management UI Kit language:
+   cool neutral canvas, one confident blue, white cards with a hairline
+   border and a soft shadow, pill controls, pastel time blocks.
+   Habits and Stats follow Routiner: bright blue, soft tinted tiles,
+   round check controls and a friendly progress banner.
+   Design language only; no kit assets are used.
+   ============================================================ */
+
+:root {
+  --paper: #f4f6fa;
+  --paper-2: #f7f9fc;
+  --card: #ffffff;
+  --ink: #141a2b;
+  --muted: #5b6478;
+  --line: #e3e8f1;
+  --rule: #edf0f6;
+  --accent: #2f6bff;
+  --accent-2: #4f86ff;
+  --accent-ink: #ffffff;
+  --accent-soft: #e8f0ff;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px -14px rgba(16, 24, 40, 0.16);
+  --shadow-lift: 0 18px 40px -16px rgba(16, 24, 40, 0.26);
+  --sage: #1f9d63;
+  --clay: #e0704f;
+  --inkblue: #2f6bff;
+  --ochre: #d9901a;
+  --rose: #e0508a;
+  --teal: #1295a6;
+  --now: #ef4444;
+  --danger: #c2374a;
+  --focus: #2f6bff;
+  --radius-sm: 12px;
+  --radius: 18px;
+  --radius-lg: 24px;
+}
+
+:root[data-theme='dark'] {
+  --paper: #0d1119;
+  --paper-2: #141a26;
+  --card: #161d2b;
+  --ink: #eef2fa;
+  --muted: #a3adc2;
+  --line: #28324a;
+  --rule: #212a3d;
+  --accent: #6f9bff;
+  --accent-2: #8fb2ff;
+  --accent-ink: #0b1220;
+  --accent-soft: #1b2a4a;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 30px -16px rgba(0, 0, 0, 0.7);
+  --shadow-lift: 0 20px 44px -16px rgba(0, 0, 0, 0.75);
+  --sage: #4fd39a;
+  --clay: #f29a7c;
+  --inkblue: #8fb2ff;
+  --ochre: #ecc066;
+  --rose: #f08ab3;
+  --teal: #5ccbd4;
+  --focus: #8fb2ff;
+}
+
+/* Routiner accent for Habits and Stats */
+.app-shell.view-habits,
+.app-shell.view-stats {
+  --accent: #2b5cff;
+  --accent-2: #4a7bff;
+  --accent-soft: #e6edff;
+}
+:root[data-theme='dark'] .app-shell.view-habits,
+:root[data-theme='dark'] .app-shell.view-stats {
+  --accent: #7aa3ff;
+  --accent-2: #9abbff;
+  --accent-soft: #1a2a52;
+}
+
+body,
+:root[data-theme='dark'] body {
+  background: var(--paper);
+  background-attachment: scroll;
+}
+
+h1, h2, .month-name { letter-spacing: -0.025em; }
+h2 { font-weight: 700; }
+
+/* ---------- Header: light, quiet, content-first ---------- */
+.app-header,
+:root[data-theme='dark'] .app-header {
+  margin: 0 -16px 14px;
+  padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0 0 22px 22px;
+  box-shadow: 0 6px 20px -16px rgba(16, 24, 40, 0.35);
+  backdrop-filter: blur(14px);
+}
+
+.brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--accent);
+  border: 0;
+  color: #fff;
+  box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--accent) 80%, transparent);
+}
+:root[data-theme='dark'] .brand-mark { color: #0b1220; }
+
+.brand-kicker {
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+}
+
+.app-header h1 { color: var(--ink); font-size: 1.45rem; line-height: 1.1; font-weight: 800; }
+
+.hero-greeting { margin: 12px 0 0; font-size: 1.15rem; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; }
+.hero-date { margin: 1px 0 0; color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
+
+.app-header .icon-btn,
+.app-header .sync-chip {
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  backdrop-filter: none;
+}
+.app-header .sync-chip { color: var(--muted); border-radius: 999px; }
+.app-header .sync-chip .sync-dot { box-shadow: none; }
+.app-header .icon-btn { border-radius: 12px; }
+
+.view-switch {
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+}
+.view-switch button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  border-radius: 12px;
+}
+.view-switch button.active,
+:root[data-theme='dark'] .view-switch button.active {
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 12px -6px rgba(16, 24, 40, 0.2);
+}
+
+.date-row { margin-top: 10px; }
+.app-header .date-picker {
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-weight: 700;
+  border-radius: 14px;
+}
+.app-header .icon-btn { color: var(--ink); }
+.app-header .today-btn,
+:root[data-theme='dark'] .app-header .today-btn {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  border-radius: 14px;
+  box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--accent) 80%, transparent);
+}
+.app-header .today-btn.current,
+:root[data-theme='dark'] .app-header .today-btn.current {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: none;
+}
+
+@media (min-width: 960px) {
+  .app-header .header-actions .desktop-add {
+    border: 1px solid var(--accent);
+    border-radius: 12px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--accent) 80%, transparent);
+  }
+  .app-header .header-actions .desktop-add:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+}
+
+/* ---------- Cards ---------- */
+.panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+}
+.panel-head h2 { font-size: 1.12rem; }
+.panel-head .eyebrow {
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 800;
+}
+:root[data-theme='dark'] .panel-head .eyebrow { color: var(--accent); }
+.panel-lead { color: var(--muted); }
+
+.item,
+.priority-slot,
+.goal-item {
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.priority-num { background: var(--accent-soft); color: var(--accent); border-radius: 8px; }
+
+.empty-state {
+  background: var(--paper-2);
+  border: 1px dashed color-mix(in srgb, var(--accent) 26%, var(--line));
+  border-radius: 16px;
+}
+
+/* ---------- Buttons and inputs ---------- */
+.primary-btn,
+.today-btn {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--accent) 75%, transparent);
+}
+.ghost-btn { border-radius: 12px; background: var(--card); }
+.ritual-row .ghost-btn { border-radius: 999px; box-shadow: none; background: var(--card); }
+.ritual-row .ghost-btn:last-child {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+  color: var(--accent);
+}
+input, select, textarea { border-radius: 12px; }
+.field input, .field select, .composer input { background: var(--paper-2); }
+
+/* banners: neutral card with a coloured edge, like kit notice rows */
+.app-banner { border-radius: 14px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.missed-banner { border-left: 4px solid var(--ochre); background: var(--card); }
+
+/* ---------- Year: compact month strip on top, goals below ---------- */
+.year-months { padding-bottom: 12px; }
+.year-month-chip {
+  border-radius: 12px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+}
+.year-months .month-card.year-month-chip.current {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.year-month-chip .month-name { font-weight: 700; }
+.progress-track { border-radius: 999px; background: color-mix(in srgb, var(--line) 80%, var(--card)); }
+.progress-fill { background: var(--accent); border-radius: 999px; }
+
+/* ---------- Timeline blocks: pastel fills with a colour edge ---------- */
+.time-block { border-radius: 12px; }
+
+/* ---------- Bottom nav ---------- */
+.bottom-nav {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 12px 30px -14px rgba(16, 24, 40, 0.3);
+}
+.bottom-nav button { border-radius: 14px; color: var(--muted); }
+.bottom-nav button.active { color: var(--accent); background: var(--accent-soft); }
+.fab,
+.bottom-nav .bottom-nav-add .fab {
+  background: var(--accent);
+  color: #fff;
+}
+:root[data-theme='dark'] .fab,
+:root[data-theme='dark'] .bottom-nav .bottom-nav-add .fab { color: #0b1220; }
+.sheet { border-radius: 22px 22px 0 0; }
+.toast { border-radius: 14px; }
+
+/* ---------- Segmented controls ---------- */
+.segmented { background: var(--paper-2); border: 1px solid var(--line); border-radius: 14px; padding: 4px; }
+.segmented button { border-radius: 10px; font-weight: 600; color: var(--muted); }
+.segmented button.active,
+:root[data-theme='dark'] .segmented button.active {
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 12px -6px rgba(16, 24, 40, 0.2);
+}
+
+/* ============================================================
+   Habits and Stats: Routiner language
+   ============================================================ */
+.view-habits .habit-chip,
+.view-day .habit-chip,
+.view-month .habit-chip,
+.view-week .habit-chip {
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.view-habits .goal-item {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  padding: 12px;
+}
+.view-habits .goal-item.done { background: color-mix(in srgb, var(--sage) 8%, var(--card)); border-color: color-mix(in srgb, var(--sage) 35%, var(--line)); }
+.view-habits .goal-item .check {
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+.view-habits .habit-week span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+}
+.view-habits .habit-week span.on { background: var(--accent); border-color: var(--accent); }
+.view-habits .habit-grid-cell { border-radius: 10px; }
+.view-habits .habit-grid-cell.due { background: var(--accent-soft); color: var(--accent); }
+.view-habits .habit-grid-cell.done { background: var(--accent); }
+.view-habits .habit-grid .current { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+
+/* Stats: progress banner and tinted KPI tiles */
+.view-stats .summary-hero {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border: 0;
+  border-radius: 20px;
+  color: #fff;
+  padding: 16px;
+}
+:root[data-theme='dark'] .view-stats .summary-hero { color: #0b1220; }
+.view-stats .summary-hero-text strong { color: inherit; font-size: 1.05rem; }
+.view-stats .summary-hero-text span { color: inherit; opacity: 0.85; }
+.view-stats .progress-ring {
+  background: conic-gradient(#ffffff calc(var(--p) * 1%), rgba(255, 255, 255, 0.28) 0);
+}
+:root[data-theme='dark'] .view-stats .progress-ring {
+  background: conic-gradient(#0b1220 calc(var(--p) * 1%), rgba(11, 18, 32, 0.25) 0);
+}
+.view-stats .progress-ring::before { background: color-mix(in srgb, var(--accent) 88%, #000); }
+:root[data-theme='dark'] .view-stats .progress-ring::before { background: color-mix(in srgb, var(--accent) 80%, #fff); }
+.view-stats .progress-ring span { color: #fff; }
+:root[data-theme='dark'] .view-stats .progress-ring span { color: #0b1220; }
+
+.view-stats .summary-grid { gap: 10px; }
+.view-stats .summary-grid div {
+  border-radius: 16px;
+  border: 1px solid transparent;
+  background: var(--accent-soft);
+}
+.view-stats .summary-grid div:nth-child(4n + 2) { background: color-mix(in srgb, var(--sage) 13%, var(--card)); }
+.view-stats .summary-grid div:nth-child(4n + 3) { background: color-mix(in srgb, var(--ochre) 15%, var(--card)); }
+.view-stats .summary-grid div:nth-child(4n + 4) { background: color-mix(in srgb, var(--rose) 12%, var(--card)); }
+.view-stats .summary-grid strong { font-size: 1.35rem; }
+.view-stats .stats-day-nav { border-radius: 16px; }
+.view-stats .cat-track { border-radius: 999px; height: 8px; }
+.view-stats .cat-fill { border-radius: 999px; }
+.view-stats .trend-bar span { background: var(--accent); border-radius: 8px 8px 3px 3px; }
+.view-stats .cat-total { border-radius: 12px; background: var(--accent-soft); }
