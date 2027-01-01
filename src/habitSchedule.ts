@@ -62,8 +62,8 @@ export function reserveHabits(
 
   for (const habit of habits) {
     if (existing.some((b) => b.habitId === habit.id)) continue
+    if (page.skippedHabits?.includes(habit.id)) continue
     if (opts.automatic) {
-      if (page.skippedHabits?.includes(habit.id)) continue
       if (existing.some((b) => b.tripId && !b.travel && b.title.trim().toLowerCase() === habit.name.trim().toLowerCase())) continue
     } else if (habitDone(data, date, habit.id)) continue
     const trip = tripOn(data, date)

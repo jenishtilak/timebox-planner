@@ -92,6 +92,7 @@ const lateNight = new Date('2027-01-01T21:50:00') // dayEndMinutes = 1320 (22:00
 // 3. planEntireTerm with hoursPerDay: boxes EVERY available day by default, overflows to Queue, children auto-allocate
 {
   const d = defaultData()
+  d.habits = []
   d.settings.timeboxDailyHours = 4
   d.years['2027'] = {
     year: '2027',
@@ -138,6 +139,7 @@ const lateNight = new Date('2027-01-01T21:50:00') // dayEndMinutes = 1320 (22:00
 // 4. Optional boxRange: week, month, custom, reserved rest of term, capacity/queue across full term, and boxRestOfTerm
 {
   const d = defaultData()
+  d.habits = []
   d.settings.timeboxDailyHours = 4
   d.years['2027'] = {
     year: '2027',
@@ -201,6 +203,7 @@ const lateNight = new Date('2027-01-01T21:50:00') // dayEndMinutes = 1320 (22:00
 // 5. Performance & Firestore record size test: 12-month & 24-month plans with multiple goals
 {
   const d = defaultData()
+  d.habits = []
   d.settings.timeboxDailyHours = 6
   d.years['2027'] = {
     year: '2027',

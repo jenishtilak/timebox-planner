@@ -4,7 +4,7 @@ import { fmtHours, capacitySummary } from '../capacity'
 import { defaultTarget, TERM_LABEL, termOf } from '../goalTerms'
 import {
   boxRestOfTerm,
-  dailyTimeboxLimitHours,
+  dailyGoalLimitInfo,
   formatBoxRange,
   planEntireTerm,
   removeTermPlan,
@@ -194,12 +194,12 @@ export function TermPlanning() {
     return map
   }, [candidates, data, now])
 
-  const dailyLimit = dailyTimeboxLimitHours(data)
+  const { rawLimitHours, habitHours, goalLimitHours } = useMemo(() => dailyGoalLimitInfo(data, now), [data, now])
   const selectedDailyTotal = chosen.reduce((sum, { goal }) => {
     const n = Number(value(goal.id))
     return sum + (Number.isFinite(n) && n > 0 ? n : 0)
   }, 0)
-  const exceedsDaily = chosen.length > 0 && selectedDailyTotal > dailyLimit + 0.001
+  const exceedsDaily = chosen.length > 0 && selectedDailyTotal > goalLimitHours + 0.001
 
   const applyAllRange = (next: TermBoxRange) => {
     setAllRange(next)
@@ -294,7 +294,12 @@ export function TermPlanning() {
                       value={value(goal.id)} onChange={(e) => { setHoursPerDay((h) => ({ ...h, [goal.id]: e.target.value })); setPreview(null) }} />
                   </label>
                   <span className="fine-print term-total-hint" data-term-total={goal.id}>
-                    {Number.isFinite(hpd) && hpd > 0 ? hpd + 'h/day · ≈ ' + fmtHours(totalMin) + 'h this term (' + days + 'd)' : ''}
+                    {Number.isFinite(hpd) && hpd > 0
+                      ? hpd + 'h/day · ≈ ' + fmtHours(totalMin) + 'h this term (' + days + 'd)' +
+                        (hpd > goalLimitHours + 0.001
+                          ? ' · max ~' + fmtHours(termTotalMinutes(goalLimitHours, days)) + 'h fit after habits'
+                          : '')
+                      : ''}
                   </span>
                   <label className="term-row">Box for
                     <select
@@ -343,10 +348,12 @@ export function TermPlanning() {
         </ul> : <p className="empty-state">Add a goal to plan its entire term.</p>}
         {exceedsDaily ? (
           <p className="term-warning" role="status" data-daily-overflow-warning>
-            Selected goals total {Math.round(selectedDailyTotal * 10) / 10}h/day, which exceeds your {dailyLimit}h daily timebox limit. Higher-priority goals will be booked first and overflow will move to the Queue.
+            Selected goals total {Math.round(selectedDailyTotal * 10) / 10}h/day, which exceeds your {goalLimitHours}h daily budget for goals
+            {habitHours > 0 ? ' (' + rawLimitHours + 'h limit − ' + habitHours + 'h habits = ' + goalLimitHours + 'h for goals)' : ''}.
+            {' '}Higher-priority goals will be booked first and overflow will move to the Queue.
           </p>
         ) : null}
-        <p className="fine-print">Enter hours per day per goal (0.5h steps). Term totals multiply by available days through the target month, excluding skip days and travel (and counting today only if time remains). Goals without an estimate default to 1h/day, or derive from sub-goal estimates. Restricting “Box for” keeps the rest of the term reserved so you can box it later without losing capacity.</p>
+        <p className="fine-print">Enter hours per day per goal (0.5h steps). Daily limits count scheduled and reserved habit time ({habitHours > 0 ? rawLimitHours + 'h limit − ' + habitHours + 'h habits = ' + goalLimitHours + 'h/day for goals' : rawLimitHours + 'h/day for goals'}). Term totals multiply by available days through the target month, excluding skip days and travel (and counting today only if time remains). Goals without an estimate default to 1h/day, or derive from sub-goal estimates. Restricting “Box for” keeps the rest of the term reserved so you can box it later without losing capacity.</p>
         {error ? <p role="alert">{error}</p> : null}
         <button type="button" className="primary-btn" disabled={!chosen.length} onClick={build}>Preview entire-term plan</button>
       </section>

@@ -416,8 +416,8 @@ function PeriodTimeboxWorkspace({ request, actions, breakdownGoals, onBreakDown,
             )}
           </div>
           <p className="fine-print">
-            {data.settings.timeboxDailyHours !== undefined ? 'Your saved limit, reduced when less time or capacity remains.' :
-              'Uses your remaining capacity when you have set a capacity limit; otherwise 6 hours per day. Edit this to save your own limit.'}
+            {data.settings.timeboxDailyHours !== undefined ? 'Your saved daily limit includes habit time, reduced when less time or capacity remains.' :
+              'Uses your remaining capacity when set (capped by time left after habits); otherwise 6 hours per day including habit time. Edit this to save your own limit.'}
             {' '}Available to plan: {h(dates.filter((d) => d >= today).reduce((sum, d) => sum + workspaceDailyCap(data, d, clock), 0))} across this scope, capped again by shared weekly and monthly capacity.
           </p>
           {limitError && <p className="form-error" role="alert">{limitError}</p>}

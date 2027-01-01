@@ -4,7 +4,7 @@ import { CapacityLedger, fmtHours } from './capacity'
 import { WeekCapacityLedger } from './weekCapacity'
 import { minFutureStart } from './capacityTime'
 import { applyRecurring } from './follow'
-import { reserveHabits } from './habitSchedule'
+import { habitDue, reserveHabits } from './habitSchedule'
 import { rankedPriorities } from './completedPriorities'
 import { effectiveGoalId } from './priorityHierarchy'
 import { blockGoalId } from './goalNumbers'
@@ -14,7 +14,7 @@ import { locatedGoals, type LocatedGoal } from './subgoalVisibility'
 import { isSkipDay } from './skipDays'
 import { overlap } from './places'
 import { tripOn } from './trips'
-import { daysInMonth, getDay, todayKey, weekStartKey } from './time'
+import { addDays, daysInMonth, getDay, todayKey, weekStartKey } from './time'
 import type { GoalItem, PlannerData, TermBoxRange, TermNear, TermPlan, TermReservation, TimeBlock } from './types'
 
 const floor30 = (n: number) => Math.max(0, Math.floor((n + 0.000001) / 30) * 30)
@@ -165,12 +165,43 @@ export function termTotalMinutes(hoursPerDay: number, availableDaysCount: number
   return Math.round(hoursPerDay * 2) * 30 * availableDaysCount
 }
 
-/** Effective daily timebox hour limit used for daily overflow warnings. */
+/** Effective daily timebox hour limit (before subtracting habits). */
 export function dailyTimeboxLimitHours(data: PlannerData): number {
   const custom = data.settings.timeboxDailyHours
-  if (typeof custom === 'number' && Number.isFinite(custom) && custom > 0) return custom
+  if (typeof custom === 'number' && Number.isFinite(custom) && custom >= 0) return custom
   const windowHours = Math.max(0.5, (data.settings.dayEndMinutes - data.settings.dayStartMinutes) / 60)
-  return Math.min(6, windowHours)
+  const hasCapacityLimit =
+    !!data.settings.monthlyCapacity ||
+    !!data.settings.weeklyCapacity ||
+    Object.values(data.months).some((m) => !!m.capacity) ||
+    Object.values(data.weeks).some((w) => !!w.capacity)
+  return hasCapacityLimit ? windowHours : Math.min(6, windowHours)
+}
+
+/** Typical daily habit hours averaged across a 7-day cycle from today. */
+export function typicalDailyHabitHours(data: PlannerData, now = new Date()): number {
+  if (!data.habits.length) return 0
+  const today = todayKey(now)
+  let totalMinutes = 0
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(today, i)
+    for (const h of data.habits) {
+      if (habitDue(h, d)) totalMinutes += h.durationMinutes ?? 30
+    }
+  }
+  return Math.round((totalMinutes / 7 / 60) * 10) / 10
+}
+
+/** Daily limit breakdown after subtracting typical daily habit time. */
+export function dailyGoalLimitInfo(data: PlannerData, now = new Date()): {
+  rawLimitHours: number
+  habitHours: number
+  goalLimitHours: number
+} {
+  const rawLimitHours = Math.round(dailyTimeboxLimitHours(data) * 10) / 10
+  const habitHours = typicalDailyHabitHours(data, now)
+  const goalLimitHours = Math.max(0, Math.round((rawLimitHours - habitHours) * 10) / 10)
+  return { rawLimitHours, habitHours, goalLimitHours }
 }
 
 /**
@@ -424,10 +455,13 @@ export function planEntireTerm(
     }
     const slots: number[] = []
     const manualSkip = !!base.settings.skipDays?.[date]
+    let reservedHabitMinutes = 0
     if (date >= today && !manualSkip && (!isSkipDay(base, date) || trip)) {
       if (hasHabits) {
         const temp = { ...base, days: { ...base.days, [date]: { ...stored, blocks } } }
-        blocks.push(...reserveHabits(temp, date, { notBefore: minFutureStart(date, now) }).blocks)
+        const reserved = reserveHabits(temp, date, { notBefore: minFutureStart(date, now) }).blocks
+        reservedHabitMinutes = sum(reserved.map((b) => b.durationMinutes))
+        blocks.push(...reserved)
       }
       const start = Math.ceil(Math.max(base.settings.dayStartMinutes, minFutureStart(date, now)) / 30) * 30
       for (let s = start; s + 30 <= base.settings.dayEndMinutes; s += 30) {
@@ -435,11 +469,17 @@ export function planEntireTerm(
       }
     }
     const used = sum(stored.blocks.filter((b) => !b.travel && !b.habitId && future(date, b)).map((b) => b.durationMinutes))
+    const existingHabitMinutes = sum(stored.blocks.filter((b) => b.habitId && !stored.skippedHabits?.includes(b.habitId)).map((b) => b.durationMinutes))
+    const habitMinutes = existingHabitMinutes + reservedHabitMinutes
     const month = date.slice(0, 7)
     const custom = base.settings.timeboxDailyHours
+    const dayStart = Math.max(base.settings.dayStartMinutes, minFutureStart(date, now))
+    const dayWindow = Math.max(0, base.settings.dayEndMinutes - dayStart)
     let allowance = typeof custom === 'number' && Number.isFinite(custom)
-      ? Math.max(0, custom * 60 - used)
-      : monthly.limited(month) || weekly.limited(date) ? Infinity : Math.max(0, 360 - used)
+      ? Math.max(0, custom * 60 - used - habitMinutes)
+      : monthly.limited(month) || weekly.limited(date)
+        ? Math.max(0, dayWindow - used - habitMinutes)
+        : Math.max(0, 360 - used - habitMinutes)
     if (trip) allowance = Math.min(allowance, Math.max(0, 60 - used))
     const out = { date, slots, allowance }
     dayCache.set(date, out)
@@ -731,6 +771,7 @@ function triggerSignature(data: PlannerData): string {
     month: data.settings.monthlyCapacity,
     week: data.settings.weeklyCapacity,
     daily: data.settings.timeboxDailyHours,
+    habits: data.habits.map((h) => [h.id, h.durationMinutes ?? 30, h.weekdays ?? [], h.portable ?? false]),
     start: data.settings.dayStartMinutes,
     end: data.settings.dayEndMinutes,
     skip: data.settings.skipDays,
