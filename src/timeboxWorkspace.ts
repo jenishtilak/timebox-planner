@@ -1110,6 +1110,7 @@ export function workspaceAiContext(data: PlannerData, scope: WorkspaceScope, sel
       termMonths: c.level === 'year' && g?.targetMonth ? termMonthsList(monthKey(todayKey(now)), g.targetMonth) : undefined,
       unplannedMonths: c.level === 'year' ? c.unplannedMonths : undefined,
       estimatedHours: g?.estimatedHours,
+      ...(g?.termPlan?.hoursPerDay ? { hoursPerDay: g.termPlan.hoursPerDay } : {}),
       brief: g?.brief?.slice(0, 1200),
       chat: recentChat(g?.chat, { maxMessages: 12, maxWords: 500, maxTokens: 900 }),
       existingChildren: children.slice(0, 20),

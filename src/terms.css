@@ -57,3 +57,16 @@
 .journey-badge { display: block; grid-column: 1 / -1; font-size: 12px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; margin-top: 4px; }
 .trip-arrival { grid-column: 1 / -1; margin: 0; }
 .journey-parts { margin: 8px 0; padding-left: 20px; }
+
+.term-warning {
+  margin: 0.5rem 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid #d97706;
+  background: rgba(217, 119, 6, 0.1);
+  color: var(--ink);
+  font-size: 0.88rem;
+}
+.term-total-hint {
+  white-space: nowrap;
+}

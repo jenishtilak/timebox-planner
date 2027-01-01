@@ -249,7 +249,17 @@ export type GoalTerm = 'short' | 'medium' | 'long'
 
 export type TermNear = 'today' | 'week' | 'month'
 export type TermReservation = { month: string; week: string; date: string; minutes: number }
+export type TermBoxRange =
+  | { kind: 'term' }
+  | { kind: 'week' }
+  | { kind: 'month' }
+  | { kind: 'custom'; from: string; until: string }
+
 export type TermPlan = {
+  /** Target hours per available day across the term (0.5h steps). */
+  hoursPerDay?: number
+  /** Optional restriction for which days receive real time boxes; defaults to entire term. */
+  boxRange?: TermBoxRange
   totalMinutes: number
   targetMonth: string
   near: TermNear

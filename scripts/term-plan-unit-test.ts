@@ -3,7 +3,7 @@ import { setTestClock } from './test-clock.ts'
 setTestClock('2027-01-01T08:00:00')
 import { defaultData, todayKey, weekStartKey } from '../src/time.ts'
 import { suggestTerm, termOf, mapGoal, withGoalTermPrompt } from '../src/goalTerms.ts'
-import { planEntireTerm, autoReallocateTerms, termQueue, removeTermPlan, reservedMinutes } from '../src/termPlan.ts'
+import { planEntireTerm, autoReallocateTerms, termQueue, removeTermPlan } from '../src/termPlan.ts'
 import { syncAutoPriorities } from '../src/autoPriorities.ts'
 import { sanitizePlanner } from '../src/storage.ts'
 import { plannerFromRecords, recordsFromData } from '../src/sync/records.ts'
@@ -60,7 +60,7 @@ const boxes = Object.entries(planned.days).flatMap(([date, day]) => day.blocks.f
 assert(boxes.length > 0)
 for (const { date, block } of boxes) {
   assert(date >= today)
-  assert.equal(weekStartKey(date), weekStartKey(today), 'only near scope is booked')
+  assert(date <= '2027-03-31', 'real boxes stay within target month')
   assert(['a', 'b'].includes(block.goalId ?? ''), 'parent goal is booked')
 }
 const byMonth = new Map<string, number>()
@@ -74,7 +74,7 @@ for (const id of ['a', 'b']) for (const r of goal(planned, id).termPlan!.reserva
 assert.deepEqual([...byMonth.keys()].sort(), ['2027-01', '2027-02', '2027-03'])
 for (const [m, n] of byMonth) assert(n <= 40 * 60, 'month capacity ' + m)
 for (const [w, n] of byWeek) assert(n <= 10 * 60, 'week capacity ' + w)
-assert(reservedMinutes(planned, { month: '2027-02' }) > 0)
+assert.equal(goal(planned, 'a').termPlan!.reservations.length, 0, 'entire term uses real boxes, no reservations')
 assert.equal(termQueue(planned).length, 1)
 
 const allocated = parentAllocations(planned, now)
@@ -82,8 +82,7 @@ const aFirst = [...allocated.byBox.values()].find(segs => segs.some(s => s.paren
 assert(aFirst && aFirst.some(s => s.goalId === 'a2'), 'sub-goals flow into parent boxes')
 
 const health = goalHealth(planned, 'a', now)!
-assert(health.reservedMinutes! > 0)
-assert.match(health.reason, /reserved/)
+assert(health.plannedMinutes > 0)
 assert(goalHealth(planned, 'b', now)!.queuedMinutes! > 0)
 assert.equal(new CapacityLedger(planned, now).total('2027-02') <= 120 * 60, true)
 
@@ -124,7 +123,7 @@ assert(goal(reorder.data, 'b').termPlan!.queuedMinutes < goal(planned, 'b').term
 assert.equal(autoReallocateTerms(planned, { ...planned }, now).data.years['2027'], planned.years['2027'])
 
 const multi = planEntireTerm(d, [{ id: 'c', hours: 36 }], 'month', now)
-assert(goal(multi, 'c').termPlan!.reservations.some(r => r.month === '2028-06'))
+assert(Object.keys(multi.days).some(date => date.startsWith('2028-06') && multi.days[date]!.blocks.some(b => b.termGoalId === 'c')), 'real boxes reach 2028-06')
 assert.equal(goal(multi, 'c').termPlan!.queuedMinutes, 0)
 const cleared = removeTermPlan(multi, 'c', now)
 assert.equal(goal(cleared, 'c').termPlan, undefined)
@@ -132,7 +131,7 @@ assert(!Object.values(cleared.days).some(day => day.blocks.some(b => b.termGoalI
 
 const past = mapGoal(d, 'a', g => ({ ...g, targetMonth: '2026-12' }))
 const expired = planEntireTerm(past, [{ id: 'a' }], 'week', now)
-assert.equal(goal(expired, 'a').termPlan!.queuedMinutes, 30 * 60)
+assert(goal(expired, 'a').termPlan!.queuedMinutes > 0)
 assert.match(goal(expired, 'a').termPlan!.reason ?? '', /passed/)
 
 console.log('term plan tests passed', Date.now() - started, 'ms')

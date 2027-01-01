@@ -136,7 +136,7 @@ export function withGoalTermPrompt<R extends string>(
   const content = messages.map((m) => m.content).join('\n')
   const selectedIds = new Set((selected ?? []).map((g) => g.linkedGoalId).filter(Boolean))
   const seen = new Set<string>()
-  const goals: Array<{ goal: string; term: GoalTerm; targetMonth?: string }> = []
+  const goals: Array<{ goal: string; term: GoalTerm; targetMonth?: string; hoursPerDay?: number }> = []
   const all = locatedGoals(data).filter((l) => l.scope !== 'day')
   all.sort((a, b) => Number(selectedIds.has(b.goal.id)) - Number(selectedIds.has(a.goal.id)))
   for (const { goal } of all) {
@@ -144,11 +144,11 @@ export function withGoalTermPrompt<R extends string>(
     const relevant = selectedIds.has(goal.id) || content.includes(goal.id) || (goal.text.length > 0 && content.includes(goal.text))
     if (!relevant) continue
     seen.add(goal.id)
-    goals.push({ goal: goal.text.slice(0, 100), term: termOf(data, goal), ...(goal.targetMonth ? { targetMonth: goal.targetMonth } : {}) })
+    goals.push({ goal: goal.text.slice(0, 100), term: termOf(data, goal), ...(goal.targetMonth ? { targetMonth: goal.targetMonth } : {}), ...(goal.termPlan?.hoursPerDay ? { hoursPerDay: goal.termPlan.hoursPerDay } : {}) })
     if (goals.length >= 30) break
   }
   if (!goals.length || !messages.length) return messages
-  const text = TERM_MARKER + ' short = under 6 months, medium = 6 to under 10 months, long = 10 months or longer. Pace suggestions across each goal’s term and do not plan beyond its target month. ' + JSON.stringify(goals)
+  const text = TERM_MARKER + ' short = under 6 months, medium = 6 to under 10 months, long = 10 months or longer. Pace suggestions across each goal’s term (respecting hoursPerDay when provided) and do not plan beyond its target month. ' + JSON.stringify(goals)
   const out = messages.map((m) => ({ ...m }))
   const sys = Math.max(0, out.findIndex((m) => m.role === 'system'))
   out[sys]!.content += text
