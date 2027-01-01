@@ -1,3 +1,4 @@
+import { ChildSubgoals } from './SubgoalVisibility'
 import { GoalPriorityTree } from './PriorityHierarchy'
 import { GoalNumber } from './GoalNumber'
 import { useEffect, useRef, useState } from 'react'
@@ -98,6 +99,7 @@ export function GoalChatSheet({ goalId, apiKey, onClose, onSubgoals, onTimebox, 
           </button>
         </div>
         <p className="goal-chat-goal"><GoalNumber id={goal.id} />{goal.text}</p>
+        <ChildSubgoals parentId={goal.id} onNavigate={onClose} />
         <GoalPriorityTree goalId={goal.id} />
         {goal.brief ? (
           <details className="goal-chat-brief">

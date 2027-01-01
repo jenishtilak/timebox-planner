@@ -1,8 +1,8 @@
-import { migratePriorityHierarchy } from '../priorityHierarchy'
 import type { PlannerData } from '../types'
-import { mergePlaces, sanitizePlaces } from '../places'
-import { applyRecord, chooseRecord, recordsFromData, stableStringify } from './records'
+import { payloadsFromData, plannerFromRecords, recordsFromData, stableStringify } from './records'
 import type { StampMap, SyncRecord } from './types'
+import { mergeById } from '../recovery'
+import { assertClientWritable } from '../clientGuard'
 
 export function reconcileRecords(
   data: PlannerData,
@@ -10,66 +10,74 @@ export function reconcileRecords(
   remoteRecords: SyncRecord[],
   now: number,
 ): { data: PlannerData; stamps: StampMap; uploads: SyncRecord[]; changed: boolean } {
+  for (const record of remoteRecords) assertClientWritable(record.clientVersion)
+
   const localRecords = recordsFromData(data, stamps, now)
-  const localByKey = new Map(localRecords.map((record) => [record.key, record]))
-  const remoteByKey = new Map(remoteRecords.map((record) => [record.key, record]))
-  const keys = new Set([...localByKey.keys(), ...remoteByKey.keys()])
-  let next = data
+  const localByKey = new Map(localRecords.map((r) => [r.key, r]))
+  const remoteByKey = new Map(remoteRecords.map((r) => [r.key, r]))
+  const built = plannerFromRecords(remoteRecords, data.settings.nvidiaProxyUrl)
+  const remote = { ...built.data }
+  if (!built.present.has('settings')) remote.settings = data.settings
+  if (!built.present.has('categories')) remote.categories = []
+  if (!built.present.has('habits')) remote.habits = []
+
+  const remotePayloads = payloadsFromData(remote)
+  const localPayloads = payloadsFromData(data)
+
+  // Fast path: identical content needs no merge or upload.
+  const allKeys = new Set([...Object.keys(localPayloads), ...Object.keys(remotePayloads)])
+  let identical = true
+  for (const key of allKeys) {
+    if (stableStringify(localPayloads[key] ?? null) !== stableStringify(remotePayloads[key] ?? null)) { identical = false; break }
+  }
+
+  const merged = identical ? data : mergeById(data, remote, (side, key) => {
+    return side === 'local' ? (localByKey.get(key)?.updatedAt ?? 0) : (remoteByKey.get(key)?.updatedAt ?? 0)
+  }, now)
+
+  const next = identical ? data : { ...merged }
+  const mergedPayloads = payloadsFromData(next)
   const nextStamps: StampMap = { ...stamps }
   const uploads: SyncRecord[] = []
   let changed = false
 
-  for (const key of keys) {
-    const local = localByKey.get(key)
-    const remote = remoteByKey.get(key)
-    // Places are a shared collection: concurrent additions survive, explicit deletions use tombstones.
-    if (key === 'places' && local && remote) {
-      const localPlaces = local.deleted ? undefined : sanitizePlaces(local.payload)
-      const remotePlaces = remote.deleted ? undefined : sanitizePlaces(remote.payload)
-      if (localPlaces || remotePlaces) {
-        const merged = mergePlaces(localPlaces, remotePlaces)!
-        const serialized = stableStringify(merged)
-        const localSame = !local.deleted && !!localPlaces && stableStringify(localPlaces) === serialized
-        const remoteSame = !remote.deleted && !!remotePlaces && stableStringify(remotePlaces) === serialized
-        if (localSame && remoteSame) {
-          nextStamps[key] = { updatedAt: Math.max(local.updatedAt, remote.updatedAt), deleted: false }
-          continue
-        }
-        if (remoteSame) {
-          next = { ...next, places: merged }
-          nextStamps[key] = { updatedAt: remote.updatedAt, deleted: false }
-          changed = true
-          continue
-        }
-        // Keep the upload newer than the remote copy even when another device's clock is ahead.
-        const updatedAt = localSame && local.updatedAt > remote.updatedAt
-          ? local.updatedAt
-          : Math.max(now, local.updatedAt + 1, remote.updatedAt + 1)
-        const upload: SyncRecord = { key, updatedAt, deleted: false, payload: merged }
-        if (!localSame) {
-          next = { ...next, places: merged }
-          changed = true
-        }
-        nextStamps[key] = { updatedAt, deleted: false }
-        uploads.push(upload)
-        continue
-      }
-    }
-    const winner = chooseRecord(local, remote)
-    if (winner === 'remote' && remote) {
-      next = applyRecord(next, remote)
-      nextStamps[key] = { updatedAt: remote.updatedAt, deleted: remote.deleted }
-      changed = true
+  for (const key of new Set([...allKeys, ...Object.keys(mergedPayloads)])) {
+    const payload = mergedPayloads[key]
+    if (payload === undefined) continue
+    const l = localByKey.get(key)
+    const r = remoteByKey.get(key)
+    const serialized = stableStringify(payload)
+    if (stableStringify(localPayloads[key] ?? null) !== serialized) changed = true
+
+    const remoteSame = !!r && !r.deleted && (
+      stableStringify(remotePayloads[key] ?? null) === serialized ||
+      stableStringify(r.payload) === serialized
+    )
+    if (remoteSame && r) {
+      nextStamps[key] = { updatedAt: r.updatedAt, deleted: false }
       continue
     }
-    if (winner === 'local' && local) {
-      if (!remote || remote.updatedAt < local.updatedAt || stableStringify(remote.payload) !== stableStringify(local.payload) || remote.deleted !== local.deleted) {
-        uploads.push(local)
-      }
-      nextStamps[key] = { updatedAt: local.updatedAt, deleted: local.deleted }
-    }
+    const localTime = l?.updatedAt ?? 0
+    const remoteTime = r?.updatedAt ?? 0
+    let updatedAt: number
+    if (!r) updatedAt = localTime || now
+    else if (l && !l.deleted && stableStringify(localPayloads[key] ?? null) === serialized && localTime > remoteTime) updatedAt = localTime
+    else updatedAt = Math.max(now, localTime + 1, remoteTime + 1)
+    nextStamps[key] = { updatedAt, deleted: false }
+    uploads.push({ key, updatedAt, deleted: false, payload, ...(r ? { baseUpdatedAt: r.updatedAt } : {}) })
   }
 
-  const migrated = migratePriorityHierarchy(next)
-  return { data: migrated, stamps: nextStamps, uploads, changed: changed || migrated !== next }
+  // Remove stale local deletion stamps only when the record was retained by the union.
+  return { data: changed ? next : data, stamps: nextStamps, uploads, changed }
+}
+
+/** Select records whose content differs from the last known cloud state. */
+export function changedCloudRecords(records: SyncRecord[], known: Map<string, SyncRecord>): SyncRecord[] {
+  return records.filter((record) => {
+    const previous = known.get(record.key)
+    if (!previous) return true
+    if (record.deleted && !previous.deleted) return false // never delete a whole period implicitly
+    if (record.deleted && previous.deleted) return false
+    return previous.deleted || stableStringify(previous.payload) !== stableStringify(record.payload)
+  })
 }

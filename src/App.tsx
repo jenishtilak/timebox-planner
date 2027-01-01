@@ -1,3 +1,6 @@
+import { StaleClientGuard } from './components/RecoverySettings'
+import { ApplyResultPanel } from './components/SubgoalVisibility'
+import { publishApplyResult } from './subgoalVisibility'
 import { goalsNeedingAttention } from './goalHealth'
 import { GoalHealthProvider } from './components/GoalHealth'
 import { PriorityLayout } from './components/PriorityQueue'
@@ -728,14 +731,9 @@ function PlannerApp() {
             setTimeboxSetup(null)
           }}
           onApply={() => {
-            const result = applyAiTimebox(timeboxProposal)
+            applyAiTimebox(timeboxProposal)
             setTimeboxProposal(null)
             setTimeboxSetup(null)
-            const parts = [
-              result.blocks ? result.blocks + ' time box' + (result.blocks === 1 ? '' : 'es') : '',
-              result.subGoals ? result.subGoals + ' weekly sub-goal' + (result.subGoals === 1 ? '' : 's') : '',
-            ].filter(Boolean)
-            setNotice(parts.length ? 'Added ' + parts.join(' and ') + '.' : 'Nothing new was added.')
           }}
         />
       ) : null}
@@ -843,9 +841,8 @@ function PlannerApp() {
           draft={breakdownDraft}
           onCancel={() => setBreakdownDraft(null)}
           onApply={(draft) => {
-            const added = applyGoalBreakdown(draft)
+            applyGoalBreakdown(draft)
             setBreakdownDraft(null)
-            setNotice(added ? added + ' sub-goal' + (added === 1 ? '' : 's') + ' added.' : 'Nothing new to add.')
           }}
         />
       ) : null}
@@ -874,6 +871,8 @@ function PlannerApp() {
           }}
         />
       ) : null}
+      <ApplyResultPanel />
+      <StaleClientGuard />
       {toast ? (
         <div className="toast" role="status">
           <span>{toast}</span>
@@ -883,6 +882,7 @@ function PlannerApp() {
               className="toast-undo"
               onClick={() => {
                 undo()
+                publishApplyResult(null)
                 setNotice('Restored.')
               }}
             >

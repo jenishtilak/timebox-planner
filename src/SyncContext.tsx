@@ -22,8 +22,11 @@ import { auth, firebaseEmulatorEnabled, googleProvider } from './firebaseApp'
 import { usePlanner } from './PlannerContext'
 import { defaultData } from './time'
 import { listenCloudRecords, readCloudRecords, writeCloudRecords } from './sync/cloud'
-import { mergePlanners } from './sync/merge'
-import { plannerFromRecords, recordsFromData, stampLocalChanges, stableStringify } from './sync/records'
+import { takeSnapshot } from './snapshots'
+import { assertClientWritable, checkClientVersion } from './clientGuard'
+import type { SyncRecord } from './sync/types'
+import { payloadSettingsDefault } from './sync/defaults'
+import { plannerFromRecords, stampLocalChanges, stableStringify } from './sync/records'
 import { reconcileRecords } from './sync/reconcile'
 import { clearSyncLocalState, loadMergedUid, loadStamps, saveMergedUid, saveStamps } from './sync/stamps'
 import type { StampMap, SyncStatus, SyncUser } from './sync/types'
@@ -60,7 +63,7 @@ function popupFailed(error: unknown): boolean {
 }
 
 export function SyncProvider({ children }: { children: ReactNode }) {
-  const { ready, data, applySyncedData } = usePlanner()
+  const { ready, data, applySyncedData, clearPlanner } = usePlanner()
   const [user, setUser] = useState<SyncUser | null>(null)
   const [status, setStatus] = useState<SyncStatus>('signed-out')
   const [authError, setAuthError] = useState('')
@@ -73,6 +76,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const userRef = useRef<SyncUser | null>(null)
   const pendingRef = useRef(false)
   const uploadTimer = useRef<number | null>(null)
+  const cloudRef = useRef<Map<string, SyncRecord>>(new Map())
+
+  const rememberCloud = useCallback((records: SyncRecord[]) => {
+    cloudRef.current = new Map(records.map((record) => [record.key, record]))
+  }, [])
 
   useEffect(() => {
     dataRef.current = data
@@ -93,26 +101,46 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
   const applyRemote = useCallback((next: PlannerData) => {
     if (stableStringify(next) === stableStringify(dataRef.current)) return
+    void takeSnapshot(dataRef.current, 'Before applying synced data')
     applyingRef.current = true
     dataRef.current = next
     previousRef.current = next
     applySyncedData(next)
   }, [applySyncedData])
 
+  const sendUploads = useCallback(async (uid: string, uploads: SyncRecord[]) => {
+    if (!uploads.length) return
+    assertClientWritable()
+    const replacing = uploads.some((record) => cloudRef.current.has(record.key))
+    if (replacing) {
+      const cloud = plannerFromRecords([...cloudRef.current.values()], '').data
+      await takeSnapshot({ ...cloud, goalNumbers: undefined }, 'Before updating cloud data')
+    }
+    await writeCloudRecords(uid, uploads, dataRef.current.recovery)
+    for (const record of uploads) {
+      // The listener supplies the authoritative result if a transaction merged concurrent changes.
+      cloudRef.current.set(record.key, { key: record.key, updatedAt: record.updatedAt, deleted: record.deleted, payload: record.payload })
+    }
+  }, [])
+
   const uploadLocal = useCallback(async (uid: string) => {
-    const records = recordsFromData(dataRef.current, stampsRef.current, Date.now())
-    if (records.length === 0) return
+    if (!checkClientVersion()) return
     pendingRef.current = true
     refreshStatus(userRef.current, true)
     try {
-      await writeCloudRecords(uid, records)
+      const known = [...cloudRef.current.values()]
+      const reconciled = reconcileRecords(dataRef.current, stampsRef.current, known, Date.now())
+      stampsRef.current = reconciled.stamps
+      saveStamps(stampsRef.current)
+      if (reconciled.changed) applyRemote(reconciled.data)
+      await sendUploads(uid, reconciled.uploads)
       pendingRef.current = false
       refreshStatus(userRef.current, false)
     } catch {
       pendingRef.current = true
       refreshStatus(userRef.current, true)
     }
-  }, [refreshStatus])
+  }, [applyRemote, refreshStatus, sendUploads])
 
   const queueUpload = useCallback((uid: string) => {
     if (uploadTimer.current) window.clearTimeout(uploadTimer.current)
@@ -204,46 +232,51 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       try {
         const remote = await readCloudRecords(user.uid)
         if (cancelled) return
-        const local = dataRef.current
-        if (loadMergedUid() !== user.uid) {
+        rememberCloud(remote)
+        await takeSnapshot(dataRef.current, 'Before cloud sync')
+        if (cancelled) return
+        let local = dataRef.current
+        let initialStamps = stampsRef.current
+        const first = loadMergedUid() !== user.uid
+        if (first) {
           const built = plannerFromRecords(remote, local.settings.nvidiaProxyUrl)
-          const merged = remote.some((record) => !record.deleted)
-            ? mergePlanners(local, built.data, built.present)
-            : local
-          const now = Date.now()
-          stampsRef.current = stampLocalChanges(null, merged, {}, now)
-          // Force every current record to the merge timestamp so this device's union wins the first upload.
-          for (const key of Object.keys(stampsRef.current)) {
-            stampsRef.current[key] = { updatedAt: now, deleted: false }
+          if (built.present.has('settings') && payloadSettingsDefault(local)) {
+            local = { ...local, settings: { ...built.data.settings, nvidiaProxyUrl: local.settings.nvidiaProxyUrl } }
           }
-          saveStamps(stampsRef.current)
-          applyRemote(merged)
-          saveMergedUid(user.uid)
-          await writeCloudRecords(user.uid, recordsFromData(merged, stampsRef.current, now))
-        } else {
-          const reconciled = reconcileRecords(local, stampsRef.current, remote, Date.now())
-          stampsRef.current = reconciled.stamps
-          saveStamps(stampsRef.current)
-          if (reconciled.changed) applyRemote(reconciled.data)
-          if (reconciled.uploads.length > 0) await writeCloudRecords(user.uid, reconciled.uploads)
+          // On a first sync, prefer existing cloud values for fields both copies changed.
+          initialStamps = {}
         }
+        const reconciled = reconcileRecords(local, initialStamps, remote, Date.now())
+        const settingsChanged = first && local !== dataRef.current
+        stampsRef.current = reconciled.stamps
+        saveStamps(stampsRef.current)
+        if (reconciled.changed || settingsChanged) applyRemote(reconciled.changed ? reconciled.data : local)
+        if (first) saveMergedUid(user.uid)
+        await sendUploads(user.uid, reconciled.uploads)
         if (cancelled) return
         mergedRef.current = true
         pendingRef.current = false
         refreshStatus(user, false)
+        // Include any local edits made while the initial sync was running.
+        queueUpload(user.uid)
         stop = listenCloudRecords(
           user.uid,
           (records, pending) => {
             pendingRef.current = pending
             if (!mergedRef.current) return
-            const reconciled = reconcileRecords(dataRef.current, stampsRef.current, records, Date.now())
-            stampsRef.current = reconciled.stamps
-            saveStamps(stampsRef.current)
-            if (reconciled.changed) applyRemote(reconciled.data)
-            if (reconciled.uploads.length > 0 && userRef.current) {
-              void writeCloudRecords(userRef.current.uid, reconciled.uploads)
+            rememberCloud(records)
+            try {
+              const next = reconcileRecords(dataRef.current, stampsRef.current, records, Date.now())
+              stampsRef.current = next.stamps
+              saveStamps(stampsRef.current)
+              if (next.changed) applyRemote(next.data)
+              if (next.uploads.length > 0 && userRef.current) {
+                queueUpload(userRef.current.uid)
+              }
+              refreshStatus(userRef.current, pending || next.uploads.length > 0)
+            } catch {
+              refreshStatus(userRef.current, true)
             }
-            refreshStatus(userRef.current, pending || reconciled.uploads.length > 0)
           },
           () => {
             setStatus(navigator.onLine ? 'syncing' : 'offline')
@@ -258,7 +291,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       cancelled = true
       stop?.()
     }
-  }, [ready, user, applyRemote, refreshStatus])
+  }, [ready, user, applyRemote, refreshStatus, queueUpload, rememberCloud, sendUploads])
 
   useEffect(() => {
     refreshStatus(user, pendingRef.current)
@@ -299,11 +332,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     clearSyncLocalState()
     stampsRef.current = {}
     const fresh = defaultData()
-    applyRemote(fresh)
+    applyingRef.current = true
+    dataRef.current = fresh
+    previousRef.current = fresh
+    clearPlanner(fresh)
     setUser(null)
     mergedRef.current = false
     refreshStatus(null, false)
-  }, [applyRemote, refreshStatus])
+  }, [applyRemote, clearPlanner, refreshStatus])
 
   const value = useMemo<SyncContextValue>(
     () => ({ user, status, authError, signIn, signOut, clearDevice }),

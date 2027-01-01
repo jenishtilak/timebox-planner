@@ -1,11 +1,38 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function currentClient() {
+      return request.resource.data.clientVersion is int
+        && request.resource.data.clientVersion >= 26
+        && request.resource.data.schemaVersion is int
+        && request.resource.data.schemaVersion >= 26;
+    }
+    function compatibleUpdate() {
+      return currentClient()
+        && (!('clientVersion' in resource.data) || request.resource.data.clientVersion >= resource.data.clientVersion)
+        && (!('schemaVersion' in resource.data) || request.resource.data.schemaVersion >= resource.data.schemaVersion);
+    }
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read: if owner(uid);
+      allow create: if owner(uid) && currentClient();
+      allow update: if owner(uid) && compatibleUpdate();
+      allow delete: if false;
+
+      match /records/{recordId} {
+        allow read: if owner(uid);
+        allow create: if owner(uid) && currentClient();
+        allow update: if owner(uid) && compatibleUpdate();
+        allow delete: if false;
+      }
 
       match /{document=**} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
+        allow read: if owner(uid);
+        allow create: if owner(uid) && currentClient();
+        allow update: if owner(uid) && compatibleUpdate();
+        allow delete: if false;
       }
     }
   }

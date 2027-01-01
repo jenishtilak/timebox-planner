@@ -151,9 +151,9 @@ add(u, '2027-01-15', { ...block('wb', undefined, 30, false, 660), sourceKind: 'p
 add(u, '2027-01-15', { ...block('db', undefined, 30, false, 720), sourceKind: 'priority', sourceId: 'day-box' })
 assert.deepEqual(unplannedItems(u, 'year', '2027-01-15').map((x) => x.id), ['y-empty'])
 assert.deepEqual(unplannedItems(u, 'month', '2027-01-15').map((x) => x.id), ['m-empty', 'month-empty'])
-assert.deepEqual(unplannedItems(u, 'week', '2027-01-15').map((x) => x.id), ['week-empty'])
-assert.equal(unplannedItems(u).length, 4)
-assert.equal(planningIndex(u).get(planningKey.goal('w-leaf')), false)
+assert.deepEqual(unplannedItems(u, 'week', '2027-01-15').map((x) => x.id), ['w-leaf', 'week-empty'])
+assert.equal(unplannedItems(u).length, 5)
+assert.equal(planningIndex(u).get(planningKey.goal('w-leaf')), true)
 assert.equal(dailyPriorityPlanned(u, '2027-01-15', 'day-box'), true)
 assert.equal(dailyPriorityPlanned(u, '2027-01-15', 'day-parent'), false)
 

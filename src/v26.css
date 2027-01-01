@@ -1,0 +1,33 @@
+.child-subgoals { border-top: 1px solid var(--border, #d9e0ea); padding-top: 8px; margin-top: 4px; width: 100%; min-width: 0; }
+.child-subgoals-title { font-size: .8rem; font-weight: 650; opacity: .8; margin-bottom: 4px; }
+.child-subgoals ul, .later-weeks ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.subgoal-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 4px 0; min-width: 0; }
+.subgoal-link { border: 0; background: none; color: var(--accent, #245bd6); padding: 2px 0; text-align: left; cursor: pointer; font: inherit; font-size: .9rem; overflow-wrap: anywhere; display: inline-flex; gap: 5px; align-items: baseline; }
+.subgoal-link:hover { text-decoration: underline; }
+.subgoal-row.done .subgoal-link { text-decoration: line-through; opacity: .7; }
+.subgoal-period { border: 1px solid rgba(47,111,255,.28); background: rgba(47,111,255,.1); color: inherit; border-radius: 999px; padding: 2px 9px; font: inherit; font-size: .76rem; cursor: pointer; white-space: nowrap; }
+.subgoal-parent { width: 100%; opacity: .72; font-size: .76rem; order: 3; }
+.later-weeks > summary, .recovery-section summary { cursor: pointer; font-weight: 650; }
+.later-weeks[open] > summary { margin-bottom: 10px; }
+.subgoal-target { outline: 2px solid #2f6bff !important; }
+.duplicate-warning { width: 100%; box-sizing: border-box; padding: 6px 9px; border-radius: 8px; background: rgba(230,160,30,.16); border: 1px solid rgba(190,130,20,.45); font-size: .82rem; color: inherit; overflow-wrap: anywhere; }
+.destination-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.apply-result { position: fixed; z-index: 1200; right: 20px; bottom: 90px; width: min(460px, calc(100vw - 24px)); max-height: 55vh; overflow: auto; box-sizing: border-box; padding: 14px 44px 14px 16px; border-radius: 14px; background: var(--surface, #fff); color: var(--text, #172033); border: 1px solid rgba(47,111,255,.4); box-shadow: 0 10px 35px rgba(0,0,0,.2); }
+.apply-result-close { position: absolute; right: 6px; top: 6px; }
+.apply-result-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.apply-skipped { margin-top: 10px; font-size: .86rem; }
+.apply-skipped ul { margin: 4px 0 0; padding-left: 20px; }
+.recovery-section { margin-top: 18px; }
+.recovery-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; max-height: 300px; overflow: auto; }
+.recovery-list li, .recovery-diff-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border: 1px solid rgba(120,130,150,.3); border-radius: 8px; }
+.recovery-list li > button.recovery-select { flex: 1; text-align: left; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0; }
+.recovery-diff { margin: 12px 0; padding: 10px; border-radius: 10px; background: rgba(47,111,255,.07); }
+.recovery-diff-row { justify-content: flex-start; margin: 5px 0; }
+.stale-client { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; background: rgba(10,18,35,.65); padding: 16px; }
+.stale-client > div { max-width: 420px; padding: 22px; border-radius: 14px; background: #fff; color: #172033; }
+@media (max-width: 600px) { .apply-result { right: 12px; left: 12px; bottom: 150px; width: auto; } }
+
+.goal-item > .child-subgoals { grid-column: 1 / -1; }
+.later-weeks { grid-column: 1 / -1; }
+.subgoal-link { flex: 1 1 160px; min-width: 0; }
+.apply-result { background: var(--paper, #fff); color: var(--ink, #172033); z-index: 100; }

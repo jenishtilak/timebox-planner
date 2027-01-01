@@ -1,3 +1,9 @@
+import { mergeById } from './recovery'
+import { collectItems, enforceTombstones, isGenerated, mergeRecovery, trackLocalChanges, restoreEntries, type ItemEntry } from './recovery'
+import { takeSnapshot, flushSnapshots } from './snapshots'
+import { checkClientVersion, subscribeTabs } from './clientGuard'
+import { onLocalMerge, readOtherTabState, setLatestDataReader } from './storage'
+import { publishApplyResult, uniqueDestinations, periodLabel, type ApplySkipped, type Destination } from './subgoalVisibility'
 import { createPortal } from 'react-dom'
 import { descendantsOf } from './priorityHierarchy'
 import { childrenOf, deleteHierarchyPriority, findPriority, stampNewPriorities, migratePriorityHierarchy } from './priorityHierarchy'
@@ -168,6 +174,8 @@ type PlannerContextValue = {
   toggleBlock: (id: string) => void
   updateSettings: (patch: Partial<Settings>) => void
   replaceData: (raw: unknown) => boolean
+  restoreMissing: (entries: ItemEntry[]) => Promise<void>
+  clearPlanner: (next: PlannerData) => void
   applySyncedData: (next: PlannerData) => void
   applyCloudGoalNumbers: (book: GoalNumberBook, uid: string) => void
   carryOver: () => number
@@ -195,10 +203,39 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     dateRef.current = date
   }, [data, date])
 
-  const commit = useCallback((next: PlannerData, incoming = false) => {
-    const incomingMarked = incoming ? migratePriorityHierarchy(next) : stampNewPriorities(next, dataRef.current)
-    const prepared = withTravel(migratePlaces(normalizePriorityPlanner(incoming ? incomingMarked : reconcileScheduledHabits(incomingMarked, dataRef.current), dataRef.current)), dataRef.current)
-    const synced = assignGoalNumbers(prepared, dataRef.current.goalNumbers)
+  const commit = useCallback((next: PlannerData, incoming = false, reason?: string) => {
+    if (!checkClientVersion()) return
+    const previous = dataRef.current
+    const incomingMarked = incoming ? migratePriorityHierarchy(next) : stampNewPriorities(next, previous)
+    const normalized = normalizePriorityPlanner(incoming ? incomingMarked : reconcileScheduledHabits(incomingMarked, previous), previous)
+    const placesMigrated = migratePlaces(normalized)
+    const prepared = withTravel(placesMigrated, previous)
+    let synced = assignGoalNumbers(prepared, previous.goalNumbers)
+
+    if (incoming) {
+      const book = reason === 'clear' ? undefined : mergeRecovery(previous.recovery, synced.recovery)
+      synced = enforceTombstones(synced, book)
+      if (reason === 'clear' && synced.recovery) {
+        synced = { ...synced }
+        delete synced.recovery
+      }
+    } else {
+      synced = trackLocalChanges(previous, synced)
+    }
+
+    const before = collectItems(previous)
+    const after = collectItems(synced)
+    let removed = false
+    for (const [key, entry] of before) {
+      if (!after.has(key) && !isGenerated(entry)) { removed = true; break }
+    }
+    const migrated = placesMigrated !== normalized || (incoming && incomingMarked !== next)
+    if (reason === 'import') void takeSnapshot(previous, 'Before importing a backup')
+    else if (reason === 'clear') void takeSnapshot(previous, 'Before clearing this device')
+    else if (incoming && previous !== next) void takeSnapshot(previous, 'Before applying synced data')
+    else if (removed) void takeSnapshot(previous, 'Before deleting items')
+    else if (migrated) void takeSnapshot(previous, 'Before migration')
+
     dataRef.current = synced
     setData(synced)
   }, [])
@@ -213,7 +250,11 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const undo = useCallback(() => {
     const previous = undoRef.current.take()
     if (!previous) return
-    commit(previous, true)
+    void takeSnapshot(dataRef.current, 'Before undo')
+    const restored = { ...previous }
+    if (dataRef.current.recovery) restored.recovery = dataRef.current.recovery
+    else delete restored.recovery
+    commit(restored, false)
     setUndoLabel('')
   }, [commit])
 
@@ -236,6 +277,48 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (!ready) return
+    setLatestDataReader(() => dataRef.current)
+    let running = false
+    let again = false
+    const receive = async () => {
+      if (running) { again = true; return }
+      running = true
+      try {
+        do {
+          again = false
+          const before = dataRef.current
+          const merged = await readOtherTabState(before)
+          if (merged && checkClientVersion()) {
+            if (dataRef.current === before) commit(merged, true)
+            else {
+              const latest = dataRef.current
+              const now = Date.now()
+              commit(mergeById(latest, merged, (side) => side === 'local' ? now + 1 : now, now), false)
+            }
+          }
+        } while (again)
+      } finally {
+        running = false
+      }
+    }
+    onLocalMerge((merged) => { if (checkClientVersion()) commit(merged, true) })
+    const off = subscribeTabs((message) => {
+      if (message.type === 'saved') void receive()
+    })
+    const visible = () => { if (document.visibilityState === 'visible') void receive() }
+    document.addEventListener('visibilitychange', visible)
+    window.addEventListener('focus', visible)
+    return () => {
+      off()
+      onLocalMerge(null)
+      setLatestDataReader(null)
+      document.removeEventListener('visibilitychange', visible)
+      window.removeEventListener('focus', visible)
+    }
+  }, [ready, commit])
 
   useEffect(() => {
     if (!ready) return
@@ -908,8 +991,18 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const replaceData = useCallback((raw: unknown) => {
     const parsed = sanitizePlanner(raw)
     if (!parsed) return false
-    commit(parsed, true)
+    commit(parsed, false, 'import')
     return true
+  }, [commit])
+
+  const restoreMissing = useCallback(async (entries: ItemEntry[]) => {
+    await takeSnapshot(dataRef.current, 'Before restoring items')
+    await flushSnapshots()
+    commit(restoreEntries(dataRef.current, entries))
+  }, [commit])
+
+  const clearPlanner = useCallback((next: PlannerData) => {
+    commit(next, true, 'clear')
   }, [commit])
 
   const applyCloudGoalNumbers = useCallback((book: GoalNumberBook, uid: string) => {
@@ -1051,7 +1144,15 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
 
   const applyGoalBreakdown = useCallback((draft: BreakdownDraft) => {
     const items = draft.items.filter((item) => item.include && item.text.trim())
-    if (items.length === 0) return 0
+    const skipped: ApplySkipped[] = draft.items.filter((item) => !item.include || !item.text.trim()).map((item) => ({
+      text: item.text.trim() || 'Untitled sub-goal', reason: item.include ? 'the text is empty' : 'not selected in the preview',
+    }))
+    const destinations: Destination[] = []
+    const record = (destination: Destination) => { destinations.push(destination); added += 1 }
+    if (items.length === 0) {
+      publishApplyResult({ kind: 'breakdown', added: 0, destinations: [], skipped })
+      return 0
+    }
     let next = dataRef.current
     const parent = draft.parent
     let added = 0
@@ -1078,31 +1179,42 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       for (const item of items) {
         const month = item.target || monthKey(draft.anchor)
         const page = months[month] ?? { month, goals: [] }
-        if (page.goals.some((goal) => goal.parentId === parent.id && goal.text.trim().toLowerCase() === item.text.trim().toLowerCase())) continue
+        if (page.goals.some((goal) => goal.parentId === parent.id && goal.text.trim().toLowerCase() === item.text.trim().toLowerCase())) {
+          skipped.push({ text: item.text.trim(), reason: 'already exists under this parent in ' + periodLabel({ scope: 'month', key: month }) })
+          continue
+        }
         months[month] = { ...page, goals: [...page.goals, make(item)] }
-        added += 1
+        record({ scope: 'month', key: month })
       }
       next = { ...next, months }
     } else if (draft.scope === 'month' || draft.destination === 'week') {
       const weeks = { ...next.weeks }
       const fallback = weekStartKey(draft.anchor)
       for (const item of items) {
-        const weekStart = draft.scope === 'month' && item.target ? item.target : fallback
+        const weekStart = item.target && /^\d{4}-\d{2}-\d{2}$/.test(item.target) ? weekStartKey(item.target) : fallback
         const page = weeks[weekStart] ?? { weekStart, goals: [], reviewWell: '', reviewImprove: '' }
-        if (page.goals.some((goal) => goal.parentId === parent.id && goal.text.trim().toLowerCase() === item.text.trim().toLowerCase())) continue
+        if (page.goals.some((goal) => goal.parentId === parent.id && goal.text.trim().toLowerCase() === item.text.trim().toLowerCase())) {
+          skipped.push({ text: item.text.trim(), reason: 'already exists under this parent in ' + periodLabel({ scope: 'week', key: weekStart }) })
+          continue
+        }
         weeks[weekStart] = { ...page, goals: [...page.goals, make(item)] }
-        added += 1
+        record({ scope: 'week', key: weekStart })
       }
       next = { ...next, weeks }
     } else {
       const day = dateRef.current
       const page = getDay(next, day)
-      const fresh = items.filter((item) => !page.dump.some((entry) => entry.text.trim().toLowerCase() === item.text.trim().toLowerCase()))
+      const fresh: typeof items = []
+      for (const item of items) {
+        const same = (entry: { text: string }) => entry.text.trim().toLowerCase() === item.text.trim().toLowerCase()
+        if (page.dump.some(same) || fresh.some(same)) skipped.push({ text: item.text.trim(), reason: 'already exists in the brain dump for ' + day + ' or earlier in this preview' })
+        else fresh.push(item)
+      }
       next = withDay(next, day, (dayPage) => ({
         ...dayPage,
         dump: [...dayPage.dump, ...fresh.map((item) => ({ id: uid(), text: item.text.trim(), done: false, parentId: parent.id, ...placeFields(resolver(next).validPlaces(item)) }))],
       }))
-      added = fresh.length
+      for (const _item of fresh) record({ scope: 'day', key: day, dump: true })
     }
     // Store the parent's estimated hours as the sum of its sub-goals when it has none yet.
     const totalHours = items.reduce((sum, item) => sum + item.estimatedHours, 0)
@@ -1116,6 +1228,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       }
     }
     if (added) commitUndoable(next, 'AI breakdown applied')
+    publishApplyResult({ kind: 'breakdown', added, destinations: uniqueDestinations(destinations), skipped })
     return added
   }, [commitUndoable])
 
@@ -1208,6 +1321,11 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let next = dataRef.current
     let blocksAdded = 0
     let subGoalsAdded = 0
+    const skipped: ApplySkipped[] = []
+    const destinations: Destination[] = []
+    const skipBlock = (block: TimeboxProposal['blocks'][number], reason: string) => {
+      skipped.push({ text: (block.title.trim() || 'Time box') + ' (' + periodLabel({ scope: 'day', key: block.date }) + ')', reason })
+    }
     const ledger = new CapacityLedger(next)
     const subLedger = new CapacityLedger(next)
     const weeklyLedger = new WeekCapacityLedger(next)
@@ -1215,7 +1333,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     // Save habit reservations before goal boxes.
     const ordered = [...proposal.blocks].sort((a, b) => Number(!!b.habitId) - Number(!!a.habitId))
     for (const block of ordered) {
-      if (!block.include || isSkipDay(dataRef.current, block.date) || isPastTime(block.date, block.startMinutes)) continue
+      if (!block.include) { skipBlock(block, 'not selected in the preview'); continue }
+      if (isSkipDay(dataRef.current, block.date)) { skipBlock(block, 'the day is marked as a skip day'); continue }
+      if (isPastTime(block.date, block.startMinutes)) { skipBlock(block, 'the time has already passed'); continue }
       byDate.set(block.date, [...(byDate.get(block.date) ?? []), block])
     }
     for (const [date, blocks] of byDate) {
@@ -1223,22 +1343,26 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       for (const block of blocks) {
         const page = getDay(next, date)
         const trip = tripOn(next, date)
-        if (trip && !(block.habitId ? habitPortable(next, block.habitId, trip) : goalPortable(next, block.goalId, trip))) continue
+        if (trip && !(block.habitId ? habitPortable(next, block.habitId, trip) : goalPortable(next, block.goalId, trip))) { skipBlock(block, 'conflicts with a trip on that day'); continue }
         const durationMinutes = Math.max(30, block.durationMinutes)
         const month = monthKey(date)
         if (block.habitId) {
-          if (page.blocks.some((item) => item.habitId === block.habitId)) continue
-          if (!next.habits.some((habit) => habit.id === block.habitId)) continue
-          if ((next.habitLog[date] ?? []).includes(block.habitId)) continue
-        } else if (ledger.available(month, block.categoryId) < durationMinutes ||
-          (proposal.level === 'week' && weeklyLedger.available(date, block.categoryId) < durationMinutes)) {
+          if (page.blocks.some((item) => item.habitId === block.habitId)) { skipBlock(block, 'this habit is already scheduled that day'); continue }
+          if (!next.habits.some((habit) => habit.id === block.habitId)) { skipBlock(block, 'the habit no longer exists'); continue }
+          if ((next.habitLog[date] ?? []).includes(block.habitId)) { skipBlock(block, 'the habit is already completed that day'); continue }
+        } else if (ledger.available(month, block.categoryId) < durationMinutes) {
+          skipBlock(block, 'not enough monthly capacity remains')
+          continue
+        } else if (proposal.level === 'week' && weeklyLedger.available(date, block.categoryId) < durationMinutes) {
+          skipBlock(block, 'not enough weekly capacity remains')
           continue
         }
-        if (
-          block.startMinutes < next.settings.dayStartMinutes ||
-          block.startMinutes + durationMinutes > next.settings.dayEndMinutes ||
-          !canPlace(plainBlocks(page.blocks), { startMinutes: block.startMinutes, durationMinutes })
-        ) {
+        if (block.startMinutes < next.settings.dayStartMinutes || block.startMinutes + durationMinutes > next.settings.dayEndMinutes) {
+          skipBlock(block, 'outside your day hours')
+          continue
+        }
+        if (!canPlace(plainBlocks(page.blocks), { startMinutes: block.startMinutes, durationMinutes })) {
+          skipBlock(block, 'overlaps an existing time box')
           continue
         }
         const goalId = block.goalId.startsWith('priority:') || block.habitId ? undefined : block.goalId
@@ -1269,17 +1393,25 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           ],
         }))
         blocksAdded += 1
+        destinations.push({ scope: 'day', key: date })
       }
     }
+    for (const item of proposal.subGoals) if (!item.include) skipped.push({ text: item.text, reason: 'not selected in the preview' })
     const subGoals = proposal.subGoals.filter((item) => item.include)
     if (subGoals.length > 0) {
       const weeks = { ...next.weeks }
       const subMonth = monthKey(proposal.anchor)
       for (const item of subGoals) {
         const page = weeks[item.weekStart] ?? { weekStart: item.weekStart, goals: [], reviewWell: '', reviewImprove: '' }
-        if (page.goals.some((goal) => goal.text.trim().toLowerCase() === item.text.trim().toLowerCase())) continue
+        if (page.goals.some((goal) => goal.text.trim().toLowerCase() === item.text.trim().toLowerCase())) {
+          skipped.push({ text: item.text, reason: 'already exists in ' + periodLabel({ scope: 'week', key: item.weekStart }) })
+          continue
+        }
         if (proposal.level === 'month' && subLedger.limited(subMonth)) {
-          if (subLedger.available(subMonth, item.categoryId) < item.hours * 60) continue
+          if (subLedger.available(subMonth, item.categoryId) < item.hours * 60) {
+            skipped.push({ text: item.text, reason: 'not enough monthly capacity remains' })
+            continue
+          }
           subLedger.add(subMonth, item.categoryId, item.hours * 60)
         }
         weeks[item.weekStart] = {
@@ -1298,10 +1430,12 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           ],
         }
         subGoalsAdded += 1
+        destinations.push({ scope: 'week', key: item.weekStart })
       }
       next = { ...next, weeks }
     }
     if (blocksAdded || subGoalsAdded) commitUndoable(next, 'AI timebox applied')
+    publishApplyResult({ kind: 'timebox', added: blocksAdded + subGoalsAdded, destinations: uniqueDestinations(destinations), skipped })
     return { blocks: blocksAdded, subGoals: subGoalsAdded }
   }, [commitUndoable])
 
@@ -1406,6 +1540,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       toggleBlock,
       updateSettings,
       replaceData,
+      restoreMissing,
+      clearPlanner,
       applySyncedData,
       applyCloudGoalNumbers,
       carryOver,
@@ -1483,6 +1619,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       toggleBlock,
       updateSettings,
       replaceData,
+      restoreMissing,
+      clearPlanner,
       applySyncedData,
       applyCloudGoalNumbers,
       carryOver,

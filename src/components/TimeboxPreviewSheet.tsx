@@ -1,3 +1,4 @@
+import { DuplicateNotice, currentPeriods } from './SubgoalVisibility'
 import { AiTweakChat } from './AiTweakChat'
 import { groupItems, ungroup } from '../aiTweak'
 import { monthWeeks, periodDays } from '../aiTimebox'
@@ -79,6 +80,13 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
         ))}
 
         {weeks.length > 0 ? (
+          <div className="destination-actions">
+            <button type="button" className="ghost-btn" onClick={() => onChange({ ...proposal, subGoals: proposal.subGoals.map((item) => item.include ? { ...item, weekStart: currentPeriods().week } : item) })}>
+              Put selected sub-goals in this week
+            </button>
+          </div>
+        ) : null}
+        {weeks.length > 0 ? (
           <div className="preview-weeks">
             {weeks.map((weekStart) => (
               <section key={weekStart} className="preview-day">
@@ -110,6 +118,14 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
                             <strong><GoalNumber code={previewNumbers[item.key]} preview />{item.text}</strong>
                             <PlaceChips data={data} placeIds={resolver(data).validPlaces(item).length ? resolver(data).validPlaces(item) : resolver(data).goalPlaces(item.parentId).length ? resolver(data).goalPlaces(item.parentId) : resolver(data).goalPlaces(item.goalId)} />
                             <PlaceMultiSelect compact label={'Place for ' + item.text} item={item} inherited={resolver(data).goalPlaces(item.parentId).length ? resolver(data).goalPlaces(item.parentId) : resolver(data).goalPlaces(item.goalId)} onChange={(values) => onChange({ ...proposal, subGoals: proposal.subGoals.map((entry) => entry.key === item.key ? { ...entry, placeId: values[0], placeIds: values } : entry) })} />
+                            <select aria-label={'Target week for ' + item.text} value={item.weekStart}
+                              onChange={(event) => onChange({ ...proposal, subGoals: proposal.subGoals.map((entry) => entry.key === item.key ? { ...entry, weekStart: event.target.value } : entry) })}>
+                              {[...new Set([currentPeriods().week, ...weeks, ...(proposal.level === 'month' ? monthWeeks(proposal.anchor).map((w) => w.weekStart) : [])])].sort().map((w) => (
+                                <option key={w} value={w}>{w === currentPeriods().week ? 'This week · ' : ''}Week of {formatWeekLabel(w)}</option>
+                              ))}
+                            </select>
+                            <DuplicateNotice parentId={item.parentId ?? item.goalId} text={item.include ? item.text : ''}
+                              preview={proposal.subGoals.slice(0, proposal.subGoals.indexOf(item)).filter((o) => o.include && (o.parentId ?? o.goalId) === (item.parentId ?? item.goalId)).map((o) => o.text)} />
                             <small>
                               {item.hours}h{category ? ' · ' + category.name : ''}
                             </small>
@@ -243,7 +259,7 @@ context={() => {
   const days = (proposal.catchUpDates ?? periodDays(proposal.level, proposal.anchor)).filter((d) => !isSkipDay(data, d) && !options.skipWeekdays.includes(parseDateKey(d).getDay()))
   return {
     kind: 'timebox', data, options, level: proposal.level,
-    allowed: { blocks: days, subGoals: proposal.level === 'month' ? monthWeeks(proposal.anchor).map((w) => w.weekStart) : [], subGoalDays: days },
+    allowed: { blocks: days, subGoals: proposal.level === 'month' ? [...new Set([currentPeriods().week, ...monthWeeks(proposal.anchor).map((w) => w.weekStart), ...weeks])] : [...weeks], subGoalDays: days },
     extra: { planningNotes: options.notes },
   }
 }}

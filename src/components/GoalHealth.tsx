@@ -130,15 +130,13 @@ export function GoalHealthProvider({ children }: { children: ReactNode }) {
           onChange={(proposal) => setPreview({ kind: 'catchup', proposal })}
           onBack={() => setPreview(null)} onCancel={() => setPreview(null)}
           onApply={() => {
-            const result = applyAiTimebox(preview.proposal)
+            applyAiTimebox(preview.proposal)
             setPreview(null)
-            setNotice(result.blocks ? 'Added ' + result.blocks + ' catch-up time box' + (result.blocks === 1 ? '' : 'es') + '.' : 'Nothing new was added.')
           }} />, document.body)}
       {preview?.kind === 'breakdown' && createPortal(
         <BreakdownPreview draft={preview.draft} onCancel={() => setPreview(null)} onApply={(draft) => {
-          const added = applyGoalBreakdown(draft)
+          applyGoalBreakdown(draft)
           setPreview(null)
-          setNotice(added ? 'Added ' + added + ' sub-goal' + (added === 1 ? '' : 's') + '.' : 'Nothing new was added.')
         }} />, document.body)}
       {preview?.kind === 'children' && <ChildSuggestions parent={preview.parent} initial={preview.items} onClose={() => setPreview(null)} />}
       {(busy || error || notice) && createPortal(

@@ -1,3 +1,6 @@
+import { takeSnapshot, flushSnapshots, hasPendingSnapshots } from './snapshots'
+import { assertClientWritable, checkClientVersion, readLocalRevision, registerClientVersion, writeLocalRevision, CLIENT_VERSION } from './clientGuard'
+import { mergeById, canonical } from './recovery'
 import { sanitizeHierarchyFields, migratePriorityHierarchy } from './priorityHierarchy'
 import { sanitizePrioritySlots } from './prioritySlots'
 import { archiveCompletedPriorities } from './completedPriorities'
@@ -6,6 +9,7 @@ import { sanitizeGoalNumbers } from './goalNumbers'
 import { isDateKey, sanitizeSkipDays } from './skipDays'
 import { sanitizePeriodPriorities } from './periodPriorities'
 import { sanitizeTrips } from './trips'
+import { sanitizeRecovery } from './recovery'
 import { migratePlaces, placeFields, ownPlaces, sanitizePlaces } from './places'
 import { sanitizeCapacity } from './capacity'
 import { sanitizeHabitSchedule } from './habitSchedule'
@@ -69,25 +73,185 @@ function writeLocal(data: PlannerData): void {
   }
 }
 
-export async function loadPlanner(): Promise<PlannerData> {
-  try {
-    const stored = await idbGet()
-    const parsed = sanitizePlanner(stored)
-    if (parsed) return parsed
-  } catch {
-    // Fall through to localStorage.
-  }
-  return sanitizePlanner(readLocal()) ?? defaultData()
+let knownRevision: string | null | undefined
+let baseline: PlannerData | null = null
+let baselineTime = 0
+let saveChain: Promise<void> = Promise.resolve()
+let mergedListener: ((data: PlannerData) => void) | null = null
+let latestListener: (() => PlannerData) | null = null
+export function setLatestDataReader(reader: (() => PlannerData) | null) { latestListener = reader }
+
+export function onLocalMerge(listener: ((data: PlannerData) => void) | null) {
+  mergedListener = listener
 }
 
+async function rawCopies(): Promise<{ idb: unknown; local: unknown }> {
+  let idb: unknown = null
+  try { idb = await idbGet() } catch { /* Fall back to localStorage. */ }
+  return { idb, local: readLocal() }
+}
+
+export async function loadPlanner(): Promise<PlannerData> {
+  checkClientVersion()
+  const revision = readLocalRevision()
+  knownRevision = revision?.revision ?? null
+  const { idb, local } = await rawCopies()
+  const primary = sanitizePlanner(idb)
+  const secondary = sanitizePlanner(local)
+  let result = primary ?? secondary ?? defaultData()
+
+  let previousVersion = 0
+  try { previousVersion = Number(localStorage.getItem('timebox-planner-client-version') ?? 0) } catch { /* ignore */ }
+  const upgrading = previousVersion < CLIENT_VERSION
+  if (idb && (upgrading || (primary && countRawGoals(idb) > countRawGoals(primary)))) {
+    await takeSnapshot(idb, upgrading ? 'Before upgrading to v26' : 'Before migration')
+  }
+  if (local && (upgrading || !primary || canonical(cleanStored(local)) !== canonical(cleanStored(idb)))) {
+    if (upgrading || !primary || canonical(cleanStored(secondary)) !== canonical(cleanStored(primary))) {
+      await takeSnapshot(local, upgrading ? 'Before upgrading to v26 (local copy)' : 'Before migration (different local copy)')
+    }
+  }
+  // On the first upgrade, preserve items that exist only in the other browser store.
+  if (upgrading && primary && secondary && !sameContent(primary, secondary)) {
+    result = mergeById(primary, secondary, (side) => side === 'local' ? 1 : 0)
+  }
+  baseline = structuredClone(result)
+  baselineTime = Date.now()
+  if (checkClientVersion()) registerClientVersion()
+  if (primary && !sameContent(primary, result)) baseline = primary
+  return result
+}
+
+function countRawGoals(data: unknown): number {
+  if (!data || typeof data !== 'object') return 0
+  let n = 0
+  for (const name of ['days', 'weeks', 'months', 'years']) {
+    const pages = (data as Record<string, unknown>)[name]
+    if (!pages || typeof pages !== 'object') continue
+    for (const page of Object.values(pages as Record<string, Record<string, unknown>>)) {
+      if (!page || typeof page !== 'object') continue
+      for (const field of ['goals', 'dump', 'blocks', 'priorities', 'priorityQueue', 'priorityBacklog', 'donePriorities']) {
+        if (Array.isArray(page[field])) n += (page[field] as unknown[]).filter(Boolean).length
+      }
+    }
+  }
+  return n
+}
+
+function cleanStored(data: unknown): unknown {
+  if (!data || typeof data !== 'object') return data ?? null
+  const d = data as Partial<PlannerData>
+  return { ...d, settings: d.settings ? { ...d.settings, nvidiaProxyUrl: undefined } : d.settings }
+}
+
+function comparable(data: PlannerData): unknown {
+  return cleanStored(data)
+}
+
+export function sameContent(a: PlannerData, b: PlannerData): boolean {
+  return canonical(comparable(a)) === canonical(comparable(b))
+}
+
+/** Merge the latest shared browser state into this tab when another tab saved. */
+export async function readOtherTabState(current: PlannerData): Promise<PlannerData | null> {
+  const revision = readLocalRevision()
+  if (!revision || revision.revision === knownRevision) return null
+  const { idb, local } = await rawCopies()
+  // localStorage is written synchronously first; IndexedDB follows asynchronously.
+  const localCopy = sanitizePlanner(local)
+  const idbCopy = sanitizePlanner(idb)
+  const remote = localCopy && idbCopy && !sameContent(localCopy, idbCopy)
+    ? mergeById(localCopy, idbCopy, (side) => side === 'local' ? 1 : 0)
+    : localCopy ?? idbCopy
+  if (!remote) return null
+  await takeSnapshot(current, 'Before syncing from another tab')
+  const now = Date.now()
+  const previous = baseline
+  // Prefer current-tab changes that have not yet been saved; otherwise use the other tab.
+  const hasUnsaved = previous ? !sameContent(previous, current) : false
+  const merged = mergeById(current, remote, (side, container) => {
+    if (side === 'remote') return now
+    if (!hasUnsaved || !previous) return baselineTime < now ? now - 1 : now
+    const a = containerValue(current, container)
+    const b = containerValue(previous, container)
+    return canonical(a) === canonical(b) ? now - 1 : now + 1
+  }, now)
+  knownRevision = revision.revision
+  baseline = remote
+  baselineTime = now
+  return merged
+}
+
+function containerValue(data: PlannerData, container: string): unknown {
+  const [kind, ...rest] = container.split(':')
+  const key = rest.join(':')
+  if (kind === 'day') return data.days[key] ?? null
+  if (kind === 'week') return data.weeks[key] ?? null
+  if (kind === 'month') return data.months[key] ?? null
+  if (kind === 'year') return data.years[key] ?? null
+  const value = (data as unknown as Record<string, unknown>)[kind]
+  return value ?? null
+}
+
+let saveIdle = true
+async function writeChain() { await saveChain }
+let queuedSaves = 0
+
 export async function savePlanner(data: PlannerData): Promise<void> {
+  // Write localStorage synchronously when possible, so pagehide can still save.
+  const revision = readLocalRevision()
+  if (saveIdle && !hasPendingSnapshots() && (knownRevision === undefined || (revision?.revision ?? null) === knownRevision)) {
+    saveIdle = false
+    saveChain = writeDirect(data).catch(() => {})
+    try { await writeChain() } finally { if (queuedSaves === 0) saveIdle = true }
+    return
+  }
+  saveIdle = false
+  queuedSaves += 1
+  const run = async () => {
+    try {
+      await flushSnapshots()
+      let next = data
+      const current = readLocalRevision()
+      if (knownRevision !== undefined && (current?.revision ?? null) !== knownRevision) {
+        const merged = await readOtherTabState(data)
+        if (merged) {
+          next = merged
+          mergedListener?.(merged)
+        }
+      } else {
+        const latest = latestListener?.()
+        if (latest) next = latest
+      }
+      await writeDirect(next)
+    } finally {
+      queuedSaves -= 1
+      if (queuedSaves === 0) saveIdle = true
+    }
+  }
+  saveChain = saveChain.then(run, run)
+  await saveChain
+}
+
+async function writeDirect(data: PlannerData): Promise<void> {
+  if (!checkClientVersion()) return
+  assertClientWritable()
+  if (baseline && sameContent(baseline, data)) {
+    // Avoid rewriting shared storage with an identical copy.
+    return
+  }
   writeLocal(data)
+  const revision = writeLocalRevision()
+  knownRevision = revision.revision
+  baseline = data
+  baselineTime = Date.now()
   try {
     await idbSet(data)
   } catch {
     // localStorage already holds a copy.
   }
 }
+
 
 function isColor(value: unknown): value is BlockColor {
   return value === 'sage' || value === 'clay' || value === 'ink' || value === 'ochre' || value === 'rose' || value === 'teal'
@@ -440,6 +604,7 @@ export function sanitizePlanner(value: unknown, migrateHierarchy = true): Planne
   }
   const result = migratePlaces({
     version: 1,
+    ...(row.recovery && sanitizeRecovery(row.recovery) ? { recovery: sanitizeRecovery(row.recovery) } : {}),
     ...(sanitizeGoalNumbers(row.goalNumbers) ? { goalNumbers: sanitizeGoalNumbers(row.goalNumbers)! } : {}),
     settings: sanitizeSettings(row.settings),
     days,

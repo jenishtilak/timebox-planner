@@ -1,3 +1,5 @@
+import { ChildSubgoals, DuplicateNotice } from './SubgoalVisibility'
+import { duplicateWarnings } from '../subgoalVisibility'
 import { planningIndex, planningKey } from '../goalHealth'
 import { GoalHealthBadge, UnplannedGoal, useUnplannedFilter } from './GoalHealth'
 import { GoalProgressBadge } from './PriorityHierarchy'
@@ -72,8 +74,14 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
   const selectedOpen = selected.filter((id) => goals.some((goal) => goal.id === id && !goal.done))
   useAiSelection(onTimebox ? selectedOpen : [])
 
+  const [confirmDuplicate, setConfirmDuplicate] = useState(false)
   function submit(event: FormEvent) {
     event.preventDefault()
+    if ((parentId || scope === 'year') && duplicateWarnings(data, parentId || undefined, draft).length && !confirmDuplicate) {
+      setConfirmDuplicate(true)
+      return
+    }
+    setConfirmDuplicate(false)
     addGoal(scope, draft, parentId || undefined, categoryId || undefined)
     setDraft('')
   }
@@ -337,6 +345,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                   <CloseIcon />
                 </button>
               </div>
+              <ChildSubgoals parentId={goal.id} />
             </li>
             </Fragment>
           )
@@ -348,7 +357,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
       <form className="composer goal-composer" onSubmit={submit}>
         <input
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => { setDraft(event.target.value); setConfirmDuplicate(false) }}
           placeholder="Add a goal"
           aria-label="Add a goal"
         />
@@ -371,9 +380,10 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
           ))}
         </select>
         <button type="submit" className="primary-btn">
-          Add
+          {confirmDuplicate ? 'Add anyway' : 'Add'}
         </button>
       </form>
+      {parentId || scope === 'year' ? <DuplicateNotice parentId={parentId || undefined} text={draft} /> : null}
     </section>
   )
 }

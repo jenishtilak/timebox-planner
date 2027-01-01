@@ -291,6 +291,7 @@ export type GoalNumberBook = {
 }
 
 export type PlannerData = {
+  recovery?: import('./recovery').RecoveryBook
   goalNumbers?: GoalNumberBook,
   version: 1
   settings: Settings

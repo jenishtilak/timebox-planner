@@ -5,6 +5,8 @@ export type SyncRecord = {
   updatedAt: number
   deleted: boolean
   payload: unknown
+  clientVersion?: number
+  baseUpdatedAt?: number
 }
 
 export type Stamp = {

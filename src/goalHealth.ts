@@ -322,7 +322,7 @@ export function planningIndex(data: PlannerData): Map<string, boolean> {
     const g = catalog.get(id)!
     const ids = desc(id)
     let needs = false
-    if (!g.done && !small(g) && (p.scope === 'year' || p.scope === 'month')) {
+    if (!g.done && !small(g) && (p.scope === 'year' || p.scope === 'month' || p.scope === 'week')) {
       const lowerGoal = ids.slice(1).some((child) => rank[(places.get(child)?.scope ?? 'day')] > rank[p.scope])
       const hasBox = boxes.some(({ block }) => !!block.goalId && ids.includes(block.goalId))
       const linked = goalPriorities(data, id, true)

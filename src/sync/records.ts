@@ -1,5 +1,6 @@
 import { migratePriorityHierarchy } from '../priorityHierarchy'
 import { sanitizeTrips } from '../trips'
+import { sanitizeRecovery } from '../recovery'
 import { sanitizePlaces } from '../places'
 import { sanitizePlanner } from '../storage'
 import { DEFAULT_CATEGORIES, defaultSettings, emptyDay } from '../time'
@@ -50,6 +51,7 @@ export function payloadsFromData(data: PlannerData): Record<string, unknown> {
   }
   if (data.places) payloads.places = data.places
   if (data.trips) payloads.trips = data.trips
+  if (data.recovery) payloads.recovery = data.recovery
   for (const [date, page] of Object.entries(data.days)) payloads[`day:${date}`] = page
   for (const [year, page] of Object.entries(data.years)) payloads[`year:${year}`] = page
   for (const [month, page] of Object.entries(data.months)) payloads[`month:${month}`] = page
@@ -122,6 +124,10 @@ export function applyRecord(data: PlannerData, record: SyncRecord): PlannerData 
     const parsed = sanitized({ settings: { ...(record.payload as Settings), nvidiaProxyUrl: proxy } })
     if (!parsed) return data
     return { ...data, settings: { ...parsed.settings, nvidiaProxyUrl: proxy } }
+  }
+  if (record.key === 'recovery') {
+    const book = sanitizeRecovery(record.payload)
+    return book ? { ...data, recovery: book } : data
   }
   if (record.key === 'trips') {
     const trips = sanitizeTrips(record.payload)

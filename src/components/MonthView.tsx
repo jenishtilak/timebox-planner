@@ -1,3 +1,4 @@
+import { LaterWeeks } from './SubgoalVisibility'
 import { PriorityLayout } from './PriorityQueue'
 import { blockPlaceOnDay } from "./Places"
 import { BlockGoalNumber } from './GoalNumber'
@@ -53,6 +54,7 @@ export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenB
         onTimebox={onTimebox}
         timeboxBusy={timeboxBusy}
       />
+      <LaterWeeks />
       <MonthTargetSuggestions onTimebox={onTimebox} />
       <section className="panel" aria-labelledby="month-calendar-heading">
         <div className="panel-head">

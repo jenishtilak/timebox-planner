@@ -8,7 +8,8 @@ import { usePlanner } from '../PlannerContext'
 import { resolver } from '../places'
 import { useState } from 'react'
 import { weeksOfMonth, type BreakdownDraft, type SubGoalDraft } from '../aiBreakdown'
-import { formatWeekLabel, monthKey } from '../time'
+import { addDays, formatWeekLabel, monthKey } from '../time'
+import { DuplicateNotice, currentPeriods } from './SubgoalVisibility'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -23,7 +24,11 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
   const [items, setItems] = useState<SubGoalDraft[]>(draft.items)
   const [destination, setDestination] = useState<BreakdownDraft['destination']>(draft.destination)
   const year = draft.anchor.slice(0, 4)
-  const weeks = weeksOfMonth(monthKey(draft.anchor))
+  const baseWeeks = weeksOfMonth(monthKey(draft.anchor))
+  const current = currentPeriods()
+  const weeks = [...new Set([...baseWeeks, current.week, ...items.map((i) => i.target).filter((t) => draft.scope === 'month' && /^\d{4}-\d{2}-\d{2}$/.test(t))])].sort()
+  const currentMonths = [current.month, ...items.map((i) => i.target).filter((t) => draft.scope === 'year' && /^\d{4}-\d{2}$/.test(t))]
+    .filter((m, i, all) => !m.startsWith(year + '-') && all.indexOf(m) === i)
   const where =
     draft.scope === 'year'
       ? 'Sub-goals go into the Month pages of their target months, linked to this year goal.'
@@ -65,6 +70,19 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
           </p>
         ) : null}
         {resolver(data).goalPlace(draft.parent.id) ? <p><PlaceChips data={data} placeIds={resolver(data).goalPlaces(draft.parent.id)} /></p> : null}
+        {draft.scope === 'year' || draft.scope === 'month' ? (
+          <div className="destination-actions">
+            <button type="button" className="ghost-btn" onClick={() => setItems((list) => list.map((item) => item.include ? { ...item, target: draft.scope === 'year' ? current.month : current.week } : item))}>
+              {draft.scope === 'year' ? 'Put selected in this month' : 'Put selected in this week'}
+            </button>
+          </div>
+        ) : (
+          <div className="destination-actions">
+            <button type="button" className="ghost-btn" onClick={() => { setDestination('week'); setItems((list) => list.map((item) => item.include ? { ...item, target: current.week } : item)) }}>
+              Put selected in this week
+            </button>
+          </div>
+        )}
         <ol className="breakdown-list">
           {items.map((item, index) => (
             <li key={item.key} data-tweak-ref={'breakdown:' + item.key} className={item.include ? 'breakdown-item' : 'breakdown-item off'}>
@@ -75,6 +93,7 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
                 {previewNumbers[item.key] ? <GoalNumber code={previewNumbers[item.key]} preview /> : null}
                 <input className="breakdown-text" value={item.text} aria-label={'Sub-goal ' + (index + 1)} onChange={(event) => update(item.key, { text: event.target.value })} />
               </div>
+              {item.include ? <DuplicateNotice parentId={draft.parent.id} text={item.text} preview={items.filter((other, i) => other.include && i < index).map((other) => other.text)} /> : null}
               <div className="breakdown-row">
                 <PlaceChips data={data} placeIds={resolver(data).validPlaces(item).length ? resolver(data).validPlaces(item) : resolver(data).goalPlaces(draft.parent.id)} />
                 <PlaceMultiSelect compact label={'Place for sub-goal ' + (index + 1)} item={item} inherited={resolver(data).goalPlaces(draft.parent.id)} onChange={(values) => update(item.key, { placeId: values[0], placeIds: values })} />
@@ -97,19 +116,30 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
                       const value = year + '-' + String(i + 1).padStart(2, '0')
                       return (
                         <option key={value} value={value}>
-                          {name} {year}
+                          {value === current.month ? 'This month · ' : ''}{name} {year}
                         </option>
                       )
                     })}
+                    {currentMonths.map((value) => (
+                      <option key={value} value={value}>{value === current.month ? 'This month · ' : ''}{MONTHS[Number(value.slice(5, 7)) - 1]} {value.slice(0, 4)}</option>
+                    ))}
                   </select>
                 ) : null}
                 {draft.scope === 'month' ? (
                   <select value={item.target} aria-label={'Target week for sub-goal ' + (index + 1)} onChange={(event) => update(item.key, { target: event.target.value })}>
                     {weeks.map((week) => (
                       <option key={week} value={week}>
-                        Week of {formatWeekLabel(week)}
+                        {week === current.week ? 'This week · ' : ''}Week of {formatWeekLabel(week)}
                       </option>
                     ))}
+                  </select>
+                ) : null}
+                {draft.scope === 'week' && destination === 'week' ? (
+                  <select aria-label={'Target week for sub-goal ' + (index + 1)} value={item.target || ''} onChange={(event) => update(item.key, { target: event.target.value })}>
+                    <option value="">This selected week</option>
+                    <option value={current.week}>This week · {formatWeekLabel(current.week)}</option>
+                    <option value={addDays(current.week, 7)}>Next week · {formatWeekLabel(addDays(current.week, 7))}</option>
+                    {item.target && item.target !== current.week && item.target !== addDays(current.week, 7) ? <option value={item.target}>Week of {formatWeekLabel(item.target)}</option> : null}
                   </select>
                 ) : null}
                 <span className="breakdown-move">
@@ -147,7 +177,7 @@ encode={(list) => groupItems('breakdown', list)}
 decode={(list) => ungroup<SubGoalDraft>('breakdown', list)}
 context={() => ({
   kind: 'breakdown', data,
-  allowed: { breakdown: draft.scope === 'year' ? MONTHS.map((_, i) => year + '-' + String(i + 1).padStart(2, '0')) : draft.scope === 'month' ? weeks : [''] },
+  allowed: { breakdown: draft.scope === 'year' ? [...MONTHS.map((_, i) => year + '-' + String(i + 1).padStart(2, '0')), ...currentMonths] : draft.scope === 'month' ? weeks : ['', current.week, addDays(current.week, 7)] },
   extra: {
     parentGoal: { id: draft.parent.id, text: draft.parent.text, brief: draft.parent.brief, estimatedHours: draft.parent.estimatedHours },
     goalChat: recentChat(draft.parent.chat ?? [], { maxMessages: 12, maxWords: 900, maxTokens: 1800 }),

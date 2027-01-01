@@ -1,3 +1,4 @@
+import { assertClientWritable, CLIENT_VERSION, SCHEMA_VERSION } from '../clientGuard'
 import { useEffect, useRef, useState } from 'react'
 import { doc, onSnapshot, runTransaction } from 'firebase/firestore'
 import { db } from '../firebaseApp'
@@ -24,7 +25,7 @@ async function commitGoalNumbers(uid: string, data: PlannerData): Promise<GoalNu
     const cloud = snapshot.exists() ? sanitizeGoalNumbers(snapshot.data().goalNumbers) : undefined
     const next = reconcileGoalNumbers(cloud, data.goalNumbers, data)
     if (!sameGoalNumberContent(cloud, next) && (cloud || next.counter > 0)) {
-      transaction.set(ref, { goalNumbers: JSON.parse(JSON.stringify(cloudGoalNumbers(next))) }, { merge: true })
+      transaction.set(ref, { goalNumbers: JSON.parse(JSON.stringify(cloudGoalNumbers(next))), clientVersion: CLIENT_VERSION, schemaVersion: SCHEMA_VERSION }, { merge: true })
     }
     return next
   })
@@ -46,7 +47,8 @@ export function GoalNumbersSync({ uid }: { uid: string | null }) {
     let cancelled = false
     const unsubscribe = onSnapshot(doc(db, 'users', uid), (snapshot) => {
       if (cancelled || !snapshot.exists() || snapshot.metadata.hasPendingWrites) return
-      const cloud = sanitizeGoalNumbers(snapshot.data().goalNumbers)
+      assertClientWritable(snapshot.data().clientVersion)
+    const cloud = sanitizeGoalNumbers(snapshot.data().goalNumbers)
       if (!cloud) return
       if (isStaleGoalNumberBook(dataRef.current.goalNumbers, cloud, uid)) return
       applyCloudGoalNumbers(cloud, uid)

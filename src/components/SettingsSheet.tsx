@@ -1,3 +1,5 @@
+import { RecoverySettings } from './RecoverySettings'
+import { takeSnapshot } from '../snapshots'
 import { PrioritySlotSettingsPanel } from './PriorityRank'
 import { SkipDaysSettings } from './SkipDays'
 import { PlacesSettings } from './Places'
@@ -59,6 +61,7 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
     if (!file) return
     try {
       const raw = JSON.parse(await file.text()) as unknown
+      await takeSnapshot(data, 'Before importing a backup')
       if (!replaceData(raw)) {
         setImportError('That file is not a Timebox Planner backup.')
         return
@@ -279,6 +282,7 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(event) => void onImport(event)} />
         </div>
         {importError ? <p className="error-text">{importError}</p> : null}
+        <RecoverySettings />
         <p className="fine-print">Planner data stays on this device, and syncs to your account when you are signed in. Export a JSON file whenever you want a spare copy. The NVIDIA key and proxy URL are never uploaded.</p>
       </div>
     </div>
