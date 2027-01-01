@@ -8,6 +8,7 @@ import { usePlanner } from '../PlannerContext'
 import { resolver } from '../places'
 import { useState } from 'react'
 import { weeksOfMonth, type BreakdownDraft, type SubGoalDraft } from '../aiBreakdown'
+import { needsTermSpread, spreadBreakdownItems, termMonthsList } from '../termCoverage'
 import { addDays, formatWeekLabel, monthKey } from '../time'
 import { DuplicateNotice, currentPeriods } from './SubgoalVisibility'
 
@@ -22,13 +23,18 @@ type Props = {
 export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
   const { data } = usePlanner()
   const [items, setItems] = useState<SubGoalDraft[]>(draft.items)
+  const [spreadNote, setSpreadNote] = useState<string>(draft.spreadNote ?? '')
   const [destination, setDestination] = useState<BreakdownDraft['destination']>(draft.destination)
   const year = draft.anchor.slice(0, 4)
   const baseWeeks = weeksOfMonth(monthKey(draft.anchor))
   const current = currentPeriods()
   const weeks = [...new Set([...baseWeeks, current.week, ...items.map((i) => i.target).filter((t) => draft.scope === 'month' && /^\d{4}-\d{2}-\d{2}$/.test(t))])].sort()
-  const currentMonths = [current.month, ...items.map((i) => i.target).filter((t) => draft.scope === 'year' && /^\d{4}-\d{2}$/.test(t))]
+  const termMonths = draft.scope === 'year' ? termMonthsList(monthKey(draft.anchor), draft.parent.targetMonth) : []
+  const canSpread = draft.scope === 'year' && termMonths.length >= 2
+  const endsEarly = canSpread && needsTermSpread(items.filter((i) => i.include).map((i) => ({ targetMonth: i.target })), monthKey(draft.anchor), draft.parent.targetMonth)
+  const currentMonths = [current.month, ...termMonths, ...items.map((i) => i.target).filter((t) => draft.scope === 'year' && /^\d{4}-\d{2}$/.test(t))]
     .filter((m, i, all) => !m.startsWith(year + '-') && all.indexOf(m) === i)
+    .sort()
   const where =
     draft.scope === 'year'
       ? 'Sub-goals go into the Month pages of their target months, linked to this year goal.'
@@ -75,6 +81,17 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
             <button type="button" className="ghost-btn" onClick={() => setItems((list) => list.map((item) => item.include ? { ...item, target: draft.scope === 'year' ? current.month : current.week } : item))}>
               {draft.scope === 'year' ? 'Put selected in this month' : 'Put selected in this week'}
             </button>
+            {canSpread ? (
+              <button type="button" className="ghost-btn" onClick={() => {
+                const res = spreadBreakdownItems(data, draft.parent, draft.anchor, items, { force: true })
+                if (res.spread) {
+                  setItems(res.items)
+                  setSpreadNote(res.note ?? '')
+                }
+              }}>
+                Spread to target
+              </button>
+            ) : null}
           </div>
         ) : (
           <div className="destination-actions">
@@ -83,6 +100,8 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
             </button>
           </div>
         )}
+        {spreadNote ? <p className="fine-print breakdown-spread-note" role="status">{spreadNote}</p> : null}
+        {endsEarly ? <p className="fine-print breakdown-spread-warning">Steps currently end before target {draft.parent.targetMonth}. Use “Spread to target” to cover the full term with a ~10% buffer.</p> : null}
         <ol className="breakdown-list">
           {items.map((item, index) => (
             <li key={item.key} data-tweak-ref={'breakdown:' + item.key} className={item.include ? 'breakdown-item' : 'breakdown-item off'}>

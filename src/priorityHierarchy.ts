@@ -488,23 +488,36 @@ export function scopedGoalOptions(data: PlannerData, scope: PriorityScopeAll, da
     ...Array.from({ length: 7 }, (_, i) => addDays(w, i)).flatMap((d) =>
       (data.days[d]?.dump ?? []).flatMap((dump) => dump.parentId && catalog.has(dump.id) ? [catalog.get(dump.id)!] : [])),
   ]
+  const hasChildren = (id: string) => goalDescendants(data, id).length > 0
   if (scope === 'month') {
-    const years = data.years[month.slice(0, 4)]?.goals ?? []
-    const yearIds = new Set(years.map((g) => g.id))
+    const years = (data.years[month.slice(0, 4)]?.goals ?? []).filter((g) => !hasChildren(g.id))
+    const allYearIds = new Set((data.years[month.slice(0, 4)]?.goals ?? []).map((g) => g.id))
     const months = data.months[month]?.goals ?? []
-    return uniqueGoals([...years, ...months.filter((g) => !g.parentId || yearIds.has(g.parentId))])
+    return uniqueGoals([...years, ...months.filter((g) => !g.parentId || allYearIds.has(g.parentId))])
   }
   if (scope === 'week') {
-    const months = weekMonths(week).flatMap((m) => data.months[m]?.goals ?? [])
+    const months = weekMonths(week).flatMap((m) => data.months[m]?.goals ?? []).filter((g) => !!g.parentId && !hasChildren(g.id))
     const weeks = weekItems(week)
-    return uniqueGoals([...months.filter((g) => !!g.parentId), ...weeks])
+    return uniqueGoals([...months, ...weeks])
   }
-  return uniqueGoals(weekItems(week))
+  return uniqueGoals(weekItems(week).filter((g) => !hasChildren(g.id)))
 }
 
 export function timeboxGoalOptions(data: PlannerData, date: string, period: 'day' | 'week' = 'day', showAll = false): GoalItem[] {
   const catalog = goalCatalog(data)
-  if (showAll) return [...catalog.values()]
+  const rootOf = (id: string): GoalItem | undefined => {
+    const seen = new Set<string>()
+    let cur = id
+    while (!seen.has(cur)) {
+      seen.add(cur)
+      const p = catalog.get(cur)?.parentId
+      if (!p || !catalog.has(p) || seen.has(p)) break
+      cur = p
+    }
+    return catalog.get(cur)
+  }
+  const topLevel = [...catalog.values()].filter((g) => !g.parentId || !catalog.has(g.parentId))
+  if (showAll) return topLevel
   const week = weekStartKey(date)
   const dayItems = rankedPriorities(priorityPage(data, 'day', date)).filter((p) => !p.done)
   const weekItems = rankedPriorities(priorityPage(data, 'week', week)).filter((p) => !p.done)
@@ -512,11 +525,8 @@ export function timeboxGoalOptions(data: PlannerData, date: string, period: 'day
     ...(period === 'day' ? dayItems.map((p) => priorityGoal(data, 'day', date, p)) : []),
     ...weekItems.map((p) => priorityGoal(data, 'week', week, p)),
   ].filter((g): g is string => !!g)
-  const unique = [...new Set(ids)]
-  const children = unique.flatMap((id) => goalDescendants(data, id))
-  if (children.length) return uniqueGoals(children)
-  // Leaf goals have no children; keep those linked leaf goals available.
-  if (unique.length) return unique.flatMap((id) => catalog.has(id) ? [catalog.get(id)!] : [])
-  const fallback = scopedGoalOptions(data, period, date)
-  return uniqueGoals(fallback)
+  const roots = uniqueGoals(ids.flatMap((id) => { const r = rootOf(id); return r ? [r] : [] }))
+  if (roots.length) return roots
+  const fallback = scopedGoalOptions(data, period, date).flatMap((g) => { const r = rootOf(g.id); return r ? [r] : [] })
+  return fallback.length ? uniqueGoals(fallback) : topLevel
 }

@@ -9,13 +9,15 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { usePlanner } from '../PlannerContext'
 import { goalHealth } from '../goalHealth'
 import { goalNumber, nextChildNumbers } from '../goalNumbers'
+import { goalCatalog } from '../priorityHierarchy'
+import { termMonthsList } from '../termCoverage'
 import { priorityPage, rankedPriorities } from '../completedPriorities'
 import { fmtHours } from '../capacity'
 import { skipDayInfo, isDateKey } from '../skipDays'
 import { habitDue, preferredLabel } from '../habitSchedule'
-import { addDays, formatDayLabel, formatMinutes, formatMonthLabel, formatWeekLabelShort, getYear, todayKey, uid, weekStartKey } from '../time'
+import { addDays, formatDayLabel, formatMinutes, formatMonthLabel, formatWeekLabelShort, getYear, monthKey, todayKey, uid, weekStartKey } from '../time'
 import {
-  activeScopeDates, buildWorkspacePlan, generateWorkspacePlan, scopeDates, workspaceCandidates,
+  activeScopeDates, buildWorkspacePlan, generateWorkspacePlan, scopeDates, spreadWorkspacePlanToTarget, workspaceCandidates,
   defaultWorkspaceSelection, workspaceCapacity, workspaceDailyCap, revalidateWorkspacePlan, workspacePreviewData, type WorkspaceConflict, workspaceEnvironment, workspaceHasChanges, workspaceTreeHours,
   type CascadeNode, type WorkspaceBox, type WorkspacePlan, type WorkspaceScope,
 } from '../timeboxWorkspace'
@@ -547,6 +549,16 @@ function PeriodTimeboxWorkspace({ request, actions, breakdownGoals, onBreakDown,
             </div>
           )}
           {plan.notes.length > 0 && <ul className="tw-plan-notes">{plan.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+          {plan.roots.some((id) => {
+            const g = goalCatalog(data).get(id)
+            return g?.targetMonth && termMonthsList(monthKey(today), g.targetMonth).length >= 2 && plan.nodes.some((n) => n.parent === id && n.level === 'month')
+          }) && (
+            <div className="destination-actions">
+              <button type="button" className="ghost-btn" disabled={busy || tweakBusy} onClick={() => setPlan((current) => current ? spreadWorkspacePlanToTarget(data, current, now) : current)}>
+                Spread to target
+              </button>
+            </div>
+          )}
           <h3>Goal tree</h3>
           <ul className="tw-tree">{plan.nodes.filter((n) => !n.parent).map((n) => <li key={n.id}>{tree(n)}</li>)}</ul>
           {plan.boxes.filter((b) => !b.fresh && !activeScopeDates(plan.scope, now).includes(b.date)).length > 0 &&

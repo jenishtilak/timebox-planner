@@ -1,3 +1,4 @@
+import { dayDifference, splitJourney, journeyOnDay, lastJourneyDay, MAX_JOURNEY_MINUTES } from './journeys'
 import { returnPlace, tripRouteLabel } from './tripLocation'
 import { tripJourneys } from './trips'
 import { allGoals } from './capacity'
@@ -86,10 +87,64 @@ function mockItems(data: PlannerData, trip: Trip, dates: string[]): unknown[] {
 function normalize(data: PlannerData, trip: Trip, dates: string[], rawItems: unknown[]): TripItem[] {
   const out: TripItem[] = []
   const goals = allGoals(data)
+  const overnight: TripItem[] = []
+  const nightRaw = new Map<Raw, TripItem>()
+  const occupied = (date: string) => [
+    ...getDay(applyRecurring(data, date), date).blocks.filter((b) => !b.travel?.auto && !(b.tripId === trip.id && !b.done)),
+    ...(trip.journeys ? tripJourneys(data, trip).flatMap((l) => { const p = journeyOnDay(l, date); return p ? [p] : [] }) : []),
+  ]
+  for (const i of rawItems.map(rec)) {
+    if (typeof i.date !== 'string' || !dates.includes(i.date)) continue
+    const rawKind = String(i.kind ?? '').toLowerCase()
+    if (!/travel|transit|flight|train|bus/.test(rawKind)) continue
+    const title = typeof i.title === 'string' ? i.title.trim().slice(0, 140) : ''
+    if (!title) continue
+    const from = String(i.from || trip.from).trim().slice(0, 80)
+    const to = String(i.to || trip.to).trim().slice(0, 80)
+    const start = Math.round(parseTime(i.start ?? i.startMinutes))
+    let duration = Number(i.durationMinutes ?? i.minutes ?? 60)
+    const endTime = parseTime(i.end ?? i.endTime)
+    if ((i.durationMinutes === undefined && i.minutes === undefined) && Number.isFinite(start) && Number.isFinite(endTime)) {
+      const days = typeof i.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(i.endDate)
+        ? dayDifference(i.date, i.endDate) : endTime < start ? 1 : 0
+      duration = days * 1440 + endTime - start
+    }
+    if (!Number.isFinite(duration) || duration <= 0) continue
+    duration = Math.max(duration, routeMinutes(data, from, to) ?? 0)
+    duration = Math.round(duration)
+    if (!Number.isFinite(start) || start < 0 || start >= 1440 || start + duration <= 1440 || duration > MAX_JOURNEY_MINUTES) continue
+    if (lastJourneyDay(i.date, start, duration) > addDays(trip.startDate, 59)) continue
+    const candidate: Raw = { date: i.date, startMinutes: start, durationMinutes: duration }
+    let conflict = false
+    for (let d = i.date; d <= lastJourneyDay(i.date, start, duration); d = addDays(d, 1)) {
+      const part = journeyOnDay(candidate as unknown as TripItem, d)
+      if (!part) continue
+      const blocked = [
+        ...occupied(d),
+        ...overnight.flatMap((o) => { const p = journeyOnDay(o, d); return p ? [p] : [] }),
+      ]
+      if (blocked.some((b) => b.startMinutes < part.startMinutes + part.durationMinutes && part.startMinutes < b.startMinutes + b.durationMinutes)) conflict = true
+    }
+    // Saved main journeys are replaced later; retain the proposal so the wrapper can discard it.
+    if (conflict && !trip.journeys) continue
+    const goalId = typeof i.goalId === 'string' && trip.goalIds.includes(i.goalId) && goals.has(i.goalId) ? i.goalId : undefined
+    const item: TripItem = {
+      id: 'i-' + i.date + '-night-' + overnight.length, date: i.date, title, kind: 'travel',
+      startMinutes: start, durationMinutes: duration, from, to, ...(goalId ? { goalId } : {}),
+    }
+    overnight.push(item)
+    nightRaw.set(i, item)
+  }
   const kinds: TripItemKind[] = ['travel', 'meeting', 'visit', 'free', 'meal', 'habit']
   for (const date of dates) {
     const existing = getDay(applyRecurring(data, date), date).blocks.filter((b) => !b.travel?.auto && !(b.tripId === trip.id && !b.done))
-    const busy: Array<{ startMinutes: number; durationMinutes: number }> = [...existing]
+    const busy: Array<{ startMinutes: number; durationMinutes: number }> = [
+      ...existing,
+      ...overnight.flatMap((o) => { const p = journeyOnDay(o, date); return p ? [p] : [] }),
+      ...(trip.journeys ? tripJourneys(data, trip).filter((l) => l.startMinutes + l.durationMinutes > 1440)
+        .flatMap((l) => { const p = journeyOnDay(l, date); return p ? [p] : [] }) : []),
+    ]
+    out.push(...overnight.filter((o) => o.date === date))
     const items = rawItems.map(rec).filter((i) => i.date === date)
       .sort((a, b) => {
         const x = parseTime(a.start ?? a.startMinutes), y = parseTime(b.start ?? b.startMinutes)
@@ -97,6 +152,7 @@ function normalize(data: PlannerData, trip: Trip, dates: string[], rawItems: unk
       })
     let previousEnd = data.settings.dayStartMinutes
     for (const i of items.slice(0, 12)) {
+      if (nightRaw.has(i)) continue
       const title = typeof i.title === 'string' ? i.title.trim().slice(0, 140) : ''
       if (!title) continue
       const rawKind = String(i.kind ?? '').toLowerCase()
@@ -168,7 +224,11 @@ async function planTripBase(data: PlannerData, trip: Trip, apiKey: string, today
               : 'This is a ONE-WAY trip. Do not plan a return journey. The traveller remains at the destination afterwards. Pack and prepare for settling in at the destination. ') +
             'Do not schedule destination activities before the outbound journey ends or after the return journey begins. '
           : 'The first day MUST begin with a travel item from the exact origin place to the destination, and the last day MUST include the return journey to the origin unless the notes say otherwise. Use the exact trip origin and destination names for these main journeys. ') +
-        'Only schedule portable habits during the trip. Respect saved travel times and existing boxes. Use 24-hour HH:MM times within the day hours. ' +
+        'Only schedule portable habits during the trip. Respect saved travel times and existing boxes. Use 24-hour HH:MM times. Keep activities within the day hours. ' +
+        (trip.journeys
+          ? 'Keep the saved departure and return journeys unchanged, including overnight ones. '
+          : 'Travel may cross midnight or span several days: you may propose overnight trains or buses when useful or requested in the notes. Write each such journey as ONE travel item on its departure date with the total durationMinutes (for example, a train leaving at 21:00 and arriving at 06:00 has durationMinutes 540). Do not repeat it on later days. ') +
+        'Do not schedule other activities while the traveller is on an overnight journey. ' +
         'Do not invent confirmed bookings. Keep titles short. Limit each day to about 8 items. ' +
         (c === 0
           ? 'Also draft a packing checklist and preparation tasks (tickets, hotel, documents) dated on days before the trip, not before today. '
@@ -240,7 +300,16 @@ async function planTripBase(data: PlannerData, trip: Trip, apiKey: string, today
         const day = rec(d)
         return arr(day.items).map((i) => ({ ...rec(i), date: day.date }))
       })
-      itinerary.push(...normalize(data, trip, chunk, items))
+      const normalized = normalize(data, trip, chunk, items)
+      for (const n of normalized) {
+        const parts = splitJourney(n.date, n.startMinutes, n.durationMinutes)
+        const conflicts = itinerary.filter((o) => o.startMinutes + o.durationMinutes > 1440).some((o) =>
+          parts.some((p) => {
+            const q = journeyOnDay(o, p.date)
+            return !!q && q.startMinutes < p.startMinutes + p.durationMinutes && p.startMinutes < q.startMinutes + q.durationMinutes
+          }))
+        if (!conflicts) itinerary.push(n)
+      }
       if (c === 0) {
         packing.push(...arr(raw.packing))
         preparations.push(...arr(raw.prep))
@@ -351,27 +420,51 @@ export async function planTrip(data: PlannerData, trip: Trip, apiKey: string, to
   }
 
   const out: TripItem[] = legs.map((l) => ({ ...l }))
+  const abs = (date: string, minute: number) => dayDifference(trip.startDate, date) * 1440 + minute
+  const outboundAbsoluteEnd = abs(outbound.date, outboundEnd)
+  const backAbsoluteStart = back ? abs(back.date, back.startMinutes) : Infinity
+  const backAbsoluteEnd = back ? abs(back.date, backEnd) : Infinity
   for (const date of tripDates(trip)) {
     const busy: Array<{ startMinutes: number; durationMinutes: number }> = [
       ...getDay(applyRecurring(data, date), date).blocks.filter((b) => !b.travel?.auto && !(b.tripId === trip.id && !b.done)),
-      ...legs.filter((l) => l.date === date),
+      ...legs.flatMap((l) => { const p = journeyOnDay(l, date); return p ? [p] : [] }),
     ]
-    for (const original of base.itinerary.filter((i) => i.date === date)) {
+    const dayItems = base.itinerary.filter((i) => i.date === date)
+    // Earlier overnight proposals reserve their continuation on this and later days.
+    for (const earlier of out) {
+      if (earlier.tripLeg || earlier.startMinutes + earlier.durationMinutes <= 1440) continue
+      const p = journeyOnDay(earlier, date)
+      if (p) busy.push(p)
+    }
+    for (const candidate of base.itinerary) {
+      if (candidate.kind !== 'travel' || isMain(candidate) || candidate.startMinutes + candidate.durationMinutes <= 1440) continue
+      const begin = abs(candidate.date, candidate.startMinutes), end = begin + candidate.durationMinutes
+      const allowed = begin >= backAbsoluteStart ? begin >= backAbsoluteEnd : begin >= outboundAbsoluteEnd && end <= backAbsoluteStart
+      if (!allowed || lastJourneyDay(candidate.date, candidate.startMinutes, candidate.durationMinutes) > trip.endDate) continue
+      const p = journeyOnDay(candidate, date)
+      if (p) busy.push(p)
+    }
+    dayItems.sort((a, b) => {
+      const night = (i: TripItem) => i.kind === 'travel' && i.startMinutes + i.durationMinutes > 1440 ? 0 : 1
+      return night(a) - night(b)
+    })
+    for (const original of dayItems) {
       if (isMain(original)) continue
       let item = { ...original }
+      const dayStart = abs(date, 0)
+      const itemAt = abs(date, item.startMinutes)
       let startWindow = 0
       let endWindow = 1440
-      const afterReturn = !!back && date === back.date && item.startMinutes >= back.startMinutes
+      const afterReturn = !!back && itemAt >= backAbsoluteStart
       if (afterReturn) {
-        startWindow = backEnd
-        // Activities suggested for the destination should not continue after leaving it.
+        startWindow = Math.max(0, Math.min(1440, backAbsoluteEnd - dayStart))
         if (item.kind === 'travel' && !/return/i.test(item.title)) {
           continue
         }
         item = { ...item, place: destination }
       } else {
-        if (date === trip.startDate) startWindow = outboundEnd
-        if (back && date === back.date) endWindow = back.startMinutes
+        startWindow = Math.max(0, Math.min(1440, outboundAbsoluteEnd - dayStart))
+        if (back) endWindow = Math.max(0, Math.min(1440, backAbsoluteStart - dayStart))
         if (item.kind !== 'travel') {
           // Trip days are spent at the destination unless a local saved activity place applies.
           if (!item.place || samePlace(item.place, trip.from)) item = { ...item, place: trip.to }
@@ -379,8 +472,30 @@ export async function planTrip(data: PlannerData, trip: Trip, apiKey: string, to
       }
       item = { ...item, id: original.id }
       const duration = Math.max(item.kind === 'travel' ? 1 : 30, item.durationMinutes)
-      const available = [{ startMinutes: 0, durationMinutes: startWindow }, { startMinutes: endWindow, durationMinutes: 1440 - endWindow }]
-        .filter((x) => x.durationMinutes > 0)
+      if (item.kind === 'travel' && item.startMinutes + duration > 1440) {
+        const begin = abs(date, item.startMinutes), end = begin + duration
+        const allowed = afterReturn ? begin >= backAbsoluteEnd : begin >= outboundAbsoluteEnd && end <= backAbsoluteStart
+        const within = lastJourneyDay(date, item.startMinutes, duration) <= trip.endDate
+        const conflict = splitJourney(date, item.startMinutes, duration).some((p) => [
+          ...getDay(applyRecurring(data, p.date), p.date).blocks.filter((b) => !b.travel?.auto && !(b.tripId === trip.id && !b.done)),
+          ...out.flatMap((o) => { const q = journeyOnDay(o, p.date); return q ? [q] : [] }),
+        ].some((b) => b.startMinutes < p.startMinutes + p.durationMinutes && p.startMinutes < b.startMinutes + b.durationMinutes))
+        if (allowed && within && !conflict) {
+          out.push(item)
+          busy.push({ startMinutes: item.startMinutes, durationMinutes: 1440 - item.startMinutes })
+        }
+        continue
+      }
+      if (afterReturn) {
+        // Keep this item after the return; earlier time belongs to the destination.
+      }
+      const available = [
+        { startMinutes: 0, durationMinutes: startWindow },
+        { startMinutes: endWindow, durationMinutes: 1440 - endWindow },
+      ].filter((x) => x.durationMinutes > 0)
+      if (afterReturn && date === back!.date) {
+        // Existing same-day behavior places post-return activities after arrival.
+      }
       const start = nearestSlot([...busy, ...available], Math.max(item.startMinutes, startWindow), duration, 0, 1440, 5)
       if (start === null) continue
       item = { ...item, startMinutes: start, durationMinutes: duration }
@@ -395,7 +510,7 @@ export async function planTrip(data: PlannerData, trip: Trip, apiKey: string, to
     const preferred = Math.max(date === trip.startDate ? outboundEnd : 0, back.startMinutes - duration)
     const busy = [
       ...getDay(applyRecurring(data, date), date).blocks.filter((b) => !b.travel?.auto && !(b.tripId === trip.id && !b.done)),
-      ...out.filter((i) => i.date === date),
+      ...out.flatMap((i) => { const p = journeyOnDay(i, date); return p ? [p] : [] }),
       { startMinutes: back.startMinutes, durationMinutes: 1440 - back.startMinutes },
     ]
     const start = nearestSlot(busy, preferred, duration, 0, back.startMinutes, 5)

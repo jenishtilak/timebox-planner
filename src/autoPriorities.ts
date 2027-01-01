@@ -1,4 +1,5 @@
 import { bookedBoxes } from './bookedPeriods'
+import { allocationKey, parentAllocations } from './parentAllocation'
 import { rankedPriorities, priorityKey, type PriorityScopeAll, type QueuePage } from './completedPriorities'
 import { blockGoalId, goalNumber } from './goalNumbers'
 import { effectiveGoalId, hierarchy, refKey, weekMonths, type PriorityRef } from './priorityHierarchy'
@@ -231,9 +232,19 @@ function bookedIndex(data: PlannerData): Map<string, Set<string>> {
   return out
 }
 
+const SCOPE_RANK: Record<PriorityScopeAll, number> = { year: 0, month: 1, week: 2, day: 3 }
+
 function candidates(data: PlannerData, index: Index, p: Period, today: string): Set<string> {
   const out = new Set<string>()
-  const add = (id?: string) => { if (id && index.goals.has(id)) out.add(id) }
+  const hasChildren = (id: string) => (index.children.get(id)?.length ?? 0) > 0
+  const add = (id?: string) => {
+    if (!id) return
+    const l = index.goals.get(id)
+    if (!l) return
+    // A parent goal with children is a container for timeboxing only and must not appear in lower-level views.
+    if (hasChildren(id) && SCOPE_RANK[l.scope] < SCOPE_RANK[p.scope]) return
+    out.add(id)
+  }
   const { goals } = index
 
   // A sub-goal booked across several periods also belongs to each of those periods.
@@ -280,6 +291,8 @@ function candidates(data: PlannerData, index: Index, p: Period, today: string): 
     const end = addDays(p.key, 6)
     for (const g of data.weeks[p.key]?.goals ?? []) add(g.id)
     for (const parent of parentGoals) {
+      const pl = goals.get(parent.id)
+      if (pl && pl.scope === 'month' && pl.key === parent.period.key && !(index.children.get(parent.id)?.length)) add(parent.id)
       for (const id of descendants(index, parent.id)) {
         const l = goals.get(id)!
         if (l.scope === 'week') {
@@ -299,6 +312,7 @@ function candidates(data: PlannerData, index: Index, p: Period, today: string): 
 
   const day = data.days[p.key]
   const week = weekStartKey(p.key)
+  const allocations = day?.blocks.length ? parentAllocations(data) : undefined
   for (const block of day?.blocks ?? []) {
     if (block.travel) continue
     let id = block.goalId || blockGoalId(data, block, p.key)
@@ -307,7 +321,12 @@ function candidates(data: PlannerData, index: Index, p: Period, today: string): 
       if (source) id = linkedGoal(data, p, source)
     }
     if (!id && block.sourceKind === 'dump') id = block.sourceId
-    add(id)
+    if (id && hasChildren(id)) {
+      const segs = allocations?.byBox.get(allocationKey(p.key, block.id)) ?? []
+      for (const seg of segs) add(seg.goalId)
+    } else {
+      add(id)
+    }
   }
   for (const d of day?.dump ?? []) if (d.parentId) add(d.id)
 

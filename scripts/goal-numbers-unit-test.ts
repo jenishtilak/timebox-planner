@@ -183,6 +183,7 @@ await buildTimeboxProposal({
     return { blocks: [{ goalId: user.goals[0].goalId, date: '2027-01-04', start: '10:00', minutes: 60 }] }
   },
 })
-assert(prompt.includes('"goalNumber":"G2.1.1"'), prompt)
+assert(prompt.includes('"goalNumber":"G2"'), prompt)
+assert(prompt.includes('"number":"G2.1.1"'), prompt)
 assert(prompt.includes('"goalId":"g1"'))
 console.log('goal numbers unit tests passed')

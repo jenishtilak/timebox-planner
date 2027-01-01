@@ -1,3 +1,4 @@
+import { JourneyBadge } from './JourneyBadge'
 import { ParentAllocations } from './ParentAllocations'
 import { BookedPeriodGoals } from './BookedPeriods'
 import { LaterWeeks } from './SubgoalVisibility'
@@ -118,6 +119,7 @@ export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenB
                       <strong><BlockGoalNumber block={block} date={day} />{block.title}</strong>
                       <BlockPlaceChip data={data} block={block} date={day} />
                       <ParentAllocations date={day} boxId={block.id} />
+                        <JourneyBadge block={block} />
                       <span className="day-box-edit">Edit</span>
                     </button>
                   </li>

@@ -1,3 +1,4 @@
+import { sanitizeJourney } from './journeys'
 import { migrateTrips } from './tripLocation'
 import { sanitizeTermPlan } from './termPlan'
 import { sanitizeAutoPriorityFields, sanitizeAutoPriorityMeta } from './autoPriorities'
@@ -329,6 +330,8 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   if (typeof row.placeId === 'string' && row.placeId) block.placeId = row.placeId
   if (typeof row.tripId === 'string' && row.tripId) block.tripId = row.tripId
   if (row.tripLeg === 'outbound' || row.tripLeg === 'return') block.tripLeg = row.tripLeg
+  const journey = sanitizeJourney(row.journey)
+  if (journey && validTravel) block.journey = journey
   if (row.portable === true) block.portable = true
   if (row.autoHabit === true) block.autoHabit = true
   if (validTravel && travel) block.travel = { from: travel.from as string, to: travel.to as string, ...(travel.auto === true ? { auto: true } : {}) }

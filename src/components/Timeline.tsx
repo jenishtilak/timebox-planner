@@ -1,3 +1,5 @@
+import { JourneyBadge } from './JourneyBadge'
+import { transitAt } from '../tripLocation'
 import { tripRouteLabel } from '../tripLocation'
 import { ParentAllocations } from './ParentAllocations'
 import { BlockGoalNumber } from './GoalNumber'
@@ -215,7 +217,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
       const moved = Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y)
       if (moved <= 8) return
       const block = day.blocks.find((item) => item.id === gesture.id)
-      if (!block) return
+      if (!block || block.journey) return
       gestureRef.current = {
         kind: 'moving',
         id: block.id,
@@ -330,7 +332,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
                     <strong><BlockGoalNumber block={block} date={date} />{block.title}</strong>
                     <BlockPlaceChip data={data} block={block} date={date} />
                     <ParentAllocations date={date} boxId={block.id} />
-                    {block.travel ? <small>Travel · {block.durationMinutes} min</small> : null}
+                    {block.journey ? <JourneyBadge block={block} /> : block.travel ? <small>Travel · {block.durationMinutes} min</small> : null}
                     {outside ? <small>Outside day hours</small> : null}
                     {block.done ? <small>Done</small> : null}
                     <span className="day-box-edit">Edit</span>
@@ -353,6 +355,10 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
         <div className="day-trip-banner">
           <strong>{tripOn(data, date)!.title}</strong>
           <span>Trip day · Away at {tripOn(data, date)!.to} · Skip day for AI timeboxing and rescheduling. · {tripRouteLabel(tripOn(data, date)!)}</span>
+          {day.blocks.filter((b) => b.journey && b.tripId === tripOn(data, date)!.id).map((b) => {
+            const t = transitAt(data, date, b.startMinutes)
+            return <span key={b.id}>In transit from {formatMinutes(b.startMinutes)} to {b.startMinutes + b.durationMinutes === 1440 ? 'midnight' : formatMinutes(b.startMinutes + b.durationMinutes)}{t ? ' · ' + t.from + ' → ' + t.to : ''}</span>
+          })}
           <span className="card-place-tags"><PlaceChip data={data} name={tripOn(data, date)!.from} /><span aria-hidden="true">→</span><PlaceChip data={data} name={tripOn(data, date)!.to} /></span>
         </div>
       ) : null}
@@ -391,8 +397,10 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
           <div className="blocks-layer">
             {visibleBlocks.map((block) => {
               const shown = preview?.id === block.id ? preview : block
-              const top = ((shown.startMinutes - settings.dayStartMinutes) / SLOT_MINUTES) * SLOT_HEIGHT
-              const height = (shown.durationMinutes / SLOT_MINUTES) * SLOT_HEIGHT
+              const shownStart = shown.journey ? Math.max(shown.startMinutes, settings.dayStartMinutes) : shown.startMinutes
+              const shownEnd = shown.journey ? Math.min(shown.startMinutes + shown.durationMinutes, settings.dayEndMinutes) : shown.startMinutes + shown.durationMinutes
+              const top = ((shownStart - settings.dayStartMinutes) / SLOT_MINUTES) * SLOT_HEIGHT
+              const height = ((shownEnd - shownStart) / SLOT_MINUTES) * SLOT_HEIGHT
               return (
                 <div
                   key={block.id}
@@ -400,17 +408,17 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
                   style={{ top, height: Math.max(height - 4, 28) }}
                   onPointerDown={(event) => onBlockPointerDown(event, block)}
                 >
-                  <button
+                  {!block.journey ? (<button
                     type="button"
                     className="resize-handle top"
                     aria-label={`Resize start of ${block.title}`}
                     onPointerDown={(event) => onResizePointerDown(event, block, 'start')}
-                  />
+                  />) : null}
                   <div className="block-body">
                     <strong><BlockGoalNumber block={shown} date={date} />{shown.title}</strong>
                     <BlockPlaceChip data={data} block={shown} date={date} />
                     <ParentAllocations date={date} boxId={shown.id} />
-                    {shown.travel ? <span>Travel · {shown.durationMinutes} min</span> : null}
+                    {shown.journey ? <JourneyBadge block={shown} /> : shown.travel ? <span>Travel · {shown.durationMinutes} min</span> : null}
                     {shown.durationMinutes > 30 && !shown.travel ? (
                       <span>
                         {formatMinutes(shown.startMinutes)} – {formatMinutes(shown.startMinutes + shown.durationMinutes)}
@@ -429,12 +437,12 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
                   >
                     {block.done ? '✓' : ''}
                   </button>
-                  <button
+                  {!block.journey ? (<button
                     type="button"
                     className="resize-handle bottom"
                     aria-label={`Resize end of ${block.title}`}
                     onPointerDown={(event) => onResizePointerDown(event, block, 'end')}
-                  />
+                  />) : null}
                 </div>
               )
             })}

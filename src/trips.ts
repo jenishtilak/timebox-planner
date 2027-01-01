@@ -1,3 +1,4 @@
+import { dayDifference, journeyBlocks, lastJourneyDay, MAX_JOURNEY_MINUTES } from './journeys'
 import { journeyDuration, returnPlace } from './tripLocation'
 import { applyRecurring } from './follow'
 import { withDay } from './model'
@@ -46,7 +47,12 @@ export function sanitizeTripPlan(value: unknown, trip: Pick<Trip, 'startDate' | 
     const duration = i.durationMinutes
     if (!title || !validDate(i.date) || i.date < trip.startDate || i.date > trip.endDate) return []
     if (typeof start !== 'number' || !Number.isFinite(start) || typeof duration !== 'number' || !Number.isFinite(duration)) return []
-    if (start < 0 || duration <= 0 || start + duration > 1440) return []
+    const overnight = i.kind === 'travel' && start + duration > 1440
+    if (start < 0 || start >= 1440 || duration <= 0 || (start + duration > 1440 && !overnight)) return []
+    if (overnight) {
+      if (duration > MAX_JOURNEY_MINUTES ||
+          lastJourneyDay(i.date, start, duration) > addDays(trip.startDate, 59)) return []
+    }
     const kind = TRIP_KINDS.includes(i.kind as TripItemKind) ? i.kind as TripItemKind : 'visit'
     return [{
       id: id(i.id), date: i.date, title, kind,
@@ -65,7 +71,7 @@ export function sanitizeTripPlan(value: unknown, trip: Pick<Trip, 'startDate' | 
     return [{ id: id(i.id), date: i.date, title, destination: i.destination === 'box' ? 'box' as const : 'dump' as const }]
   })
   return {
-    itinerary: itinerary.filter((i) => i.startMinutes + i.durationMinutes <= 1440),
+    itinerary: itinerary.filter((i) => i.startMinutes + i.durationMinutes <= 1440 || (i.kind === 'travel' && i.durationMinutes <= MAX_JOURNEY_MINUTES)),
     prep,
     packing: list(p.packing).slice(0, 100).flatMap((v) => {
       const i = typeof v === 'string' ? { text: v } : row(v)
@@ -89,7 +95,7 @@ export function sanitizeTrips(value: unknown): TripBook | undefined {
     const dates = { startDate: t.startDate, endDate: t.endDate }
     const plan = sanitizeTripPlan(t.plan, dates)
     const minute = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 1440
-    const duration = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 1440
+    const duration = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= MAX_JOURNEY_MINUTES
     const back = row(t.returnTrip)
     const returnTrip = validDate(back.date) && back.date >= t.startDate && back.date <= t.endDate && minute(back.startMinutes)
       ? {
@@ -268,7 +274,7 @@ export function tripJourneys(data: PlannerData, trip: Trip): TripItem[] {
   const duration = trip.journeyMinutes ?? journeyDuration(data, trip.from, trip.to)
   const out: TripItem[] = [{
     id: 'journey-outbound', date: trip.startDate, startMinutes: start,
-    durationMinutes: Math.max(1, Math.min(duration, 1440 - start)),
+    durationMinutes: Math.max(1, duration),
     title: ('Travel: ' + trip.from + ' → ' + trip.to).slice(0, 140),
     kind: 'travel', from: trip.from, to: trip.to, tripLeg: 'outbound',
   }]
@@ -277,7 +283,7 @@ export function tripJourneys(data: PlannerData, trip: Trip): TripItem[] {
     const to = returnPlace(trip)
     out.push({
       id: 'journey-return', date: back.date, startMinutes: back.startMinutes,
-      durationMinutes: Math.max(1, Math.min(back.minutes ?? journeyDuration(data, trip.to, to), 1440 - back.startMinutes)),
+      durationMinutes: Math.max(1, back.minutes ?? journeyDuration(data, trip.to, to)),
       title: ('Travel: ' + trip.to + ' → ' + to).slice(0, 140),
       kind: 'travel', from: trip.to, to, tripLeg: 'return',
     })
@@ -287,8 +293,12 @@ export function tripJourneys(data: PlannerData, trip: Trip): TripItem[] {
 
 function clearJourneys(data: PlannerData, id: string): PlannerData {
   let days = data.days
+  const completed = new Set<string>()
+  for (const day of Object.values(data.days)) for (const b of day.blocks) {
+    if (b.tripId === id && b.done && b.journey) completed.add(b.journey.id)
+  }
   for (const [date, day] of Object.entries(data.days)) {
-    const blocks = day.blocks.filter((b) => !(b.tripId === id && b.tripLeg && !b.done))
+    const blocks = day.blocks.filter((b) => !(b.tripId === id && b.tripLeg && !b.done && !(b.journey && completed.has(b.journey.id))))
     if (blocks.length !== day.blocks.length) {
       if (days === data.days) days = { ...days }
       days[date] = { ...day, blocks }
@@ -309,6 +319,14 @@ export function saveTripWithJourneys(data: PlannerData, input: Trip): { data: Pl
   if (!validDate(trip.startDate) || !validDate(trip.endDate) || trip.endDate < trip.startDate) return { error: 'The end date must be on or after the start date.' }
   if (addDays(trip.startDate, tripDates(trip).length - 1) < trip.endDate) return { error: 'Choose a trip of up to 60 days.' }
   const legs = tripJourneys(data, trip)
+  for (const leg of legs) {
+    if (Number.isInteger(leg.startMinutes) && leg.startMinutes >= 0 && leg.startMinutes < 1440 &&
+        Number.isInteger(leg.durationMinutes) && leg.durationMinutes >= 1 && leg.durationMinutes <= MAX_JOURNEY_MINUTES) {
+      const last = lastJourneyDay(leg.date, leg.startMinutes, leg.durationMinutes)
+      if (last > trip.endDate) trip.endDate = last
+    }
+  }
+  if (addDays(trip.startDate, tripDates(trip).length - 1) < trip.endDate) return { error: 'Choose a trip of up to 60 days.' }
   if (trip.returnTrip && samePlace(returnPlace(trip), trip.to)) return { error: 'The return destination must be different from the trip destination.' }
 
   for (const leg of legs) {
@@ -316,12 +334,12 @@ export function saveTripWithJourneys(data: PlannerData, input: Trip): { data: Pl
       ? trip.returnTrip?.minutes ?? journeyDuration(data, leg.from!, leg.to!)
       : trip.journeyMinutes ?? journeyDuration(data, leg.from!, leg.to!)
     if (!Number.isInteger(leg.startMinutes) || leg.startMinutes < 0 || leg.startMinutes >= 1440 ||
-        !Number.isInteger(requested) || requested < 1 || leg.startMinutes + requested > 1440) {
-      return { error: 'Each journey must start and finish on the same day. Check the departure time and duration.' }
+        !Number.isInteger(requested) || requested < 1 || requested > MAX_JOURNEY_MINUTES) {
+      return { error: 'Enter a valid departure time and a journey duration of up to 14 days.' }
     }
   }
-  if (legs.length === 2 && legs[0]!.date === legs[1]!.date &&
-      legs[1]!.startMinutes < legs[0]!.startMinutes + legs[0]!.durationMinutes) {
+  if (legs.length === 2 &&
+      dayDifference(legs[0]!.date, legs[1]!.date) * 1440 + legs[1]!.startMinutes < legs[0]!.startMinutes + legs[0]!.durationMinutes) {
     return { error: 'The return journey must start after the outbound journey ends.' }
   }
 
@@ -347,19 +365,21 @@ export function saveTripWithJourneys(data: PlannerData, input: Trip): { data: Pl
   if (trip.status !== 'cancelled') {
     for (const leg of legs) {
       const id = 'trip-' + trip.id + '-' + leg.id
-      const completed = Object.values(next.days).some((d) => d.blocks.some((b) => b.id === id && b.done))
+      const completed = Object.values(next.days).some((d) => d.blocks.some((b) => (b.id === id || b.journey?.id === id) && b.done))
       if (completed) continue
-      next = applyRecurring(next, leg.date)
-      const page = getDay(next, leg.date)
-      const conflict = plainBlocks(page.blocks).find((b) => overlap(b, leg))
-      if (conflict) return { error: (leg.tripLeg === 'return' ? 'The return journey' : 'The outbound journey') + ' on ' + leg.date + ' overlaps “' + conflict.title + '”. Choose another time or duration.' }
-      const block: TimeBlock = {
+      const base: TimeBlock = {
         id, title: leg.title, startMinutes: leg.startMinutes, durationMinutes: leg.durationMinutes,
         color: 'ink', done: false, priority: false, tripId: trip.id, tripLeg: leg.tripLeg,
         categoryId: travelCategory(next),
         travel: { from: findPlaceId(next, leg.from)!, to: findPlaceId(next, leg.to)! },
       }
-      next = withDay(next, leg.date, (d) => ({ ...d, blocks: [...d.blocks, block].sort((a, b) => a.startMinutes - b.startMinutes) }))
+      for (const { date, block } of journeyBlocks(base, leg.date)) {
+        next = applyRecurring(next, date)
+        const page = getDay(next, date)
+        const conflict = plainBlocks(page.blocks).find((b) => overlap(b, block))
+        if (conflict) return { error: (leg.tripLeg === 'return' ? 'The return journey' : 'The outbound journey') + ' on ' + date + ' overlaps “' + conflict.title + '”. Choose another time or duration.' }
+        next = withDay(next, date, (d) => ({ ...d, blocks: [...d.blocks, block].sort((a, b) => a.startMinutes - b.startMinutes) }))
+      }
     }
   }
   const previous = data.trips?.items.find((t) => t.id === trip.id)
@@ -436,6 +456,30 @@ export function applyTripPlan(data: PlannerData, tripId: string, plan: TripPlan)
       const to = item.to || trip.to
       const travel = item.kind === 'travel'
       const duration = travel ? item.durationMinutes : Math.max(30, item.durationMinutes)
+      if (travel && item.startMinutes + duration > 1440) {
+        const base: TimeBlock = {
+          id: doneId, title: item.title, startMinutes: item.startMinutes, durationMinutes: duration,
+          color: 'ink', done: false, priority: false, tripId: trip.id,
+          categoryId: travelCategory(next),
+          travel: { from: place(from) ?? from, to: place(to) ?? to },
+          ...(item.goalId ? { goalId: item.goalId } : {}),
+        }
+        const parts = journeyBlocks(base, date)
+        for (const p of parts) next = withTravel(applyRecurring(next, p.date))
+        const conflict = parts.some((p) => p.date > addDays(trip.startDate, 59) ||
+          plainBlocks(getDay(next, p.date).blocks).some((b) => overlap(b, p.block)))
+        if (conflict) {
+          next = withDay(next, date, (d) => ({ ...d, dump: [...d.dump, { id: doneId, text: item.title, done: false, tripId: trip.id }] }))
+          dumps++
+          continue
+        }
+        for (const p of parts) {
+          next = withDay(next, p.date, (d) => ({ ...d, blocks: [...d.blocks, p.block].sort((a, b) => a.startMinutes - b.startMinutes) }))
+        }
+        boxes += parts.length
+        applied.itinerary.push(item)
+        continue
+      }
       const loc = travel ? undefined : place(item.place || (trip.journeys ? trip.to : undefined))
       const start = nearestSlot(plainBlocks(available), item.startMinutes, duration, next.settings.dayStartMinutes, next.settings.dayEndMinutes)
       if (start === null) {
@@ -480,7 +524,14 @@ export function applyTripPlan(data: PlannerData, tripId: string, plan: TripPlan)
       applied.prep.push(item)
     }
   }
-  next = upsertTrip(next, { ...trip, plan: applied })
+  let endDate = trip.endDate
+  for (const i of applied.itinerary) {
+    if (i.kind === 'travel' && i.startMinutes + i.durationMinutes > 1440) {
+      const last = lastJourneyDay(i.date, i.startMinutes, i.durationMinutes)
+      if (last > endDate) endDate = last
+    }
+  }
+  next = upsertTrip(next, { ...trip, endDate, plan: applied })
   return { data: withTravel(next), boxes, dumps, moved }
 }
 
@@ -491,6 +542,21 @@ export function addQuickTravel(data: PlannerData, date: string, input: { from: s
   if (samePlace(from, to)) return { error: 'Choose two different places.' }
   if (!Number.isFinite(input.startMinutes) || !Number.isFinite(input.durationMinutes) || input.durationMinutes < 1 || input.startMinutes < 0) return { error: 'Enter a valid start time and travel duration.' }
   const candidate = { startMinutes: Math.round(input.startMinutes), durationMinutes: Math.round(input.durationMinutes) }
+  if (candidate.startMinutes + candidate.durationMinutes > 1440) {
+    if (candidate.startMinutes >= 1440 || candidate.durationMinutes > MAX_JOURNEY_MINUTES) return { error: 'Enter a valid start time and a travel duration of up to 14 days.' }
+    let next = ensureTripPlaces(data, [from, to])
+    const base: TimeBlock = {
+      id: uid(), title: 'Travel: ' + from + ' → ' + to, ...candidate,
+      color: 'ink', done: false, priority: false, categoryId: travelCategory(next),
+      travel: { from: findPlaceId(next, from)!, to: findPlaceId(next, to)! },
+    }
+    for (const part of journeyBlocks(base, date)) {
+      next = applyRecurring(next, part.date)
+      if (plainBlocks(getDay(next, part.date).blocks).some((b) => overlap(b, part.block))) return { error: 'This overlaps another time box on ' + part.date + '. Choose another time or a shorter duration.' }
+      next = withDay(next, part.date, (d) => ({ ...d, blocks: [...d.blocks, part.block].sort((a, b) => a.startMinutes - b.startMinutes) }))
+    }
+    return { data: withTravel(next, data) }
+  }
   if (candidate.startMinutes < data.settings.dayStartMinutes || candidate.startMinutes + candidate.durationMinutes > data.settings.dayEndMinutes) return { error: 'This travel time is outside your day hours.' }
   const base = applyRecurring(data, date)
   if (plainBlocks(getDay(base, date).blocks).some((b) => overlap(b, candidate))) return { error: 'This overlaps another time box. Choose another time or a shorter duration.' }

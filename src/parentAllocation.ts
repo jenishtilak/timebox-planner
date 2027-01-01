@@ -322,3 +322,148 @@ export function parentAllocations(data: PlannerData, now = new Date()): ParentAl
 export function sharedParentFor(data: PlannerData, goalId: string, now = new Date()): string | undefined {
   return parentAllocations(data, now).roots.get(goalId)
 }
+
+/** Walk parentId links to find the top-level parent goal for any goal ID. */
+export function rootGoalId(data: PlannerData, id: string): string {
+  const goals = new Map<string, GoalItem>()
+  for (const pages of [data.years, data.months, data.weeks]) {
+    for (const page of Object.values(pages)) for (const g of page.goals) if (!goals.has(g.id)) goals.set(g.id, g)
+  }
+  for (const day of Object.values(data.days)) for (const g of day.dump) if (!goals.has(g.id)) goals.set(g.id, g)
+  const seen = new Set<string>()
+  let cur = id
+  while (!seen.has(cur)) {
+    seen.add(cur)
+    const p = goals.get(cur)?.parentId
+    if (!p || !goals.has(p) || seen.has(p)) break
+    cur = p
+  }
+  return cur
+}
+
+/** True when a goal exists in the planner and has no parent goal. */
+export function isTopLevelGoal(data: PlannerData, id: string): boolean {
+  const goals = new Map<string, GoalItem>()
+  for (const pages of [data.years, data.months, data.weeks]) {
+    for (const page of Object.values(pages)) for (const g of page.goals) if (!goals.has(g.id)) goals.set(g.id, g)
+  }
+  const g = goals.get(id)
+  if (!g) return false
+  return !g.parentId || !goals.has(g.parentId)
+}
+
+/**
+ * Safely migrate legacy timeboxes (and term plans) attached directly to sub-goals
+ * onto their top-level parent goal. Preserves all dates, times, durations, completion
+ * state, places, and categories; children automatically allocate inside the parent's
+ * boxes by priority order.
+ */
+export function migrateSubgoalTimeboxes(data: PlannerData): PlannerData {
+  const goals = new Map<string, GoalItem>()
+  for (const pages of [data.years, data.months, data.weeks]) {
+    for (const page of Object.values(pages)) for (const g of page.goals) if (!goals.has(g.id)) goals.set(g.id, g)
+  }
+  for (const day of Object.values(data.days)) for (const g of day.dump) if (!goals.has(g.id)) goals.set(g.id, g)
+
+  const rootOf = (id: string): string => {
+    const seen = new Set<string>()
+    let cur = id
+    while (!seen.has(cur)) {
+      seen.add(cur)
+      const p = goals.get(cur)?.parentId
+      if (!p || !goals.has(p) || seen.has(p)) break
+      cur = p
+    }
+    return cur
+  }
+
+  let daysChanged = false
+  const days = { ...data.days }
+  for (const [date, day] of Object.entries(data.days)) {
+    let pageChanged = false
+    const blocks = day.blocks.map((block) => {
+      let next = block
+      if (block.goalId && goals.has(block.goalId)) {
+        const root = rootOf(block.goalId)
+        if (root !== block.goalId) {
+          const sub = goals.get(block.goalId)
+          const parent = goals.get(root)
+          const title = parent && sub && block.title === sub.text ? parent.text : block.title
+          next = { ...next, goalId: root, title }
+          pageChanged = true
+        }
+      }
+      if (next.termGoalId && goals.has(next.termGoalId)) {
+        const root = rootOf(next.termGoalId)
+        if (root !== next.termGoalId) {
+          next = { ...next, termGoalId: root }
+          pageChanged = true
+        }
+      }
+      return next
+    })
+    if (pageChanged) {
+      days[date] = { ...day, blocks }
+      daysChanged = true
+    }
+  }
+
+  // Fold any legacy termPlan on a sub-goal into its top-level parent goal.
+  const foldedPlans = new Map<string, NonNullable<GoalItem['termPlan']>>()
+  const subPlansToRemove = new Set<string>()
+  for (const g of goals.values()) {
+    if (!g.termPlan) continue
+    const root = rootOf(g.id)
+    if (root === g.id) continue
+    subPlansToRemove.add(g.id)
+    const parent = goals.get(root)
+    const existing = foldedPlans.get(root) ?? parent?.termPlan
+    if (existing) {
+      foldedPlans.set(root, {
+        ...existing,
+        totalMinutes: existing.totalMinutes + g.termPlan.totalMinutes,
+        targetMonth: g.termPlan.targetMonth > existing.targetMonth ? g.termPlan.targetMonth : existing.targetMonth,
+      })
+    } else {
+      foldedPlans.set(root, { ...g.termPlan })
+    }
+  }
+
+  if (!daysChanged && subPlansToRemove.size === 0) return data
+
+  const mapPages = <T extends { goals: GoalItem[] }>(pages: Record<string, T>): Record<string, T> => {
+    if (subPlansToRemove.size === 0) return pages
+    let changed = false
+    const out = { ...pages }
+    for (const [k, page] of Object.entries(pages)) {
+      let pageChanged = false
+      const mapped = page.goals.map((g) => {
+        if (subPlansToRemove.has(g.id)) {
+          pageChanged = true
+          const copy = { ...g }
+          delete copy.termPlan
+          return copy
+        }
+        const folded = foldedPlans.get(g.id)
+        if (folded) {
+          pageChanged = true
+          return { ...g, termPlan: folded }
+        }
+        return g
+      })
+      if (pageChanged) {
+        out[k] = { ...page, goals: mapped }
+        changed = true
+      }
+    }
+    return changed ? out : pages
+  }
+
+  return {
+    ...data,
+    days: daysChanged ? days : data.days,
+    years: mapPages(data.years),
+    months: mapPages(data.months),
+    weeks: mapPages(data.weeks),
+  }
+}

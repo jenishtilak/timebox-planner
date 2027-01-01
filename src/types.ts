@@ -153,7 +153,18 @@ export type Trip = {
 
 export type TripBook = { items: Trip[]; deleted?: string[] }
 
+export type JourneyInfo = {
+  id: string
+  date: string
+  startMinutes: number
+  durationMinutes: number
+  part: number
+  parts: number
+}
+
 export type TimeBlock = {
+  /** A daily segment of one journey that crosses midnight. */
+  journey?: JourneyInfo
   tripLeg?: 'outbound' | 'return'
   autoHabit?: boolean
   tripId?: string

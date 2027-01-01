@@ -1,4 +1,4 @@
-import { allocationKey, parentAllocations } from './parentAllocation'
+import { allocationKey, parentAllocations, rootGoalId } from './parentAllocation'
 
 import { CapacityLedger, fmtHours } from './capacity'
 import { WeekCapacityLedger } from './weekCapacity'
@@ -518,6 +518,7 @@ export async function buildCatchUpProposal(
   const health = goalHealth(data, goalId, now)
   if (!health) throw new AiError('This goal is already done or no longer exists.')
   const goal = health.goal
+  const boxGoalId = rootGoalId(data, goalId)
   const dates = catchUpDates(data, health, now)
   if (!dates.length) throw new AiError('There are no available days before this goal’s target.')
   let needed = Math.ceil((health.unscheduledMinutes || health.remainingMinutes || 60) / 30) * 30
@@ -617,5 +618,5 @@ export async function buildCatchUpProposal(
   if (health.deadline < todayKey(now)) notes.push('The original target has passed, so these boxes are planned for the next available days.')
   if (needed >= 30) notes.push(fmtHours(needed) + ' h remains unscheduled because of capacity or the size of this preview.')
   blocks.sort((a, b) => a.date.localeCompare(b.date) || a.startMinutes - b.startMinutes)
-  return { level: 'week', anchor: todayKey(now), blocks, subGoals: [], notes, catchUpDates: dates, catchUpGoalId: goalId }
+  return { level: 'week', anchor: todayKey(now), blocks, subGoals: [], notes, catchUpDates: dates, catchUpGoalId: boxGoalId }
 }

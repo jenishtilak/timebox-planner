@@ -1,3 +1,5 @@
+import { deleteJourney, setJourneyDone } from './journeys'
+import { migrateSubgoalTimeboxes, rootGoalId } from './parentAllocation'
 import { migrateTrips } from './tripLocation'
 import { autoReallocateTerms } from './termPlan'
 import { syncBookedPeriods } from './bookedPeriods'
@@ -209,6 +211,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const dataRef = useRef(data)
   const dateRef = useRef(date)
   const undoRef = useRef(new UndoHistory())
+  const pendingTermBasis = useRef<PlannerData | null>(null)
+  const [termReconcileVersion, setTermReconcileVersion] = useState(0)
   const lastGroup = useRef<string | null>(null)
   const groupTimer = useRef(false)
   const coalesce = useRef<{ key: string; at: number } | null>(null)
@@ -236,7 +240,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const previous = dataRef.current
     const incomingMarked = incoming ? migratePriorityHierarchy(next) : stampNewPriorities(next, previous)
     const normalized = normalizePriorityPlanner(incoming ? incomingMarked : reconcileScheduledHabits(incomingMarked, previous), previous)
-    const placesMigrated = migrateTrips(migratePlaces(normalized))
+    const placesMigrated = migrateSubgoalTimeboxes(migrateTrips(migratePlaces(normalized)))
     const prepared = withTravel(placesMigrated, previous)
     const booked = incoming || reason === "undo" || reason === "auto" || reason === "import" || reason === "clear" || reason === "chat"
       ? prepared : syncBookedPeriods(previous, prepared)
@@ -265,10 +269,23 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let termMessage: string | undefined
     const ownTermChange = label === 'Term plan applied' || label === 'Term plan removed'
     if (!incoming && !ownTermChange && (reason === undefined || reason.startsWith('review:'))) {
+      const beforeTerm = synced
       const result = autoReallocateTerms(previous, synced)
       if (result.data !== synced) {
-        synced = withTravel(result.data, previous)
+        synced = trackAutoPriorityChanges(beforeTerm, withTravel(result.data, beforeTerm))
         termMessage = result.message
+      }
+    } else if (!incoming && (reason === 'undo' || reason === 'auto')) {
+      // Later callers pass the state before the merged change through the pending reference.
+      const basis = reason === 'auto' ? (pendingTermBasis.current ?? synced) : previous
+      if (reason === 'undo' || pendingTermBasis.current) {
+        pendingTermBasis.current = null
+        const beforeTerm = synced
+        const result = autoReallocateTerms(basis, synced, new Date(), true)
+        if (result.data !== synced) {
+          synced = trackAutoPriorityChanges(beforeTerm, withTravel(result.data, beforeTerm))
+          termMessage = result.message
+        }
       }
     }
 
@@ -313,12 +330,17 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         }
       }
     }
+    if (incoming && reason !== 'clear') {
+      if (!pendingTermBasis.current) pendingTermBasis.current = previous
+    } else if (reason === 'clear' || reason === 'import' || ownTermChange) {
+      pendingTermBasis.current = null
+    }
     dataRef.current = synced
     setData(synced)
   }, [])
 
   const commitUndoable = useCallback((next: PlannerData, label: string) => {
-    const batch = ['Trip saved', 'Term plan applied', 'Term plan removed', 'AI breakdown applied', 'AI timebox applied', 'Missed boxes rescheduled', 'Habit plan applied', 'Restored dismissed'].includes(label)
+    const batch = ['Travel added', 'Journey updated', 'Journey deleted', 'Trip saved', 'Term plan applied', 'Term plan removed', 'AI breakdown applied', 'AI timebox applied', 'Missed boxes rescheduled', 'Habit plan applied', 'Restored dismissed'].includes(label)
     commit(next, false, undefined, batch || label.startsWith('Dismissed priorities restored') ? label : undefined)
   }, [commit])
 
@@ -351,7 +373,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     void loadPlanner().then((loaded) => {
       if (cancelled) return
-      const withRecurring = syncAutoPriorities(assignGoalNumbers(withTravel(applyRecurring(loaded, todayKey()))), { dates: [dateRef.current] })
+      const withRecurring = syncAutoPriorities(assignGoalNumbers(migrateSubgoalTimeboxes(withTravel(applyRecurring(loaded, todayKey())))), { dates: [dateRef.current] })
       dataRef.current = withRecurring
       setData(withRecurring)
       setNvidiaKeyState(loadNvidiaKey())
@@ -439,8 +461,18 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     if (!ready || !checkClientVersion()) return
     const current = dataRef.current
     const next = syncAutoPriorities(current, { dates: [date] })
-    if (next !== current) commit(next, false, 'auto')
-  }, [ready, date, data, commit])
+    if (next !== current) {
+      // Apply priority changes first; term reconciliation follows on the next render
+      // so the derived result is uploaded as a local change.
+      const basis = pendingTermBasis.current
+      pendingTermBasis.current = null
+      commit(next, false, 'auto')
+      pendingTermBasis.current = basis
+      if (basis) setTermReconcileVersion((v) => v + 1)
+    } else if (pendingTermBasis.current) {
+      commit(current, false, 'auto')
+    }
+  }, [ready, date, data, commit, termReconcileVersion])
 
   const day = useMemo(() => getDay(data, date), [data, date])
 
@@ -996,7 +1028,12 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       // Automatic travel follows its neighbouring boxes; only completion can be changed here.
       if (Object.keys(patch).some((k) => k !== 'done')) return false
     }
-    const next = { ...existing, ...patch, id: existing.id }
+    if (existing.journey) {
+      // Linked journeys are edited as a whole through the journey editor.
+      return false
+    }
+    const safePatch = patch.goalId ? { ...patch, goalId: rootGoalId(current, patch.goalId) } : patch
+    const next = { ...existing, ...safePatch, id: existing.id }
     if (existing.autoHabit && Object.keys(patch).some((key) => {
       const k = key as keyof TimeBlock
       return k !== 'done' && next[k] !== existing[k]
@@ -1027,6 +1064,11 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [commit])
 
   const deleteBlock = useCallback((id: string) => {
+    const linked = getDay(dataRef.current, dateRef.current).blocks.find((block) => block.id === id)
+    if (linked?.journey) {
+      commitUndoable(deleteJourney(dataRef.current, id), 'Journey deleted')
+      return
+    }
     commitUndoable(
       withDay(dataRef.current, dateRef.current, (page) => {
         const existing = page.blocks.find((block) => block.id === id)
@@ -1049,6 +1091,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const block = getDay(current, date).blocks.find((item) => item.id === id)
     if (!block) return
     const done = onlyDone ? true : !block.done
+    if (block.journey) {
+      commitUndoable(setJourneyDone(current, block, done), done ? 'Journey marked done' : 'Journey marked not done')
+      return
+    }
     let next = withDay(current, date, (page) => ({
       ...page,
       blocks: page.blocks.map((item) => (item.id === id ? { ...item, done } : item)),

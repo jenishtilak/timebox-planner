@@ -1,3 +1,5 @@
+import { dayDifference } from './journeys'
+import { journeyOnDay } from './journeys'
 import { CapacityLedger, fmtHours } from './capacity'
 import { WeekCapacityLedger } from './weekCapacity'
 import { minFutureStart } from './capacityTime'
@@ -6,12 +8,13 @@ import { reserveHabits } from './habitSchedule'
 import { rankedPriorities } from './completedPriorities'
 import { effectiveGoalId } from './priorityHierarchy'
 import { blockGoalId } from './goalNumbers'
+import { rootGoalId } from './parentAllocation'
 import { defaultTarget, monthRange, shiftMonth } from './goalTerms'
 import { locatedGoals, type LocatedGoal } from './subgoalVisibility'
 import { isSkipDay } from './skipDays'
 import { overlap } from './places'
 import { tripOn } from './trips'
-import { addDays, daysInMonth, getDay, todayKey, uid, weekStartKey } from './time'
+import { addDays, daysInMonth, getDay, todayKey, weekStartKey } from './time'
 import type { GoalItem, PlannerData, TermNear, TermPlan, TermReservation, TimeBlock } from './types'
 
 const floor30 = (n: number) => Math.max(0, Math.floor((n + 0.000001) / 30) * 30)
@@ -76,11 +79,13 @@ export function termCandidates(data: PlannerData, today = todayKey()): LocatedGo
   const idx = index(data)
   const list = [...idx.goals.values()].filter((l) => {
     if (l.scope === 'day' || l.goal.done) return false
+    // Only top-level parent goals can be timeboxed across a term; sub-goals auto-allocate inside their parent.
+    if (l.goal.parentId && idx.goals.has(l.goal.parentId)) return false
     if (l.goal.termPlan) return true
     if (l.scope === 'year') {
       return l.key >= today.slice(0, 4) || (!!l.goal.targetMonth && l.goal.targetMonth >= today.slice(0, 7))
     }
-    return !l.goal.parentId || !idx.goals.has(l.goal.parentId)
+    return true
   })
   const order = orderedTermGoals(data, list.map((l) => l.goal.id), today)
   return order.map((id) => idx.goals.get(id)!)
@@ -184,6 +189,11 @@ function rewriteGoals(data: PlannerData, plans: Map<string, TermPlan | undefined
   return { ...data, years: mapPages(data.years), months: mapPages(data.months), weeks: mapPages(data.weeks) }
 }
 
+/** Stable across devices, so concurrent promotions create the same boxes. */
+export function termBoxId(goalId: string, date: string, start: number, duration: number): string {
+  return 'term-' + encodeURIComponent(goalId) + '-' + date + '-' + start + '-' + duration
+}
+
 export type TermSelection = { id: string; hours?: number }
 
 type Day = {
@@ -206,7 +216,8 @@ export function planEntireTerm(
   const requested = new Map<string, TermPlan>()
 
   for (const { goal } of idx.goals.values()) if (goal.termPlan) requested.set(goal.id, goal.termPlan)
-  for (const s of selections) {
+  const normalizedSelections = selections.map((s) => ({ ...s, id: rootGoalId(data, s.id) }))
+  for (const s of normalizedSelections) {
     const g = idx.goals.get(s.id)?.goal
     if (!g || g.done) continue
     const hours = s.hours !== undefined && Number.isFinite(s.hours) && s.hours >= 0 ? s.hours : defaultTermHours(data, s.id, today)
@@ -219,7 +230,7 @@ export function planEntireTerm(
     })
   }
 
-  const selected = new Set(selections.map((s) => s.id))
+  const selected = new Set(normalizedSelections.map((s) => s.id))
   // Selecting a parent replaces separate plans for its sub-goals, and selecting a child
   // of an already planned parent is not expected; the parent wins to avoid double booking.
   for (const id of [...requested.keys()]) {
@@ -272,9 +283,11 @@ export function planEntireTerm(
     const stored = getDay(applyRecurring(base, date), date)
     const blocks = [...stored.blocks]
     const trip = tripOn(base, date)
-    for (const item of trip?.plan?.itinerary ?? []) {
-      if (trip && item.date === date && item.kind !== 'free' && !blocks.some((b) => b.id === 'trip-' + trip.id + '-' + item.id)) {
-        blocks.push({ id: 'trip-' + trip.id + '-' + item.id, title: item.title, startMinutes: item.startMinutes, durationMinutes: item.durationMinutes, color: 'ink', done: false, priority: true })
+    for (const original of trip?.plan?.itinerary ?? []) {
+      const item = journeyOnDay(original, date)
+      const id = trip && item ? 'trip-' + trip.id + '-' + original.id + (item.date !== original.date ? '-part-' + (dayDifference(original.date, date) + 1) : '') : ''
+      if (trip && item && item.kind !== 'free' && !blocks.some((b) => b.id === id)) {
+        blocks.push({ id, title: item.title, startMinutes: item.startMinutes, durationMinutes: item.durationMinutes, color: 'ink', done: false, priority: true })
       }
     }
     const slots: number[] = []
@@ -454,7 +467,7 @@ export function planEntireTerm(
           i++
           while (i < slots.length && slots[i] === start + duration && duration < 120) { duration += 30; i++ }
           list.push({
-            id: uid(), title: goal.text, startMinutes: start, durationMinutes: duration,
+            id: termBoxId(id, date, start, duration), title: goal.text, startMinutes: start, durationMinutes: duration,
             color: 'teal', done: false, priority: goal.priority === 'high',
             goalId: id, termGoalId: id,
             ...(cat ? { categoryId: cat } : {}),
@@ -562,7 +575,14 @@ export function planEntireTerm(
   }
 
   days = { ...days }
+  const usedIds = new Set(Object.values(days).flatMap((day) => day.blocks.map((b) => b.id)))
   for (const [date, blocks] of created) {
+    for (const block of blocks) {
+      const original = block.id
+      let n = 2
+      while (usedIds.has(block.id)) block.id = original + '-' + n++
+      usedIds.add(block.id)
+    }
     const withRec = applyRecurring({ ...base, days }, date)
     const page = getDay(withRec, date)
     days[date] = { ...page, blocks: [...page.blocks, ...blocks].sort((a, b) => a.startMinutes - b.startMinutes) }
@@ -585,7 +605,7 @@ export function removeTermPlan(data: PlannerData, id: string, now = new Date()):
 function triggerSignature(data: PlannerData): string {
   const goals = locatedGoals(data).map((l) => [
     l.goal.id, l.goal.done, l.goal.parentId ?? '', l.goal.targetMonth ?? '', l.goal.term ?? '', l.goal.priority ?? '',
-    !!l.goal.termPlan,
+    l.goal.termPlan?.totalMinutes ?? 0, l.goal.termPlan?.queuedMinutes ?? 0, l.goal.termPlan?.targetMonth ?? '',
   ])
   const blocks: string[] = []
   for (const [date, day] of Object.entries(data.days)) for (const b of day.blocks) {
@@ -611,16 +631,38 @@ function triggerSignature(data: PlannerData): string {
 }
 
 /** Reallocate after local changes that free or change capacity. Returns the same object if unchanged. */
-export function autoReallocateTerms(previous: PlannerData, next: PlannerData, now = new Date()): { data: PlannerData; message?: string } {
+function conflictingTermBoxes(data: PlannerData, now: Date): boolean {
+  const today = todayKey(now)
+  const seen = new Set<string>()
+  for (const [date, day] of Object.entries(data.days)) {
+    if (date < today) continue
+    for (const b of day.blocks) {
+      if (!b.termGoalId || b.done) continue
+      if (seen.has(b.id)) return true
+      seen.add(b.id)
+      if (date === today && b.startMinutes < now.getHours() * 60 + now.getMinutes()) continue
+      if (day.blocks.some((o) => o !== b && !o.travel?.auto && !(o.portable && !o.termGoalId) && overlap(b, o))) return true
+    }
+  }
+  return false
+}
+
+/**
+ * derived: the change came from sync or undo/redo. Those states already contain any
+ * adjustment to a goal's total hours, so missing boxes must not reduce the total again.
+ */
+export function autoReallocateTerms(previous: PlannerData, next: PlannerData, now = new Date(), derived = false): { data: PlannerData; message?: string } {
   if (previous === next) return { data: next }
   const beforeGoals = locatedGoals(previous)
   const afterGoals = locatedGoals(next)
   if (!beforeGoals.some((l) => l.goal.termPlan) && !afterGoals.some((l) => l.goal.termPlan)) return { data: next }
 
+  const conflict = derived && conflictingTermBoxes(next, now)
   const cheap = previous.years !== next.years || previous.months !== next.months || previous.weeks !== next.weeks ||
-    previous.days !== next.days || previous.settings !== next.settings
-  if (!cheap) return { data: next }
-  if (triggerSignature(previous) === triggerSignature(next)) return { data: next }
+    previous.days !== next.days || previous.settings !== next.settings || (derived && previous.trips !== next.trips)
+  if (!cheap && !conflict) return { data: next }
+  if (!conflict && triggerSignature(previous) === triggerSignature(next) &&
+      !(derived && JSON.stringify(previous.trips ?? null) !== JSON.stringify(next.trips ?? null))) return { data: next }
 
   const today = todayKey(now)
   let input = next
@@ -631,7 +673,7 @@ export function autoReallocateTerms(previous: PlannerData, next: PlannerData, no
   // Its capacity becomes available to queued goals.
   const removed = new Map<string, number>()
   const beforeDone = new Map(beforeGoals.map((l) => [l.goal.id, l.goal.done]))
-  for (const [date, day] of Object.entries(previous.days)) for (const b of day.blocks) {
+  for (const [date, day] of (derived ? [] : Object.entries(previous.days))) for (const b of day.blocks) {
     if (b.termGoalId && !b.done && date >= today && !existing.has(b.id)) {
       const g = afterGoals.find((l) => l.goal.id === b.termGoalId)?.goal
       if (g?.termPlan && !g.done && !beforeDone.get(g.id)) removed.set(g.id, (removed.get(g.id) ?? 0) + b.durationMinutes)

@@ -1,3 +1,4 @@
+import { transitAt } from '../tripLocation'
 import { awayPlace, locationAt } from '../tripLocation'
 import { tripOn } from '../trips'
 import { useEffect, useRef, useState } from 'react'
@@ -20,6 +21,8 @@ export function BlockPlaceChip({ data, block, date }: { data: PlannerData; block
   }
   const places = resolver(data)
   const explicit = places.valid(block.placeId)
+  const transit = date && !explicit ? transitAt(data, date, block.startMinutes) : undefined
+  if (transit) return <PlaceChip data={data} name={'In transit: ' + transit.from + ' → ' + transit.to + (block.portable ? ' · portable' : '')} />
   const trip = block.tripId ? data.trips?.items.find((t) => t.id === block.tripId) : date ? tripOn(data, date) : undefined
   const carriedId = date ? locationAt(data, date, block.startMinutes) : undefined
   const carried = carriedId ? data.places?.items.find((p) => p.id === carriedId)?.name : undefined

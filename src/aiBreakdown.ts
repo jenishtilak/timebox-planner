@@ -2,6 +2,7 @@ import { chatNemotronJson, AiError } from './nvidia'
 import { addDays, addMonths, monthKey, weekStartKey } from './time'
 import type { GoalItem, GoalPriority, PlannerData } from './types'
 import { hasChat, promptFits, recentChat } from './chatContext'
+import { spreadBreakdownItems, termMonthsList } from './termCoverage'
 
 export type BreakScope = 'year' | 'month' | 'week'
 
@@ -25,6 +26,8 @@ export type BreakdownDraft = {
   destination: 'week' | 'dump'
   /** Number of recent chat messages sent to the AI. */
   chatMessages?: number
+  /** Note when post-processing spread steps across the full term. */
+  spreadNote?: string
 }
 
 let counter = 0
@@ -111,14 +114,22 @@ export async function suggestGoalBreakdown(
     }
     raw = { subgoals: items }
   } else {
+    const startMonth = monthKey(anchor)
+    const termMonths = scope === 'year' ? termMonthsList(startMonth, parent.targetMonth) : []
     const targetRule =
       scope === 'year'
-        ? 'targetMonth as YYYY-MM within ' + year + (parent.targetMonth ? ', not after ' + parent.targetMonth : '')
+        ? (termMonths.length >= 2
+          ? 'targetMonth as YYYY-MM spanning the full term from ' + startMonth + ' through ' + parent.targetMonth + ' (' + termMonths.join(', ') + '). ' +
+            'You MUST cover the entire term up to ' + parent.targetMonth + ' (do not finish months early), leaving roughly 10% of the time as final review/buffer in ' + parent.targetMonth
+          : 'targetMonth as YYYY-MM within ' + year + (parent.targetMonth ? ', not after ' + parent.targetMonth : ''))
         : scope === 'month'
           ? 'targetWeek as the Monday date YYYY-MM-DD of a week in ' + monthKey(anchor) + ' (Mondays: ' + weeksOfMonth(monthKey(anchor)).join(', ') + ')'
           : 'no target needed'
+    const countRule = scope === 'year' && termMonths.length >= 6
+      ? '3 to ' + Math.min(12, termMonths.length) + ' smaller milestones or sub-goals'
+      : '3 to 6 smaller milestones or sub-goals'
     let system =
-      'You break one large goal into 3 to 6 smaller milestones or sub-goals, in order. Reply with JSON only: ' +
+      'You break one large goal into ' + countRule + ', in order. Reply with JSON only: ' +
       '{"subgoals":[{"text":"","estimatedHours":2,"targetMonth":"","targetWeek":""}]}. ' +
       'Use ' + targetRule + '. estimatedHours is a realistic number. Keep each text under 90 characters.' +
       (parent.brief ? ' Goal brief: ' + parent.brief.slice(0, 500) : '')
@@ -127,7 +138,9 @@ export async function suggestGoalBreakdown(
       level: scope,
       category: data.categories.find((c) => c.id === parent.categoryId)?.name,
       priority: priorityOf(parent),
+      startMonth: scope === 'year' ? startMonth : undefined,
       targetMonth: parent.targetMonth,
+      termMonths: termMonths.length >= 2 ? termMonths : undefined,
       estimatedHours: parent.estimatedHours,
       today: anchor,
     }
@@ -179,7 +192,9 @@ export async function suggestGoalBreakdown(
     let target = ''
     if (scope === 'year') {
       const t = String(item.targetMonth ?? '').trim()
-      target = /^\d{4}-\d{2}$/.test(t) && t.slice(0, 4) === year ? t : parent.targetMonth ?? monthKey(anchor)
+      const startMonth = monthKey(anchor)
+      const validTerm = /^\d{4}-\d{2}$/.test(t) && (parent.targetMonth ? (t >= startMonth && t <= parent.targetMonth) : t.slice(0, 4) === year)
+      target = validTerm ? t : parent.targetMonth ?? startMonth
       if (parent.targetMonth && target > parent.targetMonth) target = parent.targetMonth
     } else if (scope === 'month') {
       const t = String(item.targetWeek ?? '').trim()
@@ -188,9 +203,19 @@ export async function suggestGoalBreakdown(
     }
     counter += 1
     items.push({ key: 'sg-' + counter, text, estimatedHours: cleanHours(item.estimatedHours, 2), target, include: true })
-    if (items.length >= 8) break
+    if (items.length >= 14) break
   }
   if (items.length === 0) throw new AiError('The AI did not suggest any sub-goals.')
+  if (scope === 'year' && parent.targetMonth) {
+    const spread = spreadBreakdownItems(data, parent, anchor, items)
+    if (spread.spread) {
+      return {
+        scope, parent, anchor, items: spread.items, destination: 'week',
+        ...(chatCount ? { chatMessages: chatCount } : {}),
+        ...(spread.note ? { spreadNote: spread.note } : {}),
+      }
+    }
+  }
   return { scope, parent, anchor, items, destination: 'week', ...(chatCount ? { chatMessages: chatCount } : {}) }
 }
 

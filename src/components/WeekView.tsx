@@ -1,3 +1,4 @@
+import { JourneyBadge } from './JourneyBadge'
 import { ParentAllocations } from './ParentAllocations'
 import { BookedPeriodGoals } from './BookedPeriods'
 import { topPrioritySlots, topPriorityCount } from '../prioritySlots'
@@ -98,6 +99,7 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
                         <strong><BlockGoalNumber block={block} date={day} />{block.title}</strong>
                         <BlockPlaceChip data={data} block={block} date={day} />
                         <ParentAllocations date={day} boxId={block.id} />
+                        <JourneyBadge block={block} />
                         <span className="day-box-edit">Edit</span>
                       </button>
                     </li>

@@ -185,11 +185,11 @@ const segs = (d: PlannerData, date: string, id: string) =>
   assert.equal(Object.values(next.days).flatMap((x) => x.blocks).length, 2)
 }
 
-// A sub-goal without any parent box falls back to its own box.
+// Selecting a sub-goal redirects timeboxing to its top-level parent goal.
 {
   const d = fixture()
   const p = buildWorkspacePlan(d, { kind: 'today' }, ['a'], {}, now(), 'local')
-  assert.ok(p.boxes.some((b) => b.fresh && b.node === 'a'))
+  assert.ok(p.boxes.some((b) => b.fresh && b.node === 'y'))
   put(d, '2027-01-05', box('parent', 'y', 60))
   queue(d, mon, ['a', 'b', 'c'])
   const shared = buildWorkspacePlan({ ...d }, { kind: 'week' }, ['b'], {}, now(), 'local')

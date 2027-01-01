@@ -1,5 +1,6 @@
 import { syncAutoPriorities } from './autoPriorities'
-import { parentAllocations } from './parentAllocation'
+import { parentAllocations, rootGoalId } from './parentAllocation'
+import { needsTermSpread, spreadStepsToTarget, termMonthsList } from './termCoverage'
 import { isDateKey } from './skipDays'
 import { CapacityLedger, fmtHours } from './capacity'
 import { isPastTime, minFutureStart } from './capacityTime'
@@ -240,21 +241,20 @@ export function workspaceCandidates(data: PlannerData, scope: WorkspaceScope, no
     if (l.level === 'week') return weeks.has(l.period)
     return dates.includes(l.period)
   }
-  const addGoal = (id: string, auto = false) => {
+  const addGoal = (rawId: string, auto = false) => {
+    const id = rootGoalId(data, rawId)
     const l = idx.goals.get(id)
     if (!l || l.goal.done) return
+    // Only top-level parent goals are listed and selectable for timeboxing; sub-goals auto-allocate inside their parent.
+    if (l.goal.parentId && idx.goals.has(l.goal.parentId)) return
     const old = result.get(id)
-    if (old) { old.auto ||= auto; return }
-    let priority = l.goal.priority
-    if (!priority) for (const a of idx.ancestors(id)) {
-      const p = idx.goals.get(a)?.goal.priority
-      if (p) { priority = p; break }
-    }
+    if (old) { old.auto ||= auto; old.relevant ||= relevantFor(rawId) || auto; return }
+    const priority = l.goal.priority
     result.set(id, {
       id, title: l.goal.text, level: l.level, period: l.period,
-      parentId: l.goal.parentId, priority: priority ?? 'medium', auto,
+      priority: priority ?? 'medium', auto,
       unplanned: planned.get(planningKey.goal(id)) ?? false,
-      relevant: relevantFor(id) || auto,
+      relevant: relevantFor(id) || relevantFor(rawId) || auto,
     })
   }
 
@@ -266,8 +266,9 @@ export function workspaceCandidates(data: PlannerData, scope: WorkspaceScope, no
     if (!relevant) continue
     const goalId = n.item.autoGoalId ?? effectiveGoalId(data, n)
     if (goalId && idx.goals.has(goalId)) {
-      addGoal(goalId, !!n.item.autoGoalId)
-      const c = result.get(goalId)
+      const topId = rootGoalId(data, goalId)
+      addGoal(topId, !!n.item.autoGoalId)
+      const c = result.get(topId)
       if (c) c.relevant = true
     } else {
       const id = 'priority:timebox:' + n.scope + ':' + n.key + ':' + n.item.id
@@ -419,8 +420,9 @@ export function buildWorkspacePlan(
   const dates = activeScopeDates(scope, now)
   const scopeMonths = [...new Set(dates.map(monthKey))]
   const candidates = new Map(workspaceCandidates(data, scope, now).map((c) => [c.id, c]))
-  const roots = [...new Set(selected)].filter((id) =>
-    candidates.has(id) && !idx.ancestors(id).some((a) => selected.includes(a)))
+  const normalizedSelected = [...new Set(selected.map((id) => idx.goals.has(id) ? rootGoalId(data, id) : id))]
+  const roots = normalizedSelected.filter((id) =>
+    candidates.has(id) && !idx.ancestors(id).some((a) => normalizedSelected.includes(a)))
   roots.sort((a, b) => rank[candidates.get(a)!.priority] - rank[candidates.get(b)!.priority])
 
   const blocks = linkedBlocks(data)
@@ -724,6 +726,13 @@ export function buildWorkspacePlan(
       if (goal.estimatedHours && suggestions.length) {
         const target = round30(goal.estimatedHours) - directBooked(year.id)
         suggestions = scaleSuggestions(suggestions, Math.max(0, target))
+      }
+      if (ideas.breakdowns?.[year.id]?.length && goal.targetMonth && suggestions.length && needsTermSpread(suggestions, currentMonth, goal.targetMonth)) {
+        const spread = spreadStepsToTarget(data, goal, currentMonth, suggestions, { now })
+        if (spread.spread) {
+          suggestions = spread.items
+          if (spread.note) notes.push(goal.text + ': ' + spread.note)
+        }
       }
     } else if (ideas.wholeGoals !== undefined && !ideas.wholeGoals.includes(year.id)) {
       // Reuse existing children only.
@@ -1082,8 +1091,9 @@ const obj = (v: unknown): Record<string, unknown> => v && typeof v === 'object' 
 export function workspaceAiContext(data: PlannerData, scope: WorkspaceScope, selected: string[], now = new Date(), wholeGoals: string[] = []) {
   const idx = makeIndex(data)
   const candidates = new Map(workspaceCandidates(data, scope, now).map((c) => [c.id, c]))
-  return [...new Set(selected)].flatMap((id) => {
-    if (idx.ancestors(id).some((a) => selected.includes(a))) return []
+  const norm = [...new Set(selected.map((id) => idx.goals.has(id) ? rootGoalId(data, id) : id))]
+  return norm.flatMap((id) => {
+    if (idx.ancestors(id).some((a) => norm.includes(a))) return []
     const c = candidates.get(id)
     if (!c) return []
     const g = idx.goals.get(id)?.goal
@@ -1097,6 +1107,7 @@ export function workspaceAiContext(data: PlannerData, scope: WorkspaceScope, sel
     return [{
       id, title: c.title, level: c.level, period: c.period, needsBreakdown,
       targetMonth: g?.targetMonth ?? (c.level === 'year' ? c.period + '-12' : undefined),
+      termMonths: c.level === 'year' && g?.targetMonth ? termMonthsList(monthKey(todayKey(now)), g.targetMonth) : undefined,
       unplannedMonths: c.level === 'year' ? c.unplannedMonths : undefined,
       estimatedHours: g?.estimatedHours,
       brief: g?.brief?.slice(0, 1200),
@@ -1126,7 +1137,7 @@ export async function generateWorkspacePlan(input: {
   if (!context.length) throw new AiError('Select at least one goal or priority.')
   const system =
     'You plan a user’s goals. Reply with JSON only: {"breakdowns":[{"goalId":"","subgoals":[{"text":"","hours":2,"targetMonth":"YYYY-MM","weeklySteps":["",""]}]}],"preferences":[{"goalId":"","time":"morning|afternoon|evening","hours":1}]}. ' +
-    'For each goal with needsBreakdown true, create 1 to 6 ordered monthly sub-goals from now through its targetMonth, and suggest weeklySteps for each. ' +
+    'For each goal with needsBreakdown true, create ordered monthly sub-goals covering the ENTIRE term from now through its targetMonth (use termMonths; do not finish months early, and keep roughly 10% buffer/final review in targetMonth), and suggest weeklySteps for each. ' +
     'If it already has children, suggest only the missing work; never repeat existing children. Use goals’ briefs and chat; the latest user statement takes precedence. ' +
     'preferences are optional, but give hours for priorities or short tasks without estimates. Do not change existing goals.'
   const ideas: CascadeIdeas = { breakdowns: {}, preferences: {} }
@@ -1181,7 +1192,7 @@ export async function generateWorkspacePlan(input: {
           ...(typeof s.targetMonth === 'string' && /^\d{4}-\d{2}$/.test(s.targetMonth) ? { targetMonth: s.targetMonth } : {}),
           weeklySteps: Array.isArray(s.weeklySteps) ? s.weeklySteps.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim().slice(0, 140)).slice(0, 8) : [],
         })
-        if (list.length >= 8) break
+        if (list.length >= 14) break
       }
       ideas.breakdowns![id] = list
     }
@@ -1449,4 +1460,33 @@ export function workspaceTreeHours(plan: WorkspacePlan, id: string): { allocated
   const childTotal = sum(children.map((c) => workspaceTreeHours(plan, c.id).allocated))
   const allocated = root.fresh ? root.minutes : Math.max(root.minutes, childTotal, boxed && !childTotal ? boxed : 0)
   return { allocated, boxed }
+}
+
+/** Re-spread any year goal's fresh monthly sub-goals in a WorkspacePlan across the full term up to targetMonth. */
+export function spreadWorkspacePlanToTarget(data: PlannerData, plan: WorkspacePlan, now = new Date()): WorkspacePlan {
+  const idx = makeIndex(data)
+  const currentMonth = monthKey(todayKey(now))
+  const breakdowns: Record<string, Suggestion[]> = {}
+  const wholeGoals: string[] = []
+  let any = false
+  for (const rootId of plan.roots) {
+    const l = idx.goals.get(rootId)
+    if (!l || l.level !== 'year' || !l.goal.targetMonth) continue
+    if (termMonthsList(currentMonth, l.goal.targetMonth).length < 2) continue
+    const monthNodes = plan.nodes.filter((n) => n.parent === rootId && n.level === 'month' && n.include && !n.done)
+    if (!monthNodes.length) continue
+    const steps: Suggestion[] = monthNodes.map((n) => ({
+      text: n.title,
+      hours: Math.max(0.5, n.minutes / 60),
+      targetMonth: n.period,
+    }))
+    const spread = spreadStepsToTarget(data, l.goal, currentMonth, steps, { force: true, now })
+    if (spread.spread) {
+      breakdowns[rootId] = spread.items
+      wholeGoals.push(rootId)
+      any = true
+    }
+  }
+  if (!any) return plan
+  return buildWorkspacePlan(data, plan.scope, plan.roots, { breakdowns, wholeGoals }, now, plan.mode)
 }

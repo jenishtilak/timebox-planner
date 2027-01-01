@@ -371,7 +371,8 @@ export function travelTransitions(data: PlannerData, blocks: PlaceBlock[], resol
     if (block.travel) {
       const leg = (block as PlaceBlock & { tripLeg?: string }).tripLeg
       // A later trip may start somewhere other than the place where an earlier journey ended.
-      if (leg && previous && previous.place !== block.travel.from && block.travel.from) {
+      const continuation = ((block as PlaceBlock & { journey?: { part: number } }).journey?.part ?? 1) > 1
+      if (leg && !continuation && previous && previous.place !== block.travel.from && block.travel.from) {
         const minutes = travelMinutes(data, previous.place, block.travel.from)
         if (minutes > 0) {
           const start = block.startMinutes - minutes

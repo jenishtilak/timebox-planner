@@ -4,6 +4,7 @@ import { locatedGoals } from '../subgoalVisibility'
 import { formatDayLabel, formatMonthLabel, formatWeekLabelShort, monthKey, weekStartKey } from '../time'
 import { fmtHours } from '../capacity'
 import { GoalNumber } from './GoalNumber'
+import { goalDescendants } from '../priorityHierarchy'
 
 export function BookedTimes({ goalId }: { goalId: string }) {
   const { data, openDay } = usePlanner()
@@ -37,8 +38,10 @@ export function BookedTimes({ goalId }: { goalId: string }) {
 export function BookedPeriodGoals({ scope }: { scope: BookedPeriod['scope'] }) {
   const { data, date, setDate, setView } = usePlanner()
   const key = scope === 'month' ? monthKey(date) : scope === 'week' ? weekStartKey(date) : date
+  const rank = { year: 0, month: 1, week: 2, day: 3 } as const
   const items = locatedGoals(data).flatMap((l) => {
     if (!l.goal.parentId) return []
+    if (rank[l.scope] < rank[scope] && goalDescendants(data, l.goal.id).length > 0) return []
     if (scope !== 'day' && (l.scope !== scope || l.key === key)) return []
     const boxes = bookedBoxes(data, l.goal.id, scope !== 'day').filter((b) =>
       scope === 'day' ? b.date === key : scope === 'week' ? weekStartKey(b.date) === key : monthKey(b.date) === key)

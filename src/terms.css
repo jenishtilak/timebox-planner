@@ -53,3 +53,7 @@
 .term-list { grid-template-columns: minmax(0, 1fr); }
 .term-table-wrap { max-width: 100%; -webkit-overflow-scrolling: touch; }
 .term-queue { overflow-wrap: anywhere; }
+
+.journey-badge { display: block; grid-column: 1 / -1; font-size: 12px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; margin-top: 4px; }
+.trip-arrival { grid-column: 1 / -1; margin: 0; }
+.journey-parts { margin: 8px 0; padding-left: 20px; }

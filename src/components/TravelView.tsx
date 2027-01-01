@@ -1,3 +1,4 @@
+import { durationLabel, endOfJourney, lastJourneyDay, MAX_JOURNEY_MINUTES } from '../journeys'
 import { defaultTripPlace, journeyDuration, locationAt, returnPlace, tripRouteLabel } from '../tripLocation'
 import { AiTweakChat } from './AiTweakChat'
 import { groupItems, ungroup } from '../aiTweak'
@@ -8,7 +9,7 @@ import { planTrip } from '../aiTripPlan'
 import { allGoals } from '../capacity'
 import { usePlanner } from '../PlannerContext'
 import { addDays, formatDayLabel, formatMinutes, todayKey, uid } from '../time'
-import { applyTripPlan, deleteTrip, saveTripWithJourneys, setTripStatus, goalPortable, habitPortable, nearestSlot, tripDates, tripOn, upsertTrip } from '../trips'
+import { validDate, applyTripPlan, deleteTrip, saveTripWithJourneys, setTripStatus, goalPortable, habitPortable, nearestSlot, tripDates, tripOn, upsertTrip } from '../trips'
 import type { Trip, TripItem, TripPlan, TripStatus } from '../types'
 import './travel.css'
 
@@ -19,6 +20,17 @@ const parseInputTime = (value: string): number | undefined => {
   const [h, m] = value.split(':').map(Number)
   return h! * 60 + m!
 }
+const itineraryEnd = (i: TripItem) => {
+  if (i.startMinutes + i.durationMinutes <= 1440) return formatMinutes(i.startMinutes + i.durationMinutes)
+  const end = endOfJourney(i.date, i.startMinutes, i.durationMinutes)
+  return formatDayLabel(end.date) + ', ' + formatMinutes(end.startMinutes) + ' (' + durationLabel(i.durationMinutes) + ' total)'
+}
+function ArrivalNote({ date, start, duration, kind }: { date: string; start?: number; duration: number; kind: 'outbound' | 'return' }) {
+  if (!validDate(date) || start === undefined || !Number.isInteger(start) || !Number.isInteger(duration) || duration <= 0 || duration > MAX_JOURNEY_MINUTES || start + duration <= 1440) return null
+  const end = endOfJourney(date, start, duration)
+  return <p className="fine-print trip-arrival" data-journey-arrival={kind}>{kind === 'return' ? 'Return arrives ' : 'Arrives '}{formatDayLabel(end.date)} at {formatMinutes(end.startMinutes)}. Linked travel boxes will span each day.</p>
+}
+
 const time = (m: number) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
 
 export function TravelView() {
@@ -109,6 +121,21 @@ export function TravelView() {
     const trip = { ...editing, title: editing.title.trim(), from: editing.from.trim(), to: editing.to.trim(), purpose: editing.purpose.trim(), notes: editing.notes.trim() }
     if (!trip.title || !trip.from || !trip.to) { setError('Enter a title, starting place and destination.'); return }
     if (trip.from.toLowerCase() === trip.to.toLowerCase()) { setError('The starting place and destination must be different.'); return }
+    const validDuration = (n: number) => Number.isInteger(n) && n > 0 && n <= MAX_JOURNEY_MINUTES
+    if (validDate(trip.startDate) && Number.isInteger(trip.departureMinutes)) {
+      const outDuration = trip.journeyMinutes ?? journeyDuration(data, trip.from, trip.to)
+      if (validDuration(outDuration)) {
+        const last = lastJourneyDay(trip.startDate, trip.departureMinutes!, outDuration)
+        if (!trip.returnTrip && last > trip.endDate) trip.endDate = last
+      }
+    }
+    if (trip.returnTrip && validDate(trip.returnTrip.date)) {
+      const b = trip.returnTrip
+      const backDuration = b.minutes ?? journeyDuration(data, trip.to, returnPlace(trip))
+      if (validDuration(backDuration) && Number.isInteger(b.startMinutes) && b.startMinutes + backDuration > 1440) {
+        trip.endDate = lastJourneyDay(b.date, b.startMinutes, backDuration)
+      }
+    }
     if (!trip.startDate || !trip.endDate || trip.endDate < trip.startDate) { setError('The end date must be on or after the start date.'); return }
     if (tripDates(trip).length === 0 || addDays(trip.startDate, tripDates(trip).length - 1) < trip.endDate) { setError('Choose a trip of up to 60 days.'); return }
     if (trip.departureMinutes === undefined || !Number.isInteger(trip.departureMinutes)) { setError('Enter a departure time.'); return }
@@ -277,7 +304,7 @@ export function TravelView() {
                       <ul className="trip-list">
                         {items.map((i) => (
                           <li key={i.id} className={'trip-item kind-' + i.kind}>
-                            <div><strong>{i.title}</strong><small>{formatMinutes(i.startMinutes)} – {formatMinutes(i.startMinutes + i.durationMinutes)} · {KIND[i.kind]}</small><span className="card-place-tags"><PlaceChip data={data} name={i.kind === 'travel' ? (i.from || trip.from) + ' → ' + (i.to || trip.to) : i.place || trip.to} /></span></div>
+                            <div><strong>{i.title}</strong><small>{formatMinutes(i.startMinutes)} – {itineraryEnd(i)} · {KIND[i.kind]}</small><span className="card-place-tags"><PlaceChip data={data} name={i.kind === 'travel' ? (i.from || trip.from) + ' → ' + (i.to || trip.to) : i.place || trip.to} /></span></div>
                           </li>
                         ))}
                       </ul>
@@ -347,9 +374,10 @@ export function TravelView() {
                 <label className="field"><span>Departure time</span><input required type="time" aria-label="Departure time"
                   value={editing.departureMinutes === undefined ? '' : time(editing.departureMinutes)}
                   onChange={(e) => setEditing({ ...editing, departureMinutes: parseInputTime(e.target.value) })} /></label>
-                <label className="field"><span>Outbound duration (minutes)</span><input required type="number" min={1} max={1440} aria-label="Outbound duration (minutes)"
+                <label className="field"><span>Outbound duration (minutes)</span><input required type="number" min={1} max={MAX_JOURNEY_MINUTES} aria-label="Outbound duration (minutes)"
                   value={Number.isNaN(editing.journeyMinutes) ? '' : editing.journeyMinutes ?? journeyDuration(data, editing.from, editing.to)}
                   onChange={(e) => setEditing({ ...editing, journeyMinutes: e.target.value === '' ? NaN : Number(e.target.value) })} /></label>
+                <ArrivalNote date={editing.startDate} start={editing.departureMinutes} duration={editing.journeyMinutes ?? journeyDuration(data, editing.from, editing.to)} kind="outbound" />
                 {!editing.returnTrip ? <label className="field"><span>End date</span><input required type="date" min={editing.startDate} value={editing.endDate} onChange={(e) => setEditing({ ...editing, endDate: e.target.value })} /></label> : null}
                 <label className="trip-check trip-return-toggle">
                   <input type="checkbox" role="switch" aria-label="Return trip" checked={!!editing.returnTrip} onChange={(e) => {
@@ -372,9 +400,10 @@ export function TravelView() {
                     <label className="field"><span>Return time</span><input required type="time" aria-label="Return time"
                       value={Number.isNaN(editing.returnTrip.startMinutes) ? '' : time(editing.returnTrip.startMinutes)}
                       onChange={(e) => setEditing({ ...editing, returnTrip: { ...editing.returnTrip!, startMinutes: parseInputTime(e.target.value) ?? NaN } })} /></label>
-                    <label className="field"><span>Return duration (minutes)</span><input required type="number" min={1} max={1440} aria-label="Return duration (minutes)"
+                    <label className="field"><span>Return duration (minutes)</span><input required type="number" min={1} max={MAX_JOURNEY_MINUTES} aria-label="Return duration (minutes)"
                       value={Number.isNaN(editing.returnTrip.minutes) ? '' : editing.returnTrip.minutes ?? journeyDuration(data, editing.to, returnPlace(editing))}
                       onChange={(e) => setEditing({ ...editing, returnTrip: { ...editing.returnTrip!, minutes: e.target.value === '' ? NaN : Number(e.target.value) } })} /></label>
+                    <ArrivalNote date={editing.returnTrip.date} start={editing.returnTrip.startMinutes} duration={editing.returnTrip.minutes ?? journeyDuration(data, editing.to, returnPlace(editing))} kind="return" />
                     <TravelPlaceField label="Return to" field="Return to (optional)" value={returnPlace(editing)}
                       onChange={(name) => setEditing((current) => current?.returnTrip ? { ...current, returnTrip: { ...current.returnTrip, to: name } } : current)} />
                   </>
@@ -437,7 +466,7 @@ export function TravelView() {
                             <input type="checkbox" aria-label={'Include ' + i.title + ' on ' + d} checked={!excluded.has(i.id)} onChange={() => toggle(i.id)} />
                             <span className="trip-item-body">
                               <strong>{i.title}</strong>
-                              <small>{formatMinutes(i.startMinutes)} – {formatMinutes(i.startMinutes + i.durationMinutes)} · {KIND[i.kind]}</small><span className="card-place-tags"><PlaceChip data={data} name={i.kind === 'travel' ? (i.from || trip.from) + ' → ' + (i.to || trip.to) : i.place || trip.to} /></span>
+                              <small>{formatMinutes(i.startMinutes)} – {itineraryEnd(i)} · {KIND[i.kind]}</small><span className="card-place-tags"><PlaceChip data={data} name={i.kind === 'travel' ? (i.from || trip.from) + ' → ' + (i.to || trip.to) : i.place || trip.to} /></span>
                             </span>
                           </label>
                         </li>
@@ -583,7 +612,7 @@ export function QuickTravel({ blockId, onClose }: { blockId: string; onClose: ()
           const [h, m] = e.target.value.split(':').map(Number)
           if (Number.isFinite(h) && Number.isFinite(m)) setStart(h * 60 + m)
         }} /></label>
-        <label className="field"><span>Travel minutes</span><input required type="number" min={1} max={720} step={1} value={duration} onChange={(e) => setDuration(Number(e.target.value))} /></label>
+        <label className="field"><span>Travel minutes</span><input required type="number" min={1} max={MAX_JOURNEY_MINUTES} step={1} value={duration} onChange={(e) => setDuration(Number(e.target.value))} /></label>
       </div>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
       <div className="travel-actions">

@@ -56,7 +56,7 @@ function setGoal(d: PlannerData, fn: (goals: PlannerData['weeks'][string]['goals
 }
 
 const start = sync(fixture())
-assert.deepEqual(new Set(goals(active(start, 'month'))), new Set(['year', 'old', 'low', 'high']))
+assert.deepEqual(new Set(goals(active(start, 'month'))), new Set(['old', 'low', 'high']))
 assert.deepEqual(new Set(goals(active(start, 'week'))), new Set(['week-a', 'week-b', 'child', 'low']))
 assert.deepEqual(new Set(goals(active(start, 'day'))), new Set(['later', 'child']))
 assert.equal(active(start, 'month').filter((p) => p.goalId === 'high').length, 1)
@@ -66,7 +66,7 @@ assert.ok(!start.weeks['2027-01-04']!.priorities)
 
 // Priority first, then target date, then natural goal number.
 const month = active(start, 'month')
-assert.deepEqual(goals(month).slice(0, 2), ['year', 'high'])
+assert.deepEqual(goals(month).slice(0, 2), ['high', 'old'])
 assert.equal(goals(month).at(-1), 'low')
 assert.deepEqual(goals(active(start, 'week')).filter((id) => id === 'week-a' || id === 'week-b'), ['week-a', 'week-b'])
 
@@ -80,7 +80,7 @@ assert.equal(sync(start), start, 'synchronization is idempotent')
 
 // Sunday includes unfinished goals due at the end of the week.
 const sunday = syncAutoPriorities(start, { today, dates: ['2027-01-03'] })
-assert.ok(goals(active(sunday, 'day', '2027-01-03')).includes('week-a'))
+assert.ok(!goals(active(sunday, 'day', '2027-01-03')).includes('week-a'))
 assert.ok(goals(active(sunday, 'day', '2027-01-03')).includes('week-b'))
 
 // New goals appear immediately, including in future periods.

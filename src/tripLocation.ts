@@ -1,3 +1,4 @@
+import { dayDifference, endOfJourney } from './journeys'
 import type { PlannerData, Trip } from './types'
 
 const same = (a?: string, b?: string) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase()
@@ -37,17 +38,34 @@ function events(data: PlannerData): Event[] {
   if (trips.length) {
     for (const t of trips) {
       const to = id(t.to)
-      if (to) out.push({ date: t.startDate, start: t.departureMinutes ?? 0, place: to, trip: true })
+      if (to) {
+        const start = t.departureMinutes ?? 0
+        const duration = t.journeyMinutes ?? journeyDuration(data, t.from, t.to)
+        const arrival = start + duration > 1440 ? endOfJourney(t.startDate, start, duration) : { date: t.startDate, startMinutes: start }
+        out.push({ date: arrival.date, start: arrival.startMinutes, place: to, trip: true })
+      }
       if (t.returnTrip) {
         const back = id(returnPlace(t))
-        if (back) out.push({ date: t.returnTrip.date, start: t.returnTrip.startMinutes, place: back, trip: true })
+        if (back) {
+          const b = t.returnTrip
+          const duration = b.minutes ?? journeyDuration(data, t.to, returnPlace(t))
+          const arrival = b.startMinutes + duration > 1440 ? endOfJourney(b.date, b.startMinutes, duration) : { date: b.date, startMinutes: b.startMinutes }
+          out.push({ date: arrival.date, start: arrival.startMinutes, place: back, trip: true })
+        }
       }
     }
     const first = trips.map((t) => t.startDate).sort()[0]!
     for (const [date, day] of Object.entries(data.days)) {
       if (date < first) continue
       for (const b of day.blocks) {
-        if (b.travel && !b.travel.auto && !b.tripLeg && b.travel.to) out.push({ date, start: b.startMinutes, place: b.travel.to })
+        if (b.travel && !b.travel.auto && !b.tripLeg && b.travel.to) {
+          if (b.journey) {
+            if (b.journey.part === b.journey.parts) {
+              const end = endOfJourney(b.journey.date, b.journey.startMinutes, b.journey.durationMinutes)
+              out.push({ date: end.date, start: end.startMinutes, place: b.travel.to })
+            }
+          } else out.push({ date, start: b.startMinutes, place: b.travel.to })
+        }
       }
     }
     out.sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)
@@ -65,6 +83,36 @@ export function locationAt(data: PlannerData, date: string, minute = 0): string 
     place = e.place
   }
   return place
+}
+
+/** A journey in progress at a given time, including its continuation after midnight. */
+export function transitAt(data: PlannerData, date: string, minute: number) {
+  for (const t of data.trips?.items ?? []) {
+    if (t.status === 'cancelled') continue
+    const legs: Array<{ date: string; start: number; minutes: number; from: string; to: string }> = []
+    if (t.journeys) {
+      legs.push({ date: t.startDate, start: t.departureMinutes ?? 0, minutes: t.journeyMinutes ?? journeyDuration(data, t.from, t.to), from: t.from, to: t.to })
+      if (t.returnTrip) legs.push({ date: t.returnTrip.date, start: t.returnTrip.startMinutes,
+        minutes: t.returnTrip.minutes ?? journeyDuration(data, t.to, returnPlace(t)), from: t.to, to: returnPlace(t) })
+    }
+    for (const i of t.plan?.itinerary ?? []) {
+      if (i.kind === 'travel' && !(t.journeys && i.tripLeg) && i.startMinutes + i.durationMinutes > 1440) {
+        legs.push({ date: i.date, start: i.startMinutes, minutes: i.durationMinutes, from: i.from ?? t.from, to: i.to ?? t.to })
+      }
+    }
+    for (const l of legs) {
+      if (l.start + l.minutes <= 1440) continue
+      const at = dayDifference(l.date, date) * 1440 + minute
+      if (at >= l.start && at < l.start + l.minutes) return { trip: t, from: l.from, to: l.to }
+    }
+  }
+  for (const b of data.days[date]?.blocks ?? []) {
+    if (b.journey && b.travel && !b.travel.auto && minute >= b.startMinutes && minute < b.startMinutes + b.durationMinutes) {
+      const name = (pid: string) => data.places?.items.find((p) => p.id === pid)?.name ?? pid
+      return { from: name(b.travel.from), to: name(b.travel.to) }
+    }
+  }
+  return undefined
 }
 
 export function awayPlace(data: PlannerData, date: string): string | undefined {

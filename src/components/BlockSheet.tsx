@@ -1,3 +1,4 @@
+import { JourneySheet } from './JourneySheet'
 import { priorityGoal } from '../priorityHierarchy'
 import '../hierarchy.css'
 import { goalCatalog, timeboxGoalOptions } from '../priorityHierarchy'
@@ -27,7 +28,14 @@ type Props = {
   onFocus: (blockId: string) => void
 }
 
-export function BlockSheet({ blockId, onClose, onFocus }: Props) {
+export function BlockSheet(props: Props) {
+  const { day } = usePlanner()
+  const block = day.blocks.find((item) => item.id === props.blockId)
+  if (block?.journey) return <JourneySheet key={block.id} block={block} onClose={props.onClose} />
+  return <SingleBlockSheet {...props} />
+}
+
+function SingleBlockSheet({ blockId, onClose, onFocus }: Props) {
   const { data, day, view, updateBlock, deleteBlock, toggleBlock } = usePlanner()
   const block = day.blocks.find((item) => item.id === blockId)
   const [title, setTitle] = useState(block?.title ?? '')

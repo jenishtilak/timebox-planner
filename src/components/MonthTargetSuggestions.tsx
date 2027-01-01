@@ -1,4 +1,5 @@
 import { GoalNumber } from './GoalNumber'
+import { goalDescendants } from '../priorityHierarchy'
 import { useAiSelection } from './PlannerMenu'
 import { PlaceChips } from './Places'
 import { resolver } from '../places'
@@ -14,7 +15,7 @@ export function MonthTargetSuggestions({ onTimebox }: { onTimebox?: (ids: string
   const year = yearKey(date)
   const [selected, setSelected] = useState<string[]>([])
   const goals = (data.years[year]?.goals ?? []).filter(
-    (goal) => !goal.done && goal.targetMonth && (goal.targetMonth === month || goal.targetMonth < month),
+    (goal) => !goal.done && goal.targetMonth && (goal.targetMonth === month || goal.targetMonth < month) && goalDescendants(data, goal.id).length === 0,
   )
   const chosen = selected.filter((id) => goals.some((goal) => goal.id === id))
   useAiSelection(onTimebox ? chosen : [])

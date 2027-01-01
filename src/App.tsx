@@ -1,4 +1,5 @@
 import { BookedPeriodGoals } from './components/BookedPeriods'
+import { rootGoalId } from './parentAllocation'
 import { TimeboxWorkspace, type WorkspaceRequest, type WorkspaceAction } from './components/TimeboxWorkspace'
 import type { WorkspaceScope } from './timeboxWorkspace'
 import './v29.css'
@@ -331,10 +332,11 @@ function PlannerApp() {
       skipWeekdays: level === 'day' ? [] : [0],
     }))
     setTimeboxError('')
-    let selected = ids
+    const parentIds = [...new Set(ids.map((id) => rootGoalId(data, id)))]
+    let selected = parentIds
     if (level === 'week' || level === 'month') {
       const top = goalsForLevel(data, level, anchor).filter((goal) => goal.topPriority !== undefined && !goal.done)
-      const remaining = ids.map((id) => top.find((goal) => goal.id === id || goal.linkedGoalId === id)?.id ?? id)
+      const remaining = parentIds.map((id) => top.find((goal) => goal.id === id || goal.linkedGoalId === id)?.id ?? id)
       selected = [...new Set([...top.map((goal) => goal.id), ...remaining])]
     }
     setTimeboxSetup({ level, selected })
@@ -913,7 +915,7 @@ function PlannerApp() {
           }}
           onTimebox={(goalId, hours) => {
             setChatGoalId(null)
-            openTimebox('week', [goalId], hours ? 'Schedule about ' + hours + ' hours this week for the selected goal.' : '')
+            openTimebox('week', [rootGoalId(data, goalId)], hours ? 'Schedule about ' + hours + ' hours this week for the selected goal.' : '')
           }}
         />
       ) : null}

@@ -1,4 +1,5 @@
 import { withGoalTermPrompt } from './goalTerms'
+import { rootGoalId } from './parentAllocation'
 import { childrenOf as hierarchyChildren, effectiveGoalId, findPriority as findHierarchyPriority, goalCatalog, hierarchy, parentOf as hierarchyParent, priorityRankLabel, type HierarchyNode } from './priorityHierarchy'
 import { isPastTime, minFutureStart } from './capacityTime'
 import { WeekCapacityLedger, weekCapacitySummary } from './weekCapacity'
@@ -163,7 +164,8 @@ export function goalsForLevel(data: PlannerData, level: TimeboxLevel, anchor: st
   const ids = new Set<string>()
   rankedPriorities(priorityPage(data, level, anchor)).forEach((item, index) => {
     if (!item || item.done) return
-    const linked = item.goalId ? known.get(item.goalId) : undefined
+    const linkedId = item.goalId && known.has(item.goalId) ? rootGoalId(data, item.goalId) : item.goalId
+    const linked = linkedId ? known.get(linkedId) : undefined
     const synthetic = 'priority:' + periodPriorityStorageKey(level, anchor) + ':' + item.id
     const id = linked && !linkedIds.has(linked.id) ? linked.id : synthetic
     if (ids.has(id)) return
@@ -193,10 +195,20 @@ export function goalsForLevel(data: PlannerData, level: TimeboxLevel, anchor: st
 function baseGoalsForLevel(data: PlannerData, level: TimeboxLevel, anchor: string): SelectableGoal[] {
   const out: SelectableGoal[] = []
   const seen = new Set<string>()
+  const knownAll = allGoals(data)
   const push = (goal: SelectableGoal) => {
-    if (seen.has(goal.id)) return
-    seen.add(goal.id)
-    out.push(goal)
+    let target = goal
+    if (knownAll.has(goal.id)) {
+      const rootId = rootGoalId(data, goal.id)
+      if (rootId !== goal.id) {
+        const parent = knownAll.get(rootId)
+        if (!parent || parent.done) return
+        target = { ...goal, id: parent.id, text: parent.text, categoryId: parent.categoryId, priority: parent.priority ?? goal.priority, targetMonth: parent.targetMonth, estimatedHours: parent.estimatedHours, brief: parent.brief ? parent.brief.slice(0, 300) : undefined }
+      }
+    }
+    if (seen.has(target.id)) return
+    seen.add(target.id)
+    out.push(target)
   }
   if (level === 'month') {
     for (const goal of getMonth(data, monthKey(anchor)).goals) {
@@ -1713,7 +1725,10 @@ async function buildScheduledTimeboxProposal(input: BuildInput): Promise<Timebox
       if (!g) return b
       const allowed = planningPlaces(input.data, g)
       const chosen = b.placeId && allowed.includes(b.placeId) ? b.placeId : g.placeId
-      return { ...b, ...(chosen && !b.portable ? { placeId: chosen } : {}), goalId: g.hierarchyPriority ? b.goalId : g.linkedGoalId ?? b.goalId }
+      const rawGoalId = g.hierarchyPriority ? b.goalId : g.linkedGoalId ?? b.goalId
+      const topGoalId = allGoals(input.data).has(rawGoalId) ? rootGoalId(input.data, rawGoalId) : rawGoalId
+      const topGoal = allGoals(input.data).get(topGoalId)
+      return { ...b, ...(chosen && !b.portable ? { placeId: chosen } : {}), goalId: topGoalId, ...(topGoal && topGoalId !== rawGoalId ? { title: topGoal.text } : {}) }
     }),
     subGoals: proposal.subGoals.map((item) => {
       const g = synthetic.get(item.goalId)

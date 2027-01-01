@@ -156,7 +156,7 @@ const goals = (d: PlannerData, level: 'months' | 'weeks') => Object.values(d[lev
   assert.equal(checked.conflicts.length, p.boxes.filter((b) => b.fresh).length)
   assert.ok(checked.conflicts.every((c) => c.kind === 'box'))
   const partial = applyWorkspacePlan(changed, checked.plan, now)
-  assert.equal(goals(partial, 'months').length, 2)
+  assert.ok(goals(partial, 'months').length >= 3 && goals(partial, 'months').some((g) => g.targetMonth === '2027-03'))
   const month = p.nodes.find((n) => n.level === 'month' && n.period !== '2027-02')!
   const excluded = structuredClone(p)
   excluded.nodes.find((n) => n.id === month.id)!.include = false
