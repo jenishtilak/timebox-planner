@@ -19,18 +19,23 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
   const [durationMinutes, setDurationMinutes] = useState(block?.durationMinutes ?? SLOT_MINUTES)
   const [priority, setPriority] = useState(block?.priority ?? false)
   const [categoryId, setCategoryId] = useState(block?.categoryId ?? '')
+  const [saveError, setSaveError] = useState('')
 
   if (!block) return null
 
   const slots = slotCount(data.settings)
   const startOptions = Array.from({ length: slots }, (_, slot) => slotToMinutes(data.settings, slot))
+  if (!startOptions.includes(startMinutes)) startOptions.push(startMinutes)
+  startOptions.sort((a, b) => a - b)
   const maxDuration = data.settings.dayEndMinutes - startMinutes
-  const durationOptions = Array.from({ length: Math.floor(maxDuration / SLOT_MINUTES) }, (_, index) => (index + 1) * SLOT_MINUTES)
+  const durationOptions = Array.from({ length: Math.max(0, Math.floor(maxDuration / SLOT_MINUTES)) }, (_, index) => (index + 1) * SLOT_MINUTES)
+  if (!durationOptions.includes(durationMinutes)) durationOptions.push(durationMinutes)
+  durationOptions.sort((a, b) => a - b)
 
   function save() {
     if (!block) return
     const category = data.categories.find((item) => item.id === categoryId)
-    updateBlock(block.id, {
+    const saved = updateBlock(block.id, {
       title,
       color: category?.color ?? color,
       startMinutes,
@@ -38,6 +43,10 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
       priority,
       categoryId: categoryId || undefined,
     })
+    if (!saved) {
+      setSaveError('Could not save this time box. Choose a time within your day hours that does not overlap another box.')
+      return
+    }
     onClose()
   }
 
@@ -118,6 +127,7 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
         >
           Start focus timer
         </button>
+        {saveError ? <p className="form-error" role="alert">{saveError}</p> : null}
         <div className="sheet-actions">
           <button
             type="button"

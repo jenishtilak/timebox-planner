@@ -495,7 +495,7 @@ function PlannerApp() {
           <main className="horizon-main">
             {view === 'year' ? <YearView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} /> : null}
             {view === 'month' ? <MonthView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onTimebox={(ids) => openTimebox('month', ids)} timeboxBusy={busy} /> : null}
-            {view === 'week' ? <WeekView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onTimebox={(ids) => openTimebox('week', ids)} timeboxBusy={busy} /> : null}
+            {view === 'week' ? <WeekView onOpenBlock={(day, id) => { planner.openDay(day); setOpenBlockId(id) }} onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onTimebox={(ids) => openTimebox('week', ids)} timeboxBusy={busy} /> : null}
             {view === 'habits' ? <HabitsView /> : null}
             {view === 'stats' ? <StatsView
               reviewWeek={statsWeek ?? weekStartKey(todayKey())}

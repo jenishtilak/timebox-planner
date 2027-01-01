@@ -2,6 +2,7 @@ import { usePlanner } from '../PlannerContext'
 import {
   addDays,
   dayCompletion,
+  formatMinutes,
   formatDayLabel,
   getMonth,
   hoursFromMinutes,
@@ -13,7 +14,7 @@ import { GoalList } from './GoalList'
 import { HabitStrip } from './HabitStrip'
 import type { GoalItem } from '../types'
 
-export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy }: { onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean }) {
+export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBlock }: { onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean; onOpenBlock?: (date: string, id: string) => void }) {
   const { data, date, weekPage, openDay } = usePlanner()
   const weekStart = weekStartKey(date)
   const today = todayKey()
@@ -41,14 +42,14 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy }: { onBr
         <div className="panel-head">
           <h2 id="week-days-heading">Seven days</h2>
         </div>
-        <p className="panel-lead">Each day shows its top three and boxed hours. Tap a day to open it.</p>
+        <p className="panel-lead">Each day shows its top three and time boxes. Tap a time box to edit it, or tap a day to open it.</p>
         <div className="week-days">
           {days.map((day) => {
             const completion = dayCompletion(data.days[day])
             const priorities = data.days[day]?.priorities ?? [null, null, null]
             return (
+              <div key={day} className="week-day-group">
               <button
-                key={day}
                 type="button"
                 className={`week-day${day === today ? ' current' : ''}`}
                 onClick={() => openDay(day)}
@@ -68,6 +69,20 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy }: { onBr
                   })}
                 </ol>
               </button>
+              {(data.days[day]?.blocks.length ?? 0) > 0 ? (
+                <ul className="week-box-list" aria-label={'Time boxes for ' + formatDayLabel(day)}>
+                  {[...data.days[day]!.blocks].sort((x, y) => x.startMinutes - y.startMinutes).map((block) => (
+                    <li key={block.id}>
+                      <button type="button" className={'day-box-item' + (block.done ? ' done' : '')} aria-label={'Edit ' + block.title + ' on ' + formatDayLabel(day)} onClick={() => onOpenBlock ? onOpenBlock(day, block.id) : openDay(day)}>
+                        <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
+                        <strong>{block.title}</strong>
+                        <span className="day-box-edit">Edit</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              </div>
             )
           })}
         </div>

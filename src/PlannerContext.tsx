@@ -614,10 +614,14 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const next = { ...existing, ...patch, id: existing.id }
     next.title = next.title.trim() || existing.title
     next.durationMinutes = Math.max(SLOT_MINUTES, next.durationMinutes)
+    const sameTime = next.startMinutes === existing.startMinutes && next.durationMinutes === existing.durationMinutes
+    // Renaming or recategorising an existing box must work even if day hours changed later.
     if (
-      next.startMinutes < current.settings.dayStartMinutes ||
-      next.startMinutes + next.durationMinutes > current.settings.dayEndMinutes ||
-      !canPlace(page.blocks, next, id)
+      !sameTime && (
+        next.startMinutes < current.settings.dayStartMinutes ||
+        next.startMinutes + next.durationMinutes > current.settings.dayEndMinutes ||
+        !canPlace(page.blocks, next, id)
+      )
     ) {
       return false
     }

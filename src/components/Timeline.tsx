@@ -301,6 +301,27 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
         Tap a slot for 30 minutes, or press and drag to box a longer stretch. Drag a block to move it, and use the
         handles to resize.
       </p>
+      {day.blocks.length > 0 ? (
+        <details className="day-box-list" open>
+          <summary>Existing time boxes ({day.blocks.length})</summary>
+          <ul>
+            {[...day.blocks].sort((a, b) => a.startMinutes - b.startMinutes).map((block) => {
+              const outside = block.startMinutes < settings.dayStartMinutes || block.startMinutes + block.durationMinutes > settings.dayEndMinutes
+              return (
+                <li key={block.id}>
+                  <button type="button" className={'day-box-item color-' + block.color + (block.done ? ' done' : '')} onClick={() => onOpenBlock(block.id)} aria-label={'Edit ' + block.title + ' at ' + formatMinutes(block.startMinutes)}>
+                    <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
+                    <strong>{block.title}</strong>
+                    {outside ? <small>Outside day hours</small> : null}
+                    {block.done ? <small>Done</small> : null}
+                    <span className="day-box-edit">Edit</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </details>
+      ) : null}
       {visibleBlocks.length === 0 ? (
         <div className="empty-state timeline-empty">
           <strong>The day is still open</strong>
