@@ -31,3 +31,7 @@
 .later-weeks { grid-column: 1 / -1; }
 .subgoal-link { flex: 1 1 160px; min-width: 0; }
 .apply-result { background: var(--paper, #fff); color: var(--ink, #172033); z-index: 100; }
+
+.child-subgoals > summary.child-subgoals-title { cursor: pointer; list-style: disclosure-closed inside; user-select: none; }
+.child-subgoals[open] > summary.child-subgoals-title { list-style: disclosure-open inside; margin-bottom: 6px; }
+.subgoal-nested { width: 100%; flex-basis: 100%; margin: 2px 0 2px 14px !important; padding-left: 10px !important; border-left: 2px solid var(--border, #d9e0ea); }

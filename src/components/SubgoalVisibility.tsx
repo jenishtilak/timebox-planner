@@ -1,12 +1,16 @@
 import { BookedTimes } from './BookedPeriods'
+import { GoalHealthBadge } from './GoalHealth'
+import { TermChip } from './GoalTerms'
+import { PlaceChips } from './Places'
+import { resolver } from '../places'
 import { useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { usePlanner } from '../PlannerContext'
 import { monthKey, todayKey, weekStartKey } from '../time'
 import {
-  nearDuplicate, childSubgoals, destinationDate, duplicateWarnings, getApplyResult, laterWeekSubgoals,
-  locatedGoals, periodLabel, publishApplyResult, subscribeApplyResult,
-  type Destination, type LocatedGoal,
+  nearDuplicate, countSubgoalTree, destinationDate, duplicateWarnings, getApplyResult, laterWeekSubgoals,
+  locatedGoals, periodLabel, publishApplyResult, subgoalTree, subscribeApplyResult,
+  type Destination, type LocatedGoal, type SubgoalTreeNode,
 } from '../subgoalVisibility'
 import { GoalNumber } from './GoalNumber'
 import { setUnplannedFilter } from './GoalHealth'
@@ -39,9 +43,13 @@ export function PeriodLink({ destination, goalId, onNavigate }: { destination: D
   )
 }
 
-function ChildRow({ item, onNavigate, showParent = false }: { item: LocatedGoal; onNavigate?: () => void; showParent?: boolean }) {
+function ChildRow({ item, nested = [], onNavigate, showParent = false }: {
+  item: LocatedGoal; nested?: SubgoalTreeNode[]; onNavigate?: () => void; showParent?: boolean
+}) {
   const { data, setDate, setView } = usePlanner()
   const parent = showParent && item.goal.parentId ? locatedGoals(data).find((g) => g.goal.id === item.goal.parentId)?.goal : undefined
+  const placeIds = resolver(data).goalPlaces(item.goal.id)
+  const showTerm = !!(item.goal.targetMonth || item.goal.term)
   const go = () => { onNavigate?.(); navigate(item, setDate, setView, item.goal.id) }
   return (
     <li className={'subgoal-row' + (item.goal.done ? ' done' : '')} data-child-id={item.goal.id}>
@@ -51,20 +59,31 @@ function ChildRow({ item, onNavigate, showParent = false }: { item: LocatedGoal;
       </button>
       {parent ? <small className="subgoal-parent">{parent.text}</small> : null}
       <PeriodLink destination={item} goalId={item.goal.id} onNavigate={onNavigate} />
+      {placeIds.length ? <PlaceChips data={data} placeIds={placeIds} /> : null}
+      {showTerm ? <TermChip goal={item.goal} /> : null}
+      <GoalHealthBadge goalId={item.goal.id} />
       <BookedTimes goalId={item.goal.id} />
+      {nested.length ? (
+        <ul className="subgoal-nested">
+          {nested.map((child) => (
+            <ChildRow key={child.item.scope + child.item.key + child.item.goal.id} item={child.item} nested={child.children} onNavigate={onNavigate} />
+          ))}
+        </ul>
+      ) : null}
     </li>
   )
 }
 
 export function ChildSubgoals({ parentId, onNavigate }: { parentId: string; onNavigate?: () => void }) {
   const { data } = usePlanner()
-  const children = childSubgoals(data, parentId)
-  if (!children.length) return null
+  const tree = subgoalTree(data, parentId)
+  if (!tree.length) return null
+  const { done, total } = countSubgoalTree(tree)
   return (
-    <div className="child-subgoals" aria-label="Sub-goals">
-      <div className="child-subgoals-title">Sub-goals ({children.filter((c) => c.goal.done).length}/{children.length} done)</div>
-      <ul>{children.map((c) => <ChildRow key={c.scope + c.key + c.goal.id} item={c} onNavigate={onNavigate} />)}</ul>
-    </div>
+    <details className="child-subgoals" open aria-label="Sub-goals">
+      <summary className="child-subgoals-title">Sub-goals ({done}/{total} done)</summary>
+      <ul>{tree.map((node) => <ChildRow key={node.item.scope + node.item.key + node.item.goal.id} item={node.item} nested={node.children} onNavigate={onNavigate} />)}</ul>
+    </details>
   )
 }
 

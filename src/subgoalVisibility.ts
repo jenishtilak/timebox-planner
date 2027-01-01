@@ -60,6 +60,39 @@ export function childSubgoals(data: PlannerData, parentId: string): LocatedGoal[
   return map.get(parentId) ?? []
 }
 
+export type SubgoalTreeNode = {
+  item: LocatedGoal
+  children: SubgoalTreeNode[]
+}
+
+/** Recursive sub-goal tree under a parent across Month, Week, and Day periods (cycle-safe). */
+export function subgoalTree(data: PlannerData, parentId: string, seen = new Set<string>([parentId])): SubgoalTreeNode[] {
+  const out: SubgoalTreeNode[] = []
+  for (const item of childSubgoals(data, parentId)) {
+    if (seen.has(item.goal.id)) continue
+    seen.add(item.goal.id)
+    out.push({ item, children: subgoalTree(data, item.goal.id, seen) })
+  }
+  return out
+}
+
+export function flatSubgoalTree(nodes: SubgoalTreeNode[]): LocatedGoal[] {
+  const out: LocatedGoal[] = []
+  const walk = (list: SubgoalTreeNode[]) => {
+    for (const node of list) {
+      out.push(node.item)
+      if (node.children.length) walk(node.children)
+    }
+  }
+  walk(nodes)
+  return out
+}
+
+export function countSubgoalTree(nodes: SubgoalTreeNode[]): { done: number; total: number } {
+  const all = flatSubgoalTree(nodes)
+  return { done: all.filter((c) => c.goal.done).length, total: all.length }
+}
+
 /** Later week-level sub-goals belonging to a month, including weeks that cross its boundaries. */
 export function laterWeekSubgoals(data: PlannerData, month: string, today = todayKey()): LocatedGoal[] {
   const current = weekStartKey(today)

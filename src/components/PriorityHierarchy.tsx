@@ -14,6 +14,7 @@ import type { PriorityScopeAll } from '../completedPriorities'
 import { todayKey } from '../time'
 import type { PriorityItem } from '../types'
 import { GoalNumber } from './GoalNumber'
+import { destinationDate, flatSubgoalTree, periodLabel as subgoalPeriodLabel, subgoalTree } from '../subgoalVisibility'
 import { LinkFields, initialLinks, savedLinks, periodLabel } from './HierarchyPickers'
 import { applyChildPriorities, availableChildPeriods, childSuggestionContext, suggestChildPriorities, type ChildProposal } from '../aiChildPriorities'
 import '../hierarchy.css'
@@ -193,6 +194,12 @@ export function PriorityHierarchyInfo({ scope, date, item, compact = false }: { 
   const breadcrumb = priorityBreadcrumb(data, n)
   const goalId = effectiveGoalId(data, n)
   const goal = goalId ? goalCatalog(data).get(goalId) : undefined
+  const linkedChildGoalIds = new Set(children.map((c) => effectiveGoalId(data, c)).filter((id): id is string => !!id))
+  const extraYearSubgoals = scope === 'year' && goalId
+    ? flatSubgoalTree(subgoalTree(data, goalId)).filter((sg) => !linkedChildGoalIds.has(sg.goal.id))
+    : []
+  const totalChildren = progress.total + extraYearSubgoals.length
+  const doneChildren = progress.done + extraYearSubgoals.filter((sg) => sg.goal.done).length
 
   const navigate = (target: HierarchyNode) => {
     setDate(target.scope === 'year' ? target.key + '-01-01' : target.scope === 'month' ? target.key + '-01' : target.key)
@@ -224,12 +231,12 @@ export function PriorityHierarchyInfo({ scope, date, item, compact = false }: { 
           {goal && <div className="hierarchy-inherited"><GoalNumber id={goal.id} />{goal.text}{!item.goalId && item.goalMode !== 'none' ? ' (inherited)' : ''}</div>}
         </>
       )}
-      {children.length > 0 && (
+      {totalChildren > 0 && (
         <details className="hierarchy-children">
           <summary>
-            <span>{progress.done}/{progress.total} children done</span>
-            <span className="hierarchy-bar" role="progressbar" aria-label={'Child progress for ' + item.text} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
-              <span style={{ width: (progress.done / progress.total * 100) + '%' }} />
+            <span>{doneChildren}/{totalChildren} children done</span>
+            <span className="hierarchy-bar" role="progressbar" aria-label={'Child progress for ' + item.text} aria-valuemin={0} aria-valuemax={totalChildren} aria-valuenow={doneChildren}>
+              <span style={{ width: (doneChildren / totalChildren * 100) + '%' }} />
             </span>
           </summary>
           <ul>
@@ -243,6 +250,16 @@ export function PriorityHierarchyInfo({ scope, date, item, compact = false }: { 
                   <small>{priorityRankLabel(c)} · {periodLabel(c.scope, c.key)}</small>
                 </button>
                 <GoalNumber id={effectiveGoalId(data, c)} />
+              </li>
+            ))}
+            {extraYearSubgoals.map((sg) => (
+              <li key={'sg:' + sg.scope + ':' + sg.key + ':' + sg.goal.id} className={sg.goal.done ? 'done' : ''} data-year-priority-child={sg.goal.id}>
+                <span className="check" aria-hidden="true">{sg.goal.done ? '✓' : ''}</span>
+                <button type="button" className="hierarchy-child-link" onClick={() => { setDate(destinationDate(sg)); setView(sg.scope) }}>
+                  <span>{sg.goal.text}</span>
+                  <small>{subgoalPeriodLabel(sg)}</small>
+                </button>
+                <GoalNumber id={sg.goal.id} />
               </li>
             ))}
           </ul>
