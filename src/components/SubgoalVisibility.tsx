@@ -1,3 +1,4 @@
+import { BookedTimes } from './BookedPeriods'
 import { useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { usePlanner } from '../PlannerContext'
@@ -50,6 +51,7 @@ function ChildRow({ item, onNavigate, showParent = false }: { item: LocatedGoal;
       </button>
       {parent ? <small className="subgoal-parent">{parent.text}</small> : null}
       <PeriodLink destination={item} goalId={item.goal.id} onNavigate={onNavigate} />
+      <BookedTimes goalId={item.goal.id} />
     </li>
   )
 }

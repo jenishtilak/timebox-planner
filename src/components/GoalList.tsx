@@ -1,3 +1,4 @@
+import { BookedTimes } from './BookedPeriods'
 import { ChildSubgoals, DuplicateNotice } from './SubgoalVisibility'
 import { duplicateWarnings } from '../subgoalVisibility'
 import { planningIndex, planningKey } from '../goalHealth'
@@ -211,6 +212,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                   </button>
                 )}
                 <GoalHealthBadge goalId={goal.id} />
+                <BookedTimes goalId={goal.id} />
                 <UnplannedGoal goalId={goal.id} />
                 <div className="goal-meta">
                   <label className={'priority-chip priority-' + priority}>

@@ -1,3 +1,5 @@
+import { ParentAllocations } from './ParentAllocations'
+import { BookedPeriodGoals } from './BookedPeriods'
 import { topPrioritySlots, topPriorityCount } from '../prioritySlots'
 import { useCapacityClock } from './TimeCapacity'
 import { WeekCapacityPanel } from './WeekCapacityPanel'
@@ -53,6 +55,7 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
         extra={data.habits.length ? <HabitStrip /> : weekGoals} />
       {data.habits.length ? weekGoals : null}
 
+      <BookedPeriodGoals scope="week" />
       <section className="panel" aria-labelledby="week-days-heading">
         <div className="panel-head">
           <h2 id="week-days-heading">Seven days</h2>
@@ -94,6 +97,7 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
                         <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
                         <strong><BlockGoalNumber block={block} date={day} />{block.title}</strong>
                         <BlockPlaceChip data={data} block={block} date={day} />
+                        <ParentAllocations date={day} boxId={block.id} />
                         <span className="day-box-edit">Edit</span>
                       </button>
                     </li>

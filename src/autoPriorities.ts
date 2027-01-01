@@ -1,3 +1,4 @@
+import { bookedBoxes } from './bookedPeriods'
 import { rankedPriorities, priorityKey, type PriorityScopeAll, type QueuePage } from './completedPriorities'
 import { blockGoalId, goalNumber } from './goalNumbers'
 import { effectiveGoalId, hierarchy, refKey, weekMonths, type PriorityRef } from './priorityHierarchy'
@@ -203,10 +204,40 @@ function descendants(index: Index, root: string): string[] {
   return out
 }
 
+const bookedCaches = new WeakMap<PlannerData, Map<string, Set<string>>>()
+function bookedIndex(data: PlannerData): Map<string, Set<string>> {
+  const hit = bookedCaches.get(data)
+  if (hit) return hit
+  const out = new Map<string, Set<string>>()
+  for (const scope of ['month', 'week'] as const) {
+    const pages = scope === 'month' ? data.months : data.weeks
+    for (const [key, page] of Object.entries(pages)) {
+      for (const goal of page.goals) {
+        if (!goal.parentId || goal.done) continue
+        for (const b of bookedBoxes(data, goal.id)) {
+          const period = scope === 'month' ? monthKey(b.date) : weekStartKey(b.date)
+          if (period === key) continue
+          const k = scope + '|' + period
+          if (!out.has(k)) out.set(k, new Set())
+          out.get(k)!.add(goal.id)
+        }
+      }
+    }
+  }
+  bookedCaches.set(data, out)
+  return out
+}
+
 function candidates(data: PlannerData, index: Index, p: Period, today: string): Set<string> {
   const out = new Set<string>()
   const add = (id?: string) => { if (id && index.goals.has(id)) out.add(id) }
   const { goals } = index
+
+  // A sub-goal booked across several periods also belongs to each of those periods.
+  if (p.scope === 'month' || p.scope === 'week') {
+    const booked = bookedIndex(data)
+    for (const id of booked.get(p.scope + '|' + p.key) ?? []) add(id)
+  }
 
   if (p.scope === 'month') {
     for (const g of data.months[p.key]?.goals ?? []) add(g.id)
@@ -502,6 +533,14 @@ export function syncAutoPriorities(data: PlannerData, options: AutoPriorityOptio
         if (l.scope === 'year') {
           if (l.goal.targetMonth) include({ scope: 'month', key: l.goal.targetMonth })
         } else if (l.scope !== 'day' || l.goal.parentId) include({ scope: l.scope, key: l.key })
+        if (old && old.scope !== 'year' && old.key !== l.key && (old.scope === 'month' || old.scope === 'week' || old.scope === 'day')) {
+          include({ scope: old.scope, key: old.key })
+        }
+      }
+      for (const [periodKey, ids] of bookedIndex(next)) {
+        if (!ids.size) break
+        const split = periodKey.indexOf('|')
+        include({ scope: periodKey.slice(0, split) as PriorityScopeAll, key: periodKey.slice(split + 1) })
       }
       for (const [date, day] of Object.entries(next.days)) {
         const old = previous.days[date]
@@ -524,6 +563,13 @@ export function syncAutoPriorities(data: PlannerData, options: AutoPriorityOptio
 
   const compare = comparator(next, index)
   const previousGoals = previous ? indexGoals(previous) : undefined
+
+  if (previous && previous.days !== next.days) {
+    for (const periodKey of [...bookedIndex(previous).keys(), ...bookedIndex(next).keys()]) {
+      const split = periodKey.indexOf('|')
+      include({ scope: periodKey.slice(0, split) as PriorityScopeAll, key: periodKey.slice(split + 1) })
+    }
+  }
 
   // Keep every existing linked priority consistent, including past periods.
   for (const scope of SCOPES) {

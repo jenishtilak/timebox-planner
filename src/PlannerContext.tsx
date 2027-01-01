@@ -1,3 +1,5 @@
+import { syncBookedPeriods } from './bookedPeriods'
+import { applyWorkspacePlan as buildAppliedWorkspace, revalidateWorkspacePlan, type WorkspacePlan } from './timeboxWorkspace'
 import { syncAutoPriorities } from './autoPriorities'
 import { trackAutoPriorityChanges } from './recovery'
 import { mergeById } from './recovery'
@@ -124,6 +126,7 @@ type PlannerContextValue = {
   deleteRecurring: (id: string) => void
   applyDayPlan: (draft: DayPlanDraft) => void
   applyAiTimebox: (proposal: TimeboxProposal) => { blocks: number; subGoals: number }
+  applyWorkspace: (plan: WorkspacePlan) => { ok: true; goals: number; boxes: number } | { ok: false; error: string; plan?: WorkspacePlan; conflicts?: import("./timeboxWorkspace").WorkspaceConflict[] }
   applyGoalBreakdown: (draft: BreakdownDraft) => number
   setGoalBrief: (goalId: string, brief: string) => void
   appendGoalChat: (goalId: string, messages: GoalChatMessage[]) => void
@@ -233,7 +236,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const normalized = normalizePriorityPlanner(incoming ? incomingMarked : reconcileScheduledHabits(incomingMarked, previous), previous)
     const placesMigrated = migratePlaces(normalized)
     const prepared = withTravel(placesMigrated, previous)
-    let synced = assignGoalNumbers(prepared, previous.goalNumbers)
+    const booked = incoming || reason === "undo" || reason === "auto" || reason === "import" || reason === "clear" || reason === "chat"
+      ? prepared : syncBookedPeriods(previous, prepared)
+    let synced = assignGoalNumbers(booked, previous.goalNumbers)
 
     if (incoming) {
       const book = reason === 'clear' ? undefined : mergeRecovery(previous.recovery, synced.recovery)
@@ -447,7 +452,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const shiftPeriod = useCallback((amount: number) => {
-    setDate((current) => shiftDateKey(current, view === 'habits' || view === 'stats' || view === 'travel' ? 'day' : view, amount))
+    setDate((current) => shiftDateKey(current, view === 'habits' || view === 'stats' || view === 'travel' || view === 'timebox' ? 'day' : view, amount))
   }, [view])
 
   const goCurrent = useCallback(() => {
@@ -1389,6 +1394,24 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     })
   }, [commit])
 
+  const applyWorkspace = useCallback((plan: WorkspacePlan): { ok: true; goals: number; boxes: number } | { ok: false; error: string; plan?: WorkspacePlan; conflicts?: import('./timeboxWorkspace').WorkspaceConflict[] } => {
+    try {
+      if (!checkClientVersion()) return { ok: false, error: 'Reload to update Timebox Planner before applying.' }
+      const current = dataRef.current
+      const checked = revalidateWorkspacePlan(current, plan)
+      if (checked.conflicts.length) return { ok: false, error: 'Some items conflict with your current planner.', plan: checked.plan, conflicts: checked.conflicts }
+      const next = buildAppliedWorkspace(current, plan)
+      const oldGoals = new Set([...Object.values(current.months), ...Object.values(current.weeks)].flatMap((p) => p.goals.map((g) => g.id)))
+      const goals = [...Object.values(next.months), ...Object.values(next.weeks)].flatMap((p) => p.goals).filter((g) => !oldGoals.has(g.id)).length
+      const proposed = new Set(plan.boxes.filter((b) => b.fresh).map((b) => b.id))
+      const boxes = Object.values(next.days).flatMap((d) => d.blocks).filter((b) => proposed.has(b.id)).length
+      commit(next, false, undefined, 'AI timebox applied')
+      return { ok: true, goals, boxes }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'Could not apply the plan.' }
+    }
+  }, [commit])
+
   const applyAiTimebox = useCallback((proposal: TimeboxProposal) => {
     let next = dataRef.current
     let blocksAdded = 0
@@ -1635,6 +1658,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       deleteRecurring,
       applyDayPlan,
       applyAiTimebox,
+      applyWorkspace,
       applyGoalBreakdown,
       setGoalBrief,
       appendGoalChat,
@@ -1720,6 +1744,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       deleteRecurring,
       applyDayPlan,
       applyAiTimebox,
+      applyWorkspace,
       applyGoalBreakdown,
       setGoalBrief,
       appendGoalChat,

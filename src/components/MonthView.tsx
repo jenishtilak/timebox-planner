@@ -1,3 +1,5 @@
+import { ParentAllocations } from './ParentAllocations'
+import { BookedPeriodGoals } from './BookedPeriods'
 import { LaterWeeks } from './SubgoalVisibility'
 import { PriorityLayout } from './PriorityQueue'
 import { blockPlaceOnDay } from "./Places"
@@ -42,6 +44,7 @@ export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenB
         top={<PeriodPriorities scope="month" onTimebox={onTimebox} timeboxBusy={timeboxBusy} />}
         extra={<MonthCapacityPanel key={'capacity-' + month} month={month} />} />
       <HabitStrip />
+      <BookedPeriodGoals scope="month" />
       <GoalList
         scope="month"
         heading="Month focus"
@@ -114,6 +117,7 @@ export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenB
                       <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
                       <strong><BlockGoalNumber block={block} date={day} />{block.title}</strong>
                       <BlockPlaceChip data={data} block={block} date={day} />
+                      <ParentAllocations date={day} boxId={block.id} />
                       <span className="day-box-edit">Edit</span>
                     </button>
                   </li>

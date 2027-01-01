@@ -1,3 +1,4 @@
+import { ParentAllocations } from './ParentAllocations'
 import { BlockGoalNumber } from './GoalNumber'
 import { BlockedHoursSummary } from './BlockedHoursSummary'
 import { tripOn } from '../trips'
@@ -327,6 +328,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
                     <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
                     <strong><BlockGoalNumber block={block} date={date} />{block.title}</strong>
                     <BlockPlaceChip data={data} block={block} date={date} />
+                    <ParentAllocations date={date} boxId={block.id} />
                     {block.travel ? <small>Travel · {block.durationMinutes} min</small> : null}
                     {outside ? <small>Outside day hours</small> : null}
                     {block.done ? <small>Done</small> : null}
@@ -406,6 +408,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
                   <div className="block-body">
                     <strong><BlockGoalNumber block={shown} date={date} />{shown.title}</strong>
                     <BlockPlaceChip data={data} block={shown} date={date} />
+                    <ParentAllocations date={date} boxId={shown.id} />
                     {shown.travel ? <span>Travel · {shown.durationMinutes} min</span> : null}
                     {shown.durationMinutes > 30 && !shown.travel ? (
                       <span>

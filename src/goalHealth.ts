@@ -1,3 +1,4 @@
+import { allocationKey, parentAllocations } from './parentAllocation'
 
 import { CapacityLedger, fmtHours } from './capacity'
 import { WeekCapacityLedger } from './weekCapacity'
@@ -48,6 +49,8 @@ export type GoalHealth = {
   subgoals: number
   prioritiesDone: number
   priorities: number
+  parentShortfallMinutes?: number
+  parentGoalId?: string
 }
 
 type Cache = {
@@ -182,7 +185,23 @@ export function goalHealth(data: PlannerData, goalId: string, now = new Date()):
   const { start, deadline } = targetFor(data, goal)
   const subs = goalDescendants(data, goalId)
   const priorities = goalPriorities(data, goalId, true)
-  const blocks = goalBlocks(data, goalId)
+  const allocations = parentAllocations(data, now)
+  const blocks = [...goalBlocks(data, goalId)]
+  const subtreeIds = new Set([goalId, ...subs.map((s) => s.id)])
+  // Include portions of ancestor boxes assigned to this goal.
+  for (const id of subtreeIds) {
+    for (const seg of allocations.byGoal.get(id) ?? []) {
+      if (subtreeIds.has(seg.parentId)) continue
+      const original = data.days[seg.date]?.blocks.find((b) => allocationKey(seg.date, b.id) === allocationKey(seg.date, seg.boxId))
+      if (original) blocks.push({ date: seg.date, block: { ...original, startMinutes: seg.startMinutes, durationMinutes: seg.durationMinutes } })
+    }
+  }
+  const shortages = [...subtreeIds].flatMap((id) => {
+    const s = allocations.status.get(id)
+    return s && s.shortfallMinutes > 0 ? [s] : []
+  })
+  const parentShortfall = shortages.reduce((s, x) => s + x.shortfallMinutes, 0)
+  const parentGoalId = shortages[0]?.rootId
   const doneMinutes = blocks.reduce((s, b) => s + (b.block.done ? b.block.durationMinutes : 0), 0)
   const futureMinutes = blocks.reduce((s, b) => s + (!b.block.done && !isSkipDay(data, b.date) ? futureBlockMinutes(b.block, b.date, now) : 0), 0)
 
@@ -253,6 +272,7 @@ export function goalHealth(data: PlannerData, goalId: string, now = new Date()):
   else if (status === 'on-track' && capacityMinutes > 0 && unscheduledMinutes > capacityMinutes * 0.75) status = 'at-risk'
   if (daysLeft < 0) status = 'behind'
   if (daysLeft >= 0 && components.length && progress >= 1 && !capacityShort) status = 'on-track'
+  if (parentShortfall > 0 && status === 'on-track') status = 'at-risk'
 
   const label = status === 'behind' ? 'Behind' : status === 'at-risk' ? 'At risk' : 'On track'
   const detail = plannedMinutes > 0
@@ -261,13 +281,15 @@ export function goalHealth(data: PlannerData, goalId: string, now = new Date()):
       ? Math.round(progress * 100) + '% of sub-goals and priorities done'
       : 'no hours or sub-goals yet'
   const reason = label + ': ' + detail + ', ' + timeLeft(daysLeft) +
-    (capacityShort && daysLeft >= 0 ? ', only ' + fmtHours(Math.floor(capacityMinutes / 30) * 30) + ' h capacity left' : '')
+    (capacityShort && daysLeft >= 0 ? ', only ' + fmtHours(Math.floor(capacityMinutes / 30) * 30) + ' h capacity left' : '') +
+    (parentShortfall > 0 ? ', parent time boxes are short by ' + fmtHours(parentShortfall) + ' h before the target' : '')
   const result: GoalHealth = {
     goal, status, reason, deadline, targetMonth: monthKey(deadline), daysLeft,
     doneMinutes, plannedMinutes, futureMinutes, remainingMinutes, unscheduledMinutes,
     capacityMinutes, progress, expected,
     subgoalsDone: subs.filter((g) => g.done).length, subgoals: subs.length,
     prioritiesDone: priorities.filter((p) => p.item.done).length, priorities: priorities.length,
+    ...(parentShortfall > 0 ? { parentShortfallMinutes: parentShortfall, parentGoalId } : {}),
   }
   c.health.set(goalId, result)
   return result
@@ -317,6 +339,7 @@ export function planningIndex(data: PlannerData): Map<string, boolean> {
   for (const [date, d] of Object.entries(data.days)) for (const block of d.blocks) if (!block.travel?.auto && !block.habitId) boxes.push({ date, block })
   const small = (g?: GoalItem) => !!g?.estimatedHours && g.estimatedHours <= 1
   const rank = { year: 0, month: 1, week: 2, day: 3 }
+  const sharedAllocations = parentAllocations(data)
 
   for (const [id, p] of places) {
     const g = catalog.get(id)!
@@ -324,7 +347,8 @@ export function planningIndex(data: PlannerData): Map<string, boolean> {
     let needs = false
     if (!g.done && !small(g) && (p.scope === 'year' || p.scope === 'month' || p.scope === 'week')) {
       const lowerGoal = ids.slice(1).some((child) => rank[(places.get(child)?.scope ?? 'day')] > rank[p.scope])
-      const hasBox = boxes.some(({ block }) => !!block.goalId && ids.includes(block.goalId))
+      const hasBox = boxes.some(({ block }) => !!block.goalId && ids.includes(block.goalId)) ||
+        ids.some((child) => (sharedAllocations.byGoal.get(child)?.length ?? 0) > 0)
       const linked = goalPriorities(data, id, true)
       const lowerPriority = linked.some((n) => rank[n.scope] > rank[p.scope])
       const priorityBox = boxes.some(({ date, block }) => block.sourceKind === 'priority' && linked.some((n) => n.scope === 'day' && n.key === date && n.item.id === block.sourceId))
@@ -345,7 +369,8 @@ export function planningIndex(data: PlannerData): Map<string, boolean> {
     const direct = (date: string, b: TimeBlock) =>
       (b.sourceKind === 'priority' && all.some((x) => x.item.id === b.sourceId && (x.scope !== 'day' || x.key === date))) ||
       (b.sourceKind === 'dump' && all.some((x) => x.item.dumpId === b.sourceId && x.key === date))
-    const hasBox = boxes.some(({ date, block: b }) => direct(date, b) || (ownDays(date) && !!b.goalId && ids.has(b.goalId)))
+    const hasBox = boxes.some(({ date, block: b }) => direct(date, b) || (ownDays(date) && !!b.goalId && ids.has(b.goalId))) ||
+      [...ids].some((child) => (sharedAllocations.byGoal.get(child) ?? []).some((s) => ownDays(s.date)))
     let needs = false
     if (!n.item.done && !small(goal)) {
       if (n.scope === 'day') {

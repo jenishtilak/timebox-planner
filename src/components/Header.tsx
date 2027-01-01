@@ -44,6 +44,7 @@ const VIEWS: Array<{ id: PlannerView; label: string }> = [
   { id: 'month', label: 'Month' },
   { id: 'week', label: 'Week' },
   { id: 'day', label: 'Day' },
+  { id: 'timebox', label: 'Timebox' },
   { id: 'habits', label: 'Habits' },
   { id: 'stats', label: 'Stats' },
   { id: 'travel', label: 'Travel' },
@@ -54,6 +55,7 @@ const KICKER: Record<PlannerView, string> = {
   month: 'Monthly page',
   week: 'Weekly page',
   day: 'Daily page',
+  timebox: 'AI planning workspace',
   habits: 'Habits',
   stats: 'Stats',
   travel: 'Travel planner',
@@ -64,6 +66,7 @@ const CURRENT: Record<PlannerView, string> = {
   month: 'This month',
   week: 'This week',
   day: 'Today',
+  timebox: 'Today',
   habits: 'Today',
   stats: 'Today',
   travel: 'Today',
@@ -146,7 +149,7 @@ export function Header({ onOpenSettings, addButton, planningActions }: Props) {
           </button>
         ))}
       </div>
-      {view === 'stats' || view === 'travel' ? null : (
+      {view === 'stats' || view === 'travel' || view === 'timebox' ? null : (
         <div className="date-row">
           <button
             type="button"
@@ -203,7 +206,7 @@ export function Header({ onOpenSettings, addButton, planningActions }: Props) {
         </div>
       )}
       <UnplannedControls />
-      {view === 'stats' || view === 'travel' ? <div className="date-row planning-only-row">{planningActions}</div> : null}
+      {view === 'stats' || view === 'travel' || view === 'timebox' ? <div className="date-row planning-only-row">{planningActions}</div> : null}
     </header>
   )
 }

@@ -589,6 +589,7 @@ function sanitizeSettings(value: unknown): Settings {
     focusMinutes,
     ...(row.autoRescheduleMissed === true ? { autoRescheduleMissed: true } : {}),
     ...(typeof row.autoAddPriorities === 'boolean' ? { autoAddPriorities: row.autoAddPriorities } : {}),
+    ...(typeof row.timeboxDailyHours === 'number' && Number.isFinite(row.timeboxDailyHours) && row.timeboxDailyHours >= 0 && row.timeboxDailyHours <= 24 ? { timeboxDailyHours: row.timeboxDailyHours } : {}),
     ...(sanitizeSkipDays(row.skipDays) !== undefined ? { skipDays: sanitizeSkipDays(row.skipDays) } : {}),
     ...(sanitizeCapacity(row.monthlyCapacity) ? { monthlyCapacity: sanitizeCapacity(row.monthlyCapacity) } : {}),
     ...(sanitizeCapacity(row.weeklyCapacity) ? { weeklyCapacity: sanitizeWeeklyCapacity(sanitizeCapacity(row.weeklyCapacity)!) } : {}),

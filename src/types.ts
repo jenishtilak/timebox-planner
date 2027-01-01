@@ -43,6 +43,8 @@ export type Settings = {
   autoRescheduleMissed?: boolean
   /** Missing means enabled. */
   autoAddPriorities?: boolean
+  /** Custom daily limit for new work in the Timebox tab. */
+  timeboxDailyHours?: number
 }
 
 export type DumpItem = {
@@ -188,7 +190,7 @@ export type DayPage = {
   skippedHabits?: string[]
 }
 
-export type PlannerView = 'year' | 'month' | 'week' | 'day' | 'habits' | 'stats' | 'travel'
+export type PlannerView = 'year' | 'month' | 'week' | 'day' | 'timebox' | 'habits' | 'stats' | 'travel'
 
 export type GoalPriority = 'high' | 'medium' | 'low'
 

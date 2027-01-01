@@ -36,6 +36,7 @@ export function syncableSettings(settings: Settings): Omit<Settings, 'nvidiaProx
     focusMinutes: settings.focusMinutes,
     ...(settings.autoRescheduleMissed ? { autoRescheduleMissed: true } : {}),
     ...(typeof settings.autoAddPriorities === 'boolean' ? { autoAddPriorities: settings.autoAddPriorities } : {}),
+    ...(typeof settings.timeboxDailyHours === 'number' ? { timeboxDailyHours: settings.timeboxDailyHours } : {}),
     ...(settings.skipDays !== undefined ? { skipDays: settings.skipDays } : {}),
     ...(settings.monthlyCapacity ? { monthlyCapacity: settings.monthlyCapacity } : {}),
     ...(settings.weeklyCapacity ? { weeklyCapacity: settings.weeklyCapacity } : {}),

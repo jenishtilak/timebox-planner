@@ -165,6 +165,12 @@ export function GoalHealthBadge({ goalId, action = true }: { goalId: string; act
   return (
     <div className={'goal-health health-' + health.status} data-health={health.status}>
       <span className="goal-health-reason" title={details}><span className="goal-health-dot" aria-hidden="true" />{health.reason}</span>
+      {action && !!health.parentShortfallMinutes && health.parentGoalId && (
+        <button type="button" className="text-btn health-fix" disabled={actions?.busy}
+          onClick={() => window.dispatchEvent(new CustomEvent('timebox-open-workspace', { detail: { selected: [health.parentGoalId] } }))}>
+          Add parent time with AI
+        </button>
+      )}
       {action && health.status !== 'on-track' && actions && (
         <button type="button" className="text-btn health-fix" disabled={actions.busy} aria-label={'Fix ' + health.goal.text + ' with AI'}
           onClick={() => actions.fix(goalId)}>Fix with AI</button>

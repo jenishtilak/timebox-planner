@@ -1,3 +1,7 @@
+import { BookedPeriodGoals } from './components/BookedPeriods'
+import { TimeboxWorkspace, type WorkspaceRequest, type WorkspaceAction } from './components/TimeboxWorkspace'
+import type { WorkspaceScope } from './timeboxWorkspace'
+import './v29.css'
 import { StaleClientGuard } from './components/RecoverySettings'
 import { ApplyResultPanel } from './components/SubgoalVisibility'
 import { publishApplyResult } from './subgoalVisibility'
@@ -100,6 +104,22 @@ function PlannerApp() {
     shiftPeriod,
   } = planner
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [workspaceRequest, setWorkspaceRequest] = useState<WorkspaceRequest | null>(null)
+  const [workspaceMounted, setWorkspaceMounted] = useState(false)
+  useEffect(() => {
+    if (view === 'timebox') setWorkspaceMounted(true)
+  }, [view])
+  useEffect(() => {
+    const open = (event: Event) => {
+      const detail = (event as CustomEvent<{ selected?: string[] }>).detail
+      setWorkspaceRequest((old) => ({ version: (old?.version ?? 0) + 1, scope: { kind: 'month' }, selected: detail?.selected }))
+      setWorkspaceMounted(true)
+      planner.setView('timebox')
+      window.scrollTo({ top: 0 })
+    }
+    window.addEventListener('timebox-open-workspace', open)
+    return () => window.removeEventListener('timebox-open-workspace', open)
+  }, [planner.setView])
   const [openBlockId, setOpenBlockId] = useState<string | null>(null)
   const [focusId, setFocusId] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
@@ -393,7 +413,7 @@ function PlannerApp() {
   function finishSwipe(x: number, y: number) {
     const start = swipeRef.current
     swipeRef.current = null
-    if (!start || view === 'stats' || view === 'habits' || view === 'travel') return
+    if (!start || view === 'stats' || view === 'habits' || view === 'travel' || view === 'timebox') return
     const dx = x - start.x
     const dy = y - start.y
     if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.4) return
@@ -427,6 +447,20 @@ function PlannerApp() {
     )
   }
 
+
+  function openWorkspace() {
+    const today = todayKey()
+    let scope: WorkspaceScope = { kind: 'today' }
+    if (view === 'timebox') return
+    if (view === 'week') scope = { kind: 'week', day: date }
+    else if (view === 'month') scope = { kind: 'month', day: date }
+    else if (view === 'year') scope = { kind: 'month', day: today }
+    else if (view === 'day' && date !== today && date > today) scope = { kind: 'day', day: date }
+    setWorkspaceRequest((old) => ({ version: (old?.version ?? 0) + 1, scope }))
+    setWorkspaceMounted(true)
+    planner.setView('timebox')
+    window.scrollTo({ top: 0 })
+  }
 
   function showWeeklyReview(week: string) {
     setStatsWeek(week)
@@ -558,6 +592,9 @@ function PlannerApp() {
     }
   }
 
+  if (view !== 'timebox') {
+    aiActions.push({ id: 'timebox-workspace', label: 'Timebox', hint: 'Open the AI planning workspace', run: openWorkspace })
+  }
   const banners: BannerItem[] = []
   if (missedRecent.length > 0 && !data.settings.autoRescheduleMissed) {
     banners.push({
@@ -612,7 +649,7 @@ function PlannerApp() {
   const renderAdd = (kind: 'fab' | 'desktop-add') => {
     const inactive = view === 'stats'
     if (inactive && kind === 'desktop-add') return null
-    const text = view === 'travel' ? 'Add a trip' : view === 'habits' ? 'Add a habit' : view === 'year' || view === 'month' || view === 'week' ? 'Add a goal' : 'Add a brain dump item'
+    const text = view === 'timebox' ? 'Add a goal' : view === 'travel' ? 'Add a trip' : view === 'habits' ? 'Add a habit' : view === 'year' || view === 'month' || view === 'week' ? 'Add a goal' : 'Add a brain dump item'
     return (
       <button
         type="button"
@@ -682,6 +719,7 @@ function PlannerApp() {
               <div className="schedule-grid">
               <div className="area-timebox">
                 <DayTimeboxPanel />
+                <BookedPeriodGoals scope="day" />
               </div>
               <div className="area-timeline">
                 <Timeline
@@ -698,6 +736,28 @@ function PlannerApp() {
           </>
         ) : (
           <main className="horizon-main">
+            {view === 'timebox' || workspaceMounted ? (
+              <div hidden={view !== 'timebox'}>
+                <TimeboxWorkspace
+                  request={workspaceRequest}
+                  actions={[
+                    { id: 'reschedule', label: 'Reschedule missed', description: missedRecent.length ? missedRecent.length + ' missed boxes' : 'No missed boxes', run: openReschedule, disabled: missedRecent.length === 0 },
+                    { id: 'habits', label: 'Plan habits', description: data.habits.length ? 'Suggest a schedule for your habits' : 'Add a habit first', disabled: data.habits.length === 0,
+                      run: () => { void runAi(async () => { setHabitPlan(await suggestHabitPlan(data, date, nvidiaKey)) }) } },
+                    { id: 'weekly-review', label: 'Weekly review', description: 'Review your week and choose the next focus', run: () => showWeeklyReview(weekStartKey(date)) },
+                  ] satisfies WorkspaceAction[]}
+                  breakdownGoals={[
+                    ...Object.entries(data.years).filter(([k]) => k >= todayKey().slice(0, 4)).flatMap(([, p]) => p.goals.map((goal) => ({ scope: 'year' as const, goal }))),
+                    ...Object.entries(data.months).filter(([k]) => k >= monthKey(todayKey())).flatMap(([, p]) => p.goals.map((goal) => ({ scope: 'month' as const, goal }))),
+                    ...Object.entries(data.weeks).filter(([k]) => k >= weekStartKey(todayKey())).flatMap(([, p]) => p.goals.map((goal) => ({ scope: 'week' as const, goal }))),
+                  ].filter((g) => !g.goal.done)}
+                  onBreakDown={(scope, goal) => {
+                    void runAi(async () => { setBreakdownDraft(await suggestGoalBreakdown(data, scope, goal, date, nvidiaKey)) })
+                  }}
+                  onNextWeek={() => window.scrollTo({ top: 0 })}
+                />
+              </div>
+            ) : null}
             {view === 'year' ? <YearView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} /> : null}
             {view === 'month' ? <MonthView onOpenBlock={(day, id) => { planner.openDay(day); setOpenBlockId(id) }} onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onTimebox={(ids) => openTimebox('month', ids)} timeboxBusy={busy} /> : null}
             {view === 'week' ? <WeekView onOpenBlock={(day, id) => { planner.openDay(day); setOpenBlockId(id) }} onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onTimebox={(ids) => openTimebox('week', ids)} timeboxBusy={busy} /> : null}
@@ -717,7 +777,7 @@ function PlannerApp() {
           </main>
         )}
       </div>
-      <BottomNav addButton={renderAdd("fab")} />
+      <BottomNav addButton={renderAdd("fab")} onOpenSettings={() => setSettingsOpen(true)} />
       {openBlockId ? (
         <BlockSheet key={openBlockId} blockId={openBlockId} onClose={() => setOpenBlockId(null)} onFocus={setFocusId} />
       ) : null}

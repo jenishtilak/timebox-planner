@@ -17,6 +17,7 @@ type Props<T> = {
   disabled?: boolean
   onBusyChange?: (busy: boolean) => void
   onBack?: () => void
+  revise?: (value: T, request: string, history: TweakMessage[]) => Promise<{ plan: T; changes: TweakChange[]; summary: string }>
 }
 
 export function AiTweakChat<T>(props: Props<T>) {
@@ -79,8 +80,9 @@ export function AiTweakChat<T>(props: Props<T>) {
     setHistory((h) => [...h, { role: 'user', text: request }])
     setText('')
     try {
+      const custom = props.revise ? await props.revise(before, request, history) : null
       const ctx = props.context()
-      const result = await revisePreview({
+      const result = custom ? { items: encode(custom.plan), changes: custom.changes, summary: custom.summary } : await revisePreview({
         current, request, history, apiKey: nvidiaKey, groups: props.groups,
         context: { ...ctx, data: ctx.data ?? data },
       })
@@ -90,7 +92,7 @@ export function AiTweakChat<T>(props: Props<T>) {
       }
       if (result.changes.length) {
         setUndo((u) => [...u, { value: before, changes }])
-        onChange(decode(result.items, before))
+        onChange(custom ? custom.plan : decode(result.items, before))
         setChanges(result.changes)
       }
       setHistory((h) => [...h, { role: 'assistant', text: result.summary }])
