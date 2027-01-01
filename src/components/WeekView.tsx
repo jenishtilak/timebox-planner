@@ -1,3 +1,5 @@
+import { PlaceChip } from './Places'
+import { resolver } from '../places'
 import { usePlanner } from '../PlannerContext'
 import {
   addDays,
@@ -76,6 +78,7 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
                       <button type="button" className={'day-box-item' + (block.done ? ' done' : '')} aria-label={'Edit ' + block.title + ' on ' + formatDayLabel(day)} onClick={() => onOpenBlock ? onOpenBlock(day, block.id) : openDay(day)}>
                         <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
                         <strong>{block.title}</strong>
+                        <PlaceChip data={data} placeId={resolver(data).blockPlace(block)} />
                         <span className="day-box-edit">Edit</span>
                       </button>
                     </li>

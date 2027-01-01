@@ -1,14 +1,74 @@
-import { useState } from 'react'
-import type { HabitPlanItem } from '../aiHabitPlan'
+import { useRef, useState } from 'react'
+import { suggestHabitPlan, type HabitPlanItem } from '../aiHabitPlan'
+import { resolver } from '../places'
 import { usePlanner } from '../PlannerContext'
 import { HabitLinks, HabitScheduleFields, scheduleSummary } from './HabitScheduleFields'
+import { PlaceChip, PlaceSelect } from './Places'
 
 export function HabitPlanSheet({ items: initial, onClose }: { items: HabitPlanItem[]; onClose: () => void }) {
-  const { data, applyHabitPlan } = usePlanner()
-  const [items, setItems] = useState(initial)
-  const included = items.filter((i) => i.include)
+  const { data, date, nvidiaKey, applyHabitPlan } = usePlanner()
+  const [items, setItems] = useState(() => initial.filter((i) => !!i.habitId))
+  const [suggestNew, setSuggestNew] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const request = useRef(0)
+  const included = items.filter((i) => i.include && (i.habitId || suggestNew))
   const invalid = included.some((i) => !i.name.trim())
   const update = (key: string, patch: Partial<HabitPlanItem>) => setItems((list) => list.map((i) => i.key === key ? { ...i, ...patch } : i))
+  const existingItems = items.filter((i) => !!i.habitId)
+  const newItems = items.filter((i) => !i.habitId)
+
+  async function toggleNew(on: boolean) {
+    const id = ++request.current
+    setSuggestNew(on)
+    setError('')
+    if (!on) {
+      setItems((list) => list.filter((i) => !!i.habitId))
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    try {
+      const result = await suggestHabitPlan(data, date, nvidiaKey, { suggestNew: true })
+      if (id !== request.current) return
+      const fresh = result.filter((i) => !i.habitId).map((i, index) => ({ ...i, key: 'new-' + index }))
+      setItems((list) => [...list.filter((i) => !!i.habitId), ...fresh])
+      if (!fresh.length) setError('The AI did not suggest any new habits.')
+    } catch (e) {
+      if (id === request.current) setError(e instanceof Error ? e.message : 'Could not suggest new habits. Try again.')
+    } finally {
+      if (id === request.current) setLoading(false)
+    }
+  }
+
+  const renderItem = (item: HabitPlanItem, index: number) => {
+            const existing = item.habitId ? data.habits.find((h) => h.id === item.habitId) : undefined
+            return (
+                <section key={item.key} className={'habit-plan-item' + (item.include ? '' : ' off')}>
+                <label className="habit-plan-head">
+                  <input type="checkbox" checked={item.include} aria-label={'Include habit ' + (item.name || index + 1)} onChange={() => update(item.key, { include: !item.include })} />
+                  <span className="habit-badge">{item.habitId ? 'Change existing habit' : 'New habit'}</span>
+                </label>
+                {existing ? <p className="fine-print">Now: {existing.name} · {scheduleSummary(existing)} <PlaceChip data={data} placeId={resolver(data).habitPlace(existing.id)} /></p> : null}
+                <PlaceChip data={data} placeId={item.placeId ?? resolver(data).goalPlace(item.goalId)} />
+                <label className="field">
+                  <span>Name</span>
+                  <input aria-label={'Proposed habit ' + (index + 1) + ' name'} value={item.name} maxLength={80} onChange={(e) => update(item.key, { name: e.target.value })} />
+                </label>
+                <PlaceSelect
+                  label={'Proposed habit ' + (index + 1) + ' place'}
+                  value={item.placeId}
+                  inherited={resolver(data).goalPlace(item.goalId)}
+                  hideWhenEmpty
+                  onChange={(value) => update(item.key, { placeId: value || undefined })}
+                />
+                <HabitLinks value={item} label={'Proposed habit ' + (index + 1)} onChange={(patch) => update(item.key, patch)} />
+                <HabitScheduleFields value={item} label={'Proposed habit ' + (index + 1)} onChange={(patch) => update(item.key, patch)} />
+                {item.reason ? <p className="fine-print">{item.reason}</p> : null}
+              </section>
+            )
+  }
+
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -18,30 +78,26 @@ export function HabitPlanSheet({ items: initial, onClose }: { items: HabitPlanIt
           <button type="button" className="icon-btn" aria-label="Close habit plan" onClick={onClose}>×</button>
         </div>
         <p className="panel-lead">Edit any suggestion and untick the ones you don't want. Changes apply to your next AI plan.</p>
+        <label className="toggle-row">
+          <input type="checkbox" checked={suggestNew} disabled={loading} onChange={(e) => void toggleNew(e.target.checked)} />
+          <span>Also suggest new habits</span>
+        </label>
         <div className="habit-plan-list">
-          {items.map((item, index) => {
-            const existing = item.habitId ? data.habits.find((h) => h.id === item.habitId) : undefined
-            return (
-              <section key={item.key} className={'habit-plan-item' + (item.include ? '' : ' off')}>
-                <label className="habit-plan-head">
-                  <input type="checkbox" checked={item.include} aria-label={'Include habit ' + (item.name || index + 1)} onChange={() => update(item.key, { include: !item.include })} />
-                  <span className="habit-badge">{item.habitId ? 'Change existing habit' : 'New habit'}</span>
-                </label>
-                {existing ? <p className="fine-print">Now: {existing.name} · {scheduleSummary(existing)}</p> : null}
-                <label className="field">
-                  <span>Name</span>
-                  <input aria-label={'Proposed habit ' + (index + 1) + ' name'} value={item.name} maxLength={80} onChange={(e) => update(item.key, { name: e.target.value })} />
-                </label>
-                <HabitLinks value={item} label={'Proposed habit ' + (index + 1)} onChange={(patch) => update(item.key, patch)} />
-                <HabitScheduleFields value={item} label={'Proposed habit ' + (index + 1)} onChange={(patch) => update(item.key, patch)} />
-                {item.reason ? <p className="fine-print">{item.reason}</p> : null}
-              </section>
-            )
-          })}
+          <h3>Your existing habits</h3>
+          {existingItems.length === 0 ? <p className="fine-print">You have no existing habits to plan. Add a habit, or turn on “Also suggest new habits”.</p> : null}
+          {existingItems.map(renderItem)}
+          {suggestNew ? (
+            <section className="habit-plan-list new-habit-suggestions" aria-labelledby="new-habit-suggestions">
+              <h3 id="new-habit-suggestions">New suggestions</h3>
+              {loading ? <p role="status">Asking Nemotron for new habits…</p> : null}
+              {newItems.map(renderItem)}
+            </section>
+          ) : null}
         </div>
+        {error ? <p className="form-error" role="alert">{error}</p> : null}
         <div className="sheet-actions">
           <button type="button" className="ghost-btn" onClick={onClose}>Cancel</button>
-          <button type="button" className="primary-btn" disabled={included.length === 0 || invalid} onClick={() => { applyHabitPlan(items); onClose() }}>
+          <button type="button" className="primary-btn" disabled={loading || included.length === 0 || invalid} onClick={() => { applyHabitPlan(items.filter((i) => i.habitId || suggestNew)); onClose() }}>
             Apply {included.length} habit{included.length === 1 ? '' : 's'}
           </button>
         </div>

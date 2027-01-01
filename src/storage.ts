@@ -1,3 +1,4 @@
+import { sanitizePlaces } from './places'
 import { sanitizeCapacity } from './capacity'
 import { sanitizeHabitSchedule } from './habitSchedule'
 import { DEFAULT_CATEGORIES, DEFAULT_HABITS, DEFAULT_NVIDIA_MODEL, defaultData, defaultSettings, emptyDay } from './time'
@@ -127,7 +128,9 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   const title = asString(row.title).trim() || 'Time box'
   const startMinutes = asNumber(row.startMinutes, -1)
   const durationMinutes = asNumber(row.durationMinutes, 0)
-  if (startMinutes < 0 || durationMinutes < 30) return null
+  const travel = row.travel && typeof row.travel === 'object' ? row.travel as Record<string, unknown> : null
+  const validTravel = !!travel && typeof travel.from === 'string' && typeof travel.to === 'string'
+  if (startMinutes < 0 || (validTravel ? durationMinutes <= 0 : durationMinutes < 30)) return null
   const block: TimeBlock = {
     id: asString(row.id) || crypto.randomUUID(),
     title,
@@ -143,6 +146,8 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   if (typeof row.recurringId === 'string' && row.recurringId) block.recurringId = row.recurringId
   if (typeof row.goalId === 'string' && row.goalId) block.goalId = row.goalId
   if (typeof row.habitId === 'string' && row.habitId) block.habitId = row.habitId
+  if (typeof row.placeId === 'string' && row.placeId) block.placeId = row.placeId
+  if (validTravel && travel) block.travel = { from: travel.from as string, to: travel.to as string, ...(travel.auto === true ? { auto: true } : {}) }
   return block
 }
 
@@ -159,6 +164,7 @@ function sanitizeGoals(value: unknown): GoalItem[] {
       done: asBoolean(row.done),
     }
     if (typeof row.parentId === 'string' && row.parentId) goal.parentId = row.parentId
+    if (typeof row.placeId === 'string' && row.placeId) goal.placeId = row.placeId
     if (typeof row.categoryId === 'string' && row.categoryId) goal.categoryId = row.categoryId
     if (row.priority === 'high' || row.priority === 'low') goal.priority = row.priority
     if (typeof row.targetMonth === 'string' && /^\d{4}-\d{2}$/.test(row.targetMonth)) goal.targetMonth = row.targetMonth
@@ -281,6 +287,7 @@ function sanitizeHabits(value: unknown, missing: boolean): Habit[] {
     if (typeof row.categoryId === 'string' && row.categoryId) habit.categoryId = row.categoryId
     Object.assign(habit, sanitizeHabitSchedule(row))
     if (typeof row.goalId === 'string' && row.goalId) habit.goalId = row.goalId
+    if (typeof row.placeId === 'string' && row.placeId) habit.placeId = row.placeId
     if (typeof row.updatedAt === 'number' && Number.isFinite(row.updatedAt)) habit.updatedAt = row.updatedAt
     return [habit]
   })
@@ -320,6 +327,7 @@ function sanitizeRecurring(value: unknown): RecurringBox[] {
       priority: asBoolean(row.priority),
     }
     if (typeof row.categoryId === 'string' && row.categoryId) box.categoryId = row.categoryId
+    if (typeof row.placeId === 'string' && row.placeId) box.placeId = row.placeId
     return [box]
   })
 }
@@ -379,6 +387,7 @@ export function sanitizePlanner(value: unknown): PlannerData | null {
     habits: sanitizeHabits(row.habits, row.habits === undefined),
     habitLog: sanitizeHabitLog(row.habitLog),
     recurring: sanitizeRecurring(row.recurring),
+    ...(sanitizePlaces(row.places) ? { places: sanitizePlaces(row.places) } : {}),
   }
 }
 

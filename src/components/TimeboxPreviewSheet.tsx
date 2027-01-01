@@ -1,3 +1,5 @@
+import { PlaceChip } from './Places'
+import { formatTravel, plainBlocks, resolver, travelLabel, travelTransitions, travelWarning } from '../places'
 import { nudgeBlock, proposalCapacityIssues, type TimeboxOptions, type TimeboxProposal } from '../aiTimebox'
 import { formatDayLabel, formatMinutes, formatWeekLabel, hoursFromMinutes } from '../time'
 import type { PlannerData } from '../types'
@@ -94,6 +96,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
                           <span className="preview-bar" style={{ background: colorOf(category?.color ?? 'sage') }} />
                           <span className="preview-subgoal-text">
                             <strong>{item.text}</strong>
+                            <PlaceChip data={data} placeId={item.placeId ?? resolver(data).goalPlace(item.goalId)} />
                             <small>
                               {item.hours}h{category ? ' · ' + category.name : ''}
                             </small>
@@ -114,6 +117,25 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
             {dates.map((date) => (
               <section key={date} className="preview-day">
                 <h3>{formatDayLabel(date)}</h3>
+                {data.places?.items.length ? (() => {
+                  const combined = [
+                    ...plainBlocks(data.days[date]?.blocks ?? []),
+                    ...proposal.blocks.filter((b) => b.date === date && b.include).map((b) => ({ ...b, id: b.key })),
+                  ]
+                  const trips = travelTransitions(data, combined)
+                  if (!trips.length) return null
+                  return (
+                    <div className="preview-travel">
+                      <small>Travel for the day: {formatTravel(trips.reduce((sum, t) => sum + t.minutes, 0))}</small>
+                      {trips.map((t) => t.start === null
+                        ? <p key={t.key} className="travel-warning" role="alert">{travelWarning(data, t)}</p>
+                        : <div key={t.key} className="preview-travel-leg">
+                            <span>{travelLabel(data, t.from, t.to)}</span>
+                            <small>{formatMinutes(t.start)} – {formatMinutes(t.start + t.minutes)} · {t.minutes} min</small>
+                          </div>)}
+                    </div>
+                  )
+                })() : null}
                 <ul>
                   {proposal.blocks
                     .filter((block) => block.date === date)
@@ -154,6 +176,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
                             {formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)} ·{' '}
                             {hoursFromMinutes(block.durationMinutes)}h
                           </small>
+                          <PlaceChip data={data} placeId={block.placeId ?? resolver(data).blockPlace(block)} />
                           <span className="preview-nudge">
                             <button
                               type="button"

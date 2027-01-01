@@ -1,3 +1,5 @@
+import { PlaceChip } from './Places'
+import { usePlanner } from '../PlannerContext'
 import { useState } from 'react'
 import type { RescheduleMove } from '../reschedule'
 import { formatDayLabel, formatMinutes } from '../time'
@@ -10,6 +12,7 @@ type Props = {
 
 export function ReschedulePreview({ moves, onCancel, onApply }: Props) {
   const [items, setItems] = useState(moves)
+  const { data } = usePlanner()
   const included = items.filter((m) => m.include && m.toDate && !m.newHabit)
   return (
     <div className="sheet-backdrop" onClick={onCancel}>
@@ -34,6 +37,7 @@ export function ReschedulePreview({ moves, onCancel, onApply }: Props) {
               </label>
               <div className="reschedule-body">
                 <strong>{m.title}</strong>
+                <PlaceChip data={data} placeId={m.placeId} />
                 {m.newHabit ? <span className="habit-badge">Habit</span> : <span className={'priority-chip static priority-' + m.priority}>{m.priority}</span>}
                 <small>
                   {m.newHabit ? 'Reserve habit:' : formatDayLabel(m.fromDate) + ' ' + formatMinutes(m.fromStart) + ' →'}{' '}

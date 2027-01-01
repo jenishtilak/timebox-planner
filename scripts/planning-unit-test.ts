@@ -119,7 +119,10 @@ for (let i = 0; i < target.blocks.length; i++) for (let j = i + 1; j < target.bl
 }
 
 const habitPlan = await suggestHabitPlan(data, '2027-01-01', 'mock')
-assert(habitPlan.some((h) => !h.habitId) && habitPlan.some((h) => h.habitId))
+assert.equal(habitPlan.length, data.habits.length)
+assert(habitPlan.every((h) => !!h.habitId))
+const expandedHabitPlan = await suggestHabitPlan(data, '2027-01-01', 'mock', { suggestNew: true })
+assert(expandedHabitPlan.some((h) => !h.habitId) && expandedHabitPlan.some((h) => h.habitId))
 const legacy = await suggestDayPlan(data, '2027-01-04', 'mock')
 assert(legacy.blocks.some((b) => b.habitId))
 console.log('planning unit tests passed')

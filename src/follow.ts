@@ -1,3 +1,4 @@
+import { plainBlocks } from './places'
 import { addDays, canPlace, getDay, parseDateKey, todayKey, uid, weekStartKey } from './time'
 import type { DayPlanDraft, PlannerData, RecurringBox, TimeBlock } from './types'
 
@@ -40,7 +41,7 @@ export function applyRecurring(data: PlannerData, date: string): PlannerData {
     if (
       box.startMinutes < data.settings.dayStartMinutes ||
       box.startMinutes + box.durationMinutes > data.settings.dayEndMinutes ||
-      !canPlace(blocks, candidate)
+      !canPlace(plainBlocks(blocks), candidate)
     ) {
       continue
     }
@@ -82,8 +83,9 @@ export function dayStats(data: PlannerData, date: string): DayStats {
   const page = data.days[date]
   if (!page) return { planned: 0, done: 0, rate: 0, boxedMinutes: 0, doneMinutes: 0 }
   const priorities = page.priorities.filter((item) => item !== null)
-  const planned = priorities.length + page.blocks.length
-  const done = priorities.filter((item) => item.done).length + page.blocks.filter((block) => block.done).length
+  const workBlocks = page.blocks.filter((block) => !block.travel)
+  const planned = priorities.length + workBlocks.length
+  const done = priorities.filter((item) => item.done).length + workBlocks.filter((block) => block.done).length
   const boxedMinutes = page.blocks.reduce((sum, block) => sum + block.durationMinutes, 0)
   const doneMinutes = page.blocks.filter((block) => block.done).reduce((sum, block) => sum + block.durationMinutes, 0)
   return {
@@ -108,6 +110,9 @@ export function hoursByCategory(data: PlannerData, dates: string[]): Array<{ id:
     name: category.name,
     minutes: totals.get(category.id) ?? 0,
   }))
+  for (const [id, minutes] of totals) {
+    if (id === 'travel' && !rows.some((r) => r.id === id)) rows.push({ id, name: 'Travel', minutes })
+  }
   const uncategorized = totals.get('none') ?? 0
   if (uncategorized > 0) rows.push({ id: 'none', name: 'Uncategorized', minutes: uncategorized })
   return rows.filter((row) => row.minutes > 0)
@@ -137,7 +142,7 @@ export function fitPlanBlocks(
     if (
       startMinutes < data.settings.dayStartMinutes ||
       startMinutes + durationMinutes > data.settings.dayEndMinutes ||
-      !canPlace(placed, candidate)
+      !canPlace(plainBlocks(placed), candidate)
     ) {
       continue
     }

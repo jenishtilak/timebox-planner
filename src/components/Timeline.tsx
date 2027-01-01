@@ -1,3 +1,5 @@
+import { PlaceChip } from './Places'
+import { dailyTravelMinutes, formatTravel, plainBlocks, resolver, travelTransitions, travelWarning } from '../places'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
@@ -35,7 +37,7 @@ type Gesture =
 export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
   const { data, date, day, addBlock, updateBlock, toggleBlock } = usePlanner()
   const isMissed = (block: TimeBlock) => {
-    if (block.done) return false
+    if (block.done || block.travel) return false
     const today = todayKey()
     if (date < today) return true
     if (date > today) return false
@@ -110,7 +112,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
     const to = Math.max(startSlot, endSlot)
     const startMinutes = slotToMinutes(settings, from)
     const durationMinutes = (to - from + 1) * SLOT_MINUTES
-    if (!canPlace(day.blocks, { startMinutes, durationMinutes })) return
+    if (!canPlace(plainBlocks(day.blocks), { startMinutes, durationMinutes })) return
     const created = addBlock({
       title: 'Time box',
       startMinutes,
@@ -228,7 +230,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
         ...block,
         startMinutes: slotToMinutes(settings, startSlot),
       }
-      if (canPlace(day.blocks, next, block.id)) setPreviewBlock(next)
+      if (canPlace(block.travel ? day.blocks : plainBlocks(day.blocks), next, block.id)) setPreviewBlock(next)
       return
     }
 
@@ -252,7 +254,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
           durationMinutes: (nextEnd - startSlot + 1) * SLOT_MINUTES,
         }
       }
-      if (canPlace(day.blocks, next, block.id)) setPreviewBlock(next)
+      if (canPlace(block.travel ? day.blocks : plainBlocks(day.blocks), next, block.id)) setPreviewBlock(next)
     }
   }
 
@@ -312,6 +314,8 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
                   <button type="button" className={'day-box-item color-' + block.color + (block.done ? ' done' : '')} onClick={() => onOpenBlock(block.id)} aria-label={'Edit ' + block.title + ' at ' + formatMinutes(block.startMinutes)}>
                     <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
                     <strong>{block.title}</strong>
+                    <PlaceChip data={data} placeId={resolver(data).blockPlace(block)} />
+                    {block.travel ? <small>Travel · {block.durationMinutes} min</small> : null}
                     {outside ? <small>Outside day hours</small> : null}
                     {block.done ? <small>Done</small> : null}
                     <span className="day-box-edit">Edit</span>
@@ -321,6 +325,14 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
             })}
           </ul>
         </details>
+      ) : null}
+      {data.places?.items.length ? (
+        <div className="day-travel-summary">
+          <span className="travel-total">Travel today: {formatTravel(dailyTravelMinutes(data, date))}</span>
+          {travelTransitions(data, day.blocks).filter((t) => t.start === null).map((t) => (
+            <p key={t.key} className="travel-warning" role="alert">{travelWarning(data, t)}</p>
+          ))}
+        </div>
       ) : null}
       {visibleBlocks.length === 0 ? (
         <div className="empty-state timeline-empty">
@@ -362,7 +374,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
               return (
                 <div
                   key={block.id}
-                  className={`time-block color-${shown.color}${shown.priority ? ' priority' : ''}${shown.done ? ' done' : ''}${isMissed(block) ? ' missed' : ''}${preview?.id === block.id ? ' lifting' : ''}${shown.habitId ? ' habit-box' : ''}`}
+                  className={`time-block color-${shown.color}${shown.priority ? ' priority' : ''}${shown.done ? ' done' : ''}${isMissed(block) ? ' missed' : ''}${preview?.id === block.id ? ' lifting' : ''}${shown.habitId ? ' habit-box' : ''}${shown.travel ? ' travel-box' : ''}`}
                   style={{ top, height: Math.max(height - 4, 28) }}
                   onPointerDown={(event) => onBlockPointerDown(event, block)}
                 >
@@ -374,7 +386,9 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
                   />
                   <div className="block-body">
                     <strong>{shown.title}</strong>
-                    {shown.durationMinutes > 30 ? (
+                    <PlaceChip data={data} placeId={resolver(data).blockPlace(shown)} />
+                    {shown.travel ? <span>Travel · {shown.durationMinutes} min</span> : null}
+                    {shown.durationMinutes > 30 && !shown.travel ? (
                       <span>
                         {formatMinutes(shown.startMinutes)} – {formatMinutes(shown.startMinutes + shown.durationMinutes)}
                       </span>

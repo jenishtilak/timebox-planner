@@ -1,3 +1,4 @@
+import { dailyTravelMinutes, formatTravel } from '../places'
 import { useState } from 'react'
 import { usePlanner } from '../PlannerContext'
 import { addDays, formatDayLabel, hoursFromMinutes } from '../time'
@@ -11,7 +12,7 @@ type Props = {
 }
 
 export function DaySummary({ onNotice, onReview, onReschedule, missedCount = 0, onEveningRitual }: Props) {
-  const { date, day, setDate, carryOver } = usePlanner()
+  const { data, date, day, setDate, carryOver } = usePlanner()
   const [confirming, setConfirming] = useState(false)
   const priorities = day.priorities.filter(Boolean)
   const prioritiesDone = priorities.filter((item) => item?.done).length
@@ -65,6 +66,12 @@ export function DaySummary({ onNotice, onReview, onReschedule, missedCount = 0, 
           </strong>
           <span>Brain dump done</span>
         </div>
+        {data.places?.items.length ? (
+          <div className="summary-travel">
+            <strong>{formatTravel(dailyTravelMinutes(data, date))}</strong>
+            <span>Travel time</span>
+          </div>
+        ) : null}
       </div>
       {confirming ? (
         <div className="carry-confirm">

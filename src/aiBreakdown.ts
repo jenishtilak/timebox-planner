@@ -1,6 +1,7 @@
 import { chatNemotronJson, AiError } from './nvidia'
 import { addDays, addMonths, monthKey, weekStartKey } from './time'
 import type { GoalItem, GoalPriority, PlannerData } from './types'
+import { hasChat, promptFits, recentChat } from './chatContext'
 
 export type BreakScope = 'year' | 'month' | 'week'
 
@@ -20,6 +21,8 @@ export type BreakdownDraft = {
   items: SubGoalDraft[]
   /** Week scope only: where to put the tasks. */
   destination: 'week' | 'dump'
+  /** Number of recent chat messages sent to the AI. */
+  chatMessages?: number
 }
 
 let counter = 0
@@ -93,8 +96,18 @@ export async function suggestGoalBreakdown(
 ): Promise<BreakdownDraft> {
   const year = anchor.slice(0, 4)
   let raw: unknown
+  let chatCount = 0
+  const chat = parent.chat
   if (apiKey.trim() === 'mock') {
-    raw = { subgoals: mockItems(scope, parent, anchor) }
+    const items = mockItems(scope, parent, anchor)
+    if (hasChat(chat)) {
+      const lines = recentChat(chat)
+      chatCount = lines.length
+      const lastUser = [...(chat ?? [])].reverse().find((m) => m.role === 'user' && m.text.trim())
+      const detail = (lastUser?.text ?? chat![chat!.length - 1]!.text).trim()
+      items[0] = { ...items[0], text: ('Apply chat details: ' + detail).slice(0, 90) }
+    }
+    raw = { subgoals: items }
   } else {
     const targetRule =
       scope === 'year'
@@ -102,12 +115,12 @@ export async function suggestGoalBreakdown(
         : scope === 'month'
           ? 'targetWeek as the Monday date YYYY-MM-DD of a week in ' + monthKey(anchor) + ' (Mondays: ' + weeksOfMonth(monthKey(anchor)).join(', ') + ')'
           : 'no target needed'
-    const system =
+    let system =
       'You break one large goal into 3 to 6 smaller milestones or sub-goals, in order. Reply with JSON only: ' +
       '{"subgoals":[{"text":"","estimatedHours":2,"targetMonth":"","targetWeek":""}]}. ' +
       'Use ' + targetRule + '. estimatedHours is a realistic number. Keep each text under 90 characters.' +
       (parent.brief ? ' Goal brief: ' + parent.brief.slice(0, 500) : '')
-    const user = JSON.stringify({
+    const userData: Record<string, unknown> = {
       goal: parent.text,
       level: scope,
       category: data.categories.find((c) => c.id === parent.categoryId)?.name,
@@ -115,7 +128,22 @@ export async function suggestGoalBreakdown(
       targetMonth: parent.targetMonth,
       estimatedHours: parent.estimatedHours,
       today: anchor,
-    })
+    }
+    let user = JSON.stringify(userData)
+    if (hasChat(chat)) {
+      const briefSuffix = parent.brief ? ' Goal brief: ' + parent.brief.slice(0, 500) : ''
+      const baseSystem = briefSuffix && system.endsWith(briefSuffix)
+        ? system.slice(0, -briefSuffix.length) + ' Goal brief: ' + parent.brief!.slice(0, 1200)
+        : system
+      system = baseSystem +
+        ' Also use the goal chat in the user message. Reflect the user\'s constraints, preferences, markets and priorities from that chat in the sub-goals and their hour estimates. ' +
+        'If the chat conflicts with the brief, prefer the user\'s most recent statement.'
+      const compact = (lines: string[]) => JSON.stringify({ ...userData, goalChat: lines.join('\n') })
+      const lines = recentChat(chat, { maxMessages: 20, maxWords: 1500, maxTokens: 3000 }, (text) =>
+        promptFits(system, JSON.stringify({ ...userData, goalChat: text }), 6500))
+      chatCount = lines.length
+      if (lines.length) user = compact(lines)
+    }
     let lastError: unknown
     raw = null
     for (let attempt = 0; attempt < 2 && raw === null; attempt++) {
@@ -161,7 +189,7 @@ export async function suggestGoalBreakdown(
     if (items.length >= 8) break
   }
   if (items.length === 0) throw new AiError('The AI did not suggest any sub-goals.')
-  return { scope, parent, anchor, items, destination: 'week' }
+  return { scope, parent, anchor, items, destination: 'week', ...(chatCount ? { chatMessages: chatCount } : {}) }
 }
 
 export { addDays }

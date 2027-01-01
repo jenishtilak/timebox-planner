@@ -1,3 +1,4 @@
+import { isAutoTravel, placeName, resolver, travelDay } from './places'
 import { applyRecurring, habitDone } from './follow'
 import { formatMinutes, getDay, parseDateKey, uid } from './time'
 import type { Habit, PlannerData, TimeBlock } from './types'
@@ -42,7 +43,10 @@ export function reserveHabits(
   opts: { start?: number; end?: number; notBefore?: number; ignore?: Set<string> } = {},
 ): { blocks: TimeBlock[]; unplaced: string[] } {
   const page = getDay(applyRecurring(data, date), date)
-  const existing = page.blocks.filter((b) => !opts.ignore?.has(b.id))
+  const hasPlaces = !!data.places?.items.length
+  const existing = page.blocks.filter((b) => !opts.ignore?.has(b.id) && !(hasPlaces && isAutoTravel(b)))
+  const route = hasPlaces ? travelDay(data, existing) : null
+  const places = resolver(data)
   const busy = existing.map((b) => ({ start: b.startMinutes, end: b.startMinutes + b.durationMinutes }))
   const start = Math.ceil(Math.max(data.settings.dayStartMinutes, opts.start ?? 0, opts.notBefore ?? 0) / 30) * 30
   const end = Math.floor(Math.min(data.settings.dayEndMinutes, opts.end ?? 1440) / 30) * 30
@@ -61,7 +65,22 @@ export function reserveHabits(
     for (let s = start; s + duration <= end; s += 30) candidates.push(s)
     const inside = (s: number) => s >= pref.from && s + duration <= pref.to
     candidates.sort((a, b) => Number(inside(b)) - Number(inside(a)) || Math.abs(a - pref.want) - Math.abs(b - pref.want) || a - b)
-    const found = candidates.find(free)
+    let found: number | undefined
+    const place = route ? places.habitPlace(habit.id) : undefined
+    if (route && (place || existing.some((b) => places.blockPlace(b)) || blocks.some((b) => places.blockPlace(b)))) {
+      const order = new Map(candidates.map((c, i) => [c, i]))
+      const evaluated = candidates.map((c) => {
+        const check = route.check({ startMinutes: c, durationMinutes: duration }, place)
+        return { c, ...check }
+      }).filter((c) => c.ok)
+      // Keep preferred periods first; within them, favour less travel for flexible habits.
+      const score = (c: { c: number; added: number }) =>
+        Math.abs(c.c - pref.want) + (specific(habit) ? 0 : Math.max(-60, c.added) * 4)
+      evaluated.sort((a, b) => Number(inside(b.c)) - Number(inside(a.c)) || score(a) - score(b) || order.get(a.c)! - order.get(b.c)!)
+      found = evaluated[0]?.c
+    } else {
+      found = candidates.find(free)
+    }
     if (found === undefined) {
       unplaced.push(habit.name)
       continue
@@ -79,6 +98,7 @@ export function reserveHabits(
       ...(habit.categoryId ? { categoryId: habit.categoryId } : {}),
     }
     blocks.push(block)
+    route?.add(block, place)
     busy.push({ start: found, end: found + duration })
   }
   blocks.sort((a, b) => a.startMinutes - b.startMinutes)
@@ -106,6 +126,9 @@ export function habitContext(data: PlannerData, dates: string[]) {
         preferred: preferredLabel(h),
         scheduled: block ? formatMinutes(block.startMinutes) + '-' + formatMinutes(block.startMinutes + block.durationMinutes) : undefined,
         done: habitDone(data, date, h.id),
+        ...(placeName(data, block ? resolver(data).blockPlace(block) : resolver(data).habitPlace(h.id))
+          ? { place: placeName(data, block ? resolver(data).blockPlace(block) : resolver(data).habitPlace(h.id)) }
+          : {}),
       }
     }),
   }))

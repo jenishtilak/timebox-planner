@@ -1,3 +1,4 @@
+import { isAutoTravel, plainBlocks, resolver, travelDay } from './places'
 import { applyRecurring } from './follow'
 import { CapacityLedger } from './capacity'
 import { reserveHabits } from './habitSchedule'
@@ -27,6 +28,7 @@ export type RescheduleMove = {
   include: boolean
   /** A new habit reservation, saved before missed boxes are moved. */
   newHabit?: TimeBlock
+  placeId?: string
 }
 
 const RANK: Record<GoalPriority, number> = { high: 0, medium: 1, low: 2 }
@@ -52,7 +54,7 @@ export function findMissed(data: PlannerData, now = new Date(), lookback = 7): M
     const page = data.days[date]
     if (!page) continue
     for (const block of page.blocks) {
-      if (block.done) continue
+      if (block.done || block.travel) continue
       // Habits are daily; a previous day's habit is not moved onto another day.
       if (block.habitId && date < today) continue
       const ended = date < today || block.startMinutes + block.durationMinutes <= nowMin
@@ -80,7 +82,7 @@ type Busy = { start: number; end: number }
 
 function busyOn(data: PlannerData, date: string, ignore: Set<string>): Busy[] {
   const page = getDay(applyRecurring(data, date), date)
-  return page.blocks.filter((b) => !ignore.has(b.id)).map((b) => ({ start: b.startMinutes, end: b.startMinutes + b.durationMinutes }))
+  return (data.places?.items.length ? plainBlocks(page.blocks) : page.blocks).filter((b) => !ignore.has(b.id)).map((b) => ({ start: b.startMinutes, end: b.startMinutes + b.durationMinutes }))
 }
 
 /** Plan moves for missed boxes into the next free slots from now onward. Deterministic. */
@@ -95,6 +97,9 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
   const usedDays = new Set<string>()
   const moves: RescheduleMove[] = []
   const ledger = new CapacityLedger(data)
+  const locatedByDay = new Map<string, TimeBlock[]>()
+  const places = resolver(data)
+  const hasPlaces = !!data.places?.items.length
 
   // Today's missed habit boxes move later today, before other missed boxes.
   const ordered = [...missed].sort((a, b) => Number(!!b.block.habitId) - Number(!!a.block.habitId))
@@ -123,14 +128,39 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
       if (date === today) cursor = Math.max(cursor, Math.ceil(nowMin / 30) * 30)
       const starts: number[] = []
       for (let start = cursor; start + duration <= end0; start += 30) starts.push(start)
-      for (const start of starts) {
-        if (busy.every((b) => start + duration <= b.start || start >= b.end)) {
-          found = { date, start }
-          break
+      const place = hasPlaces ? places.blockPlace(item.block) : undefined
+      const dayBlocks = hasPlaces
+        ? [
+            ...getDay(applyRecurring(data, date), date).blocks.filter((b) => !moving.has(b.id) && !isAutoTravel(b)),
+            ...(habitReservations.get(date) ?? []),
+            ...(locatedByDay.get(date) ?? []),
+          ]
+        : []
+      if (hasPlaces && (place || dayBlocks.some((b) => places.blockPlace(b) || b.travel))) {
+        const route = travelDay(data, dayBlocks)
+        const candidate = { ...item.block, startMinutes: 0, durationMinutes: duration }
+        // Prefer grouping with the same place on the earliest feasible day.
+        let best: { start: number; score: number } | null = null
+        for (const start of starts) {
+          const check = route.check({ ...candidate, startMinutes: start }, place)
+          if (!check.ok) continue
+          const score = (start - cursor) + (place ? check.added * 6 : 0)
+          if (!best || score < best.score) best = { start, score }
+          // Later candidates cannot beat this one unless travel savings are unusually large.
+          if (!place) break
+        }
+        if (best) found = { date, start: best.start }
+      } else {
+        for (const start of starts) {
+          if (busy.every((b) => start + duration <= b.start || start >= b.end)) {
+            found = { date, start }
+            break
+          }
         }
       }
     }
     if (found) {
+      if (hasPlaces) locatedByDay.set(found.date, [...(locatedByDay.get(found.date) ?? []), { ...item.block, startMinutes: found.start }])
       placedByDay.set(found.date, [...(placedByDay.get(found.date) ?? []), { start: found.start, end: found.start + duration }])
       usedDays.add(found.date)
       if (!item.block.habitId && found.date.slice(0, 7) !== item.date.slice(0, 7)) {
@@ -150,6 +180,7 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
       priority: item.priority,
       goalText: item.goalText,
       include: found !== null,
+      ...(hasPlaces && places.blockPlace(item.block) ? { placeId: places.blockPlace(item.block) } : {}),
     })
   }
 
@@ -170,6 +201,7 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
         priority: 'medium',
         include: true,
         newHabit: block,
+        ...(hasPlaces && places.blockPlace(block) ? { placeId: places.blockPlace(block) } : {}),
       })
     }
   }
@@ -187,7 +219,7 @@ export function applyMoves(data: PlannerData, moves: RescheduleMove[]): { data: 
     const habit = move.newHabit
     if (habitDone(next, move.toDate, habit.habitId ?? '')) continue
     if (page.blocks.some((b) => b.habitId === habit.habitId || b.id === habit.id)) continue
-    if (!canPlace(page.blocks, habit)) continue
+    if (!canPlace(plainBlocks(page.blocks), habit)) continue
     next = { ...next, days: { ...next.days, [move.toDate]: { ...page, blocks: [...page.blocks, habit] } } }
   }
   for (const move of moves) {
@@ -200,7 +232,7 @@ export function applyMoves(data: PlannerData, moves: RescheduleMove[]): { data: 
     next = applyRecurring(next, target)
     const targetPage = getDay(next, target)
     const candidate = { startMinutes: move.toStart, durationMinutes: move.durationMinutes }
-    const clash = targetPage.blocks.some(
+    const clash = plainBlocks(targetPage.blocks).some(
       (b) => b.id !== block.id && candidate.startMinutes < b.startMinutes + b.durationMinutes && b.startMinutes < candidate.startMinutes + candidate.durationMinutes,
     )
     if (clash) continue

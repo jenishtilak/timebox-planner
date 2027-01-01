@@ -1,3 +1,5 @@
+import { PlaceChip, PlaceSelect } from './Places'
+import { resolver } from '../places'
 import { Fragment, useState, type FormEvent } from 'react'
 import { haptic } from '../haptic'
 import { goalChipCounts } from '../analytics'
@@ -33,7 +35,7 @@ export function goalPriority(goal: GoalItem): GoalPriority {
 }
 
 export function GoalList({ scope, heading, lead, goals, parents, parentLabel, onBreakDown, onChat, onTimebox, timeboxBusy }: Props) {
-  const { data, date, addGoal, updateGoal, toggleGoal, deleteGoal, setGoalParent, setGoalCategory, setGoalPriority, setGoalTargetMonth, setGoalBrief } = usePlanner()
+  const { data, date, addGoal, updateGoal, toggleGoal, deleteGoal, setGoalParent, setGoalCategory, setGoalPriority, setGoalTargetMonth, setGoalBrief, setItemPlace } = usePlanner()
   const [draft, setDraft] = useState('')
   const [parentId, setParentId] = useState('')
   const [categoryId, setCategoryId] = useState('')
@@ -232,6 +234,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                       </span>
                     ) : null
                   })()}
+                  {resolver(data).goalPlace(goal.id) ? <PlaceChip data={data} placeId={resolver(data).goalPlace(goal.id)} /> : null}
                   {goal.estimatedHours ? <span className="goal-hours">~{goal.estimatedHours}h estimated</span> : null}
                   {goalTime && goalTime.scheduled > 0 ? (
                     <span className="goal-hours">
@@ -283,6 +286,14 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                     ))}
                   </select>
                 </label>
+                <PlaceSelect
+                  compact
+                  hideWhenEmpty
+                  label={'Place for ' + goal.text}
+                  value={goal.placeId}
+                  inherited={resolver(data).goalPlace(goal.parentId)}
+                  onChange={(value) => setItemPlace(scope, goal.id, value)}
+                />
                 <button type="button" className="text-btn goal-break" onClick={() => onBreakDown?.(goal)}>
                   Break down with AI
                 </button>

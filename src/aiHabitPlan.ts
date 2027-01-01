@@ -1,3 +1,5 @@
+import { promptFits } from './chatContext'
+import { placeName, resolver } from './places'
 import { allGoals, capacitySummary } from './capacity'
 import { applyRecurring } from './follow'
 import { habitDue, preferredLabel, sanitizeHabitSchedule, WEEKDAY_NAMES } from './habitSchedule'
@@ -12,6 +14,7 @@ export type HabitPlanItem = {
   name: string
   categoryId?: string
   goalId?: string
+  placeId?: string
   durationMinutes: number
   preferredTime?: string
   /** Missing means daily. */
@@ -66,33 +69,34 @@ function openGoals(data: PlannerData, date: string): GoalItem[] {
     .slice(0, 30)
 }
 
-function mockPlan(data: PlannerData, date: string, goals: GoalItem[], slots: (duration: number, preferred: number, used: Array<{day:number;start:number;end:number}>, days: number[]) => number | null): HabitPlanItem[] {
+function mockPlan(data: PlannerData, date: string, goals: GoalItem[], slots: (duration: number, preferred: number, used: Array<{day:number;start:number;end:number}>, days: number[]) => number | null, suggestNew: boolean): HabitPlanItem[] {
   const out: HabitPlanItem[] = []
   const used: Array<{ day: number; start: number; end: number }> = []
   const dates = Array.from({ length: 7 }, (_, i) => addDays(date, i))
 
-  for (const habit of data.habits.slice(0, 3)) {
+  for (const habit of data.habits) {
     const days = habit.weekdays ?? [0, 1, 2, 3, 4, 5, 6]
     const duration = habit.durationMinutes ?? 30
     const name = habit.name.toLowerCase()
     const preferred = /teach|family/.test(name) ? 17 * 60 : /exerc|walk|run|yoga/.test(name) ? 7 * 60 : /cfa|study|read/.test(name) ? 6 * 60 : 9 * 60
     const at = slots(duration, preferred, used, days)
-    if (at === null) continue
-    for (const d of dates) if (habitDue(habit, d)) used.push({ day: dates.indexOf(d), start: at, end: at + duration })
-    const linked = goals.find((g) => g.id === habit.goalId) ?? goals.find((g) => habit.categoryId && g.categoryId === habit.categoryId)
+    if (at !== null) for (const d of dates) if (habitDue(habit, d)) used.push({ day: dates.indexOf(d), start: at, end: at + duration })
     out.push({
       key: 'h-' + out.length,
       habitId: habit.id,
       name: habit.name,
       categoryId: habit.categoryId,
-      goalId: linked?.id,
+      goalId: habit.goalId,
+      ...placeField(data, resolver(data).habitPlace(habit.id)),
       durationMinutes: duration,
-      preferredTime: clock(at),
+      preferredTime: at === null ? habit.preferredTime : clock(at),
       weekdays: habit.weekdays,
       reason: 'Gives this habit a consistent time in your free schedule.',
       include: true,
     })
   }
+
+  if (!suggestNew) return out
 
   const candidates = goals.filter((g) => !data.habits.some((h) => h.goalId === g.id || h.name.toLowerCase() === ('work on ' + g.text).toLowerCase()))
   for (const goal of candidates.slice(0, 3)) {
@@ -106,6 +110,7 @@ function mockPlan(data: PlannerData, date: string, goals: GoalItem[], slots: (du
       name: ('Work on ' + goal.text).slice(0, 80),
       categoryId: goal.categoryId,
       goalId: goal.id,
+      ...placeField(data, resolver(data).goalPlace(goal.id)),
       durationMinutes: duration,
       preferredTime: clock(at),
       weekdays: days,
@@ -129,7 +134,14 @@ function mockPlan(data: PlannerData, date: string, goals: GoalItem[], slots: (du
   return out
 }
 
-export async function suggestHabitPlan(data: PlannerData, date: string, apiKey: string): Promise<HabitPlanItem[]> {
+function placeField(data: PlannerData, id?: string): { placeId?: string } {
+  return data.places?.items.length && id ? { placeId: id } : {}
+}
+
+export async function suggestHabitPlan(data: PlannerData, date: string, apiKey: string, options: { suggestNew?: boolean } = {}): Promise<HabitPlanItem[]> {
+  const suggestNew = options.suggestNew === true
+  if (!suggestNew && data.habits.length === 0) return []
+  const places = resolver(data)
   const goals = openGoals(data, date)
   const dates = Array.from({ length: 7 }, (_, i) => addDays(date, i))
   const free = dates.map((d) => freeTime(data, d))
@@ -153,33 +165,48 @@ export async function suggestHabitPlan(data: PlannerData, date: string, apiKey: 
         }
       }
       return best
-    })
+    }, suggestNew)
   }
 
   const capacity = capacitySummary(data, date.slice(0, 7))
   const system =
     'You help a person build a realistic habit routine. Use their goals, goal briefs, priorities, target months, existing habits and free time. ' +
-    'Propose up to 4 new habits and tweaks to existing habits only where useful. Prioritise High goals and nearer target months. Do not duplicate existing habits. ' +
+    (suggestNew ? 'Propose up to 4 new habits and plan every existing habit. ' : 'Plan ONLY the existing habits. Do not propose or invent any new habits; return an empty newHabits array. ') +
+    'Return one tweak for each existing habit, suggesting duration, preferred time and days, fitting around existing goals and free time. Prioritise High goals and nearer target months. Do not duplicate existing habits. ' +
+    (data.places?.items.length ? 'Each tweak and new habit may include placeId chosen only from the saved places. Choose a suitable saved place or keep the current one; group habits at the same place and leave time for travel between different places. ' : '') +
+    (suggestNew ? 'Do not duplicate existing habits. ' : '') +
     'Prefer times that are free on the chosen days. Reply with JSON only: ' +
     '{"newHabits":[{"name":"","categoryId":"","goalId":"","durationMinutes":30,"preferredTime":"morning","weekdays":[1,2,3,4,5],"reason":""}],' +
-    '"tweaks":[{"habitId":"","durationMinutes":60,"preferredTime":"06:00","weekdays":[0,1,2,3,4,5,6],"reason":""}]}. ' +
-    'Tweaks may also include name, categoryId and goalId; omit fields that stay unchanged. durationMinutes must be 30, 60, 90 or 120. ' +
+    '"tweaks":[{"habitId":"","durationMinutes":60,"preferredTime":"06:00","weekdays":[0,1,2,3,4,5,6],"placeId":"","reason":""}]}. ' + 'durationMinutes must be 30, 60, 90 or 120. ' +
     'preferredTime is morning, afternoon, evening, or a specific 24-hour time HH:MM in 30-minute steps. weekdays: 0=Sunday ... 6=Saturday. ' +
     'Use only the given category and goal ids. Reason: one short sentence.'
-  const user = JSON.stringify({
+  const payload: Record<string, any> = {
     date,
     dayStart: formatMinutes(data.settings.dayStartMinutes),
     dayEnd: formatMinutes(data.settings.dayEndMinutes),
     categories: data.categories.map((c) => ({ id: c.id, name: c.name })),
-    goals: goals.map((g) => ({ id: g.id, text: g.text, priority: g.priority ?? 'medium', targetMonth: g.targetMonth, categoryId: g.categoryId, estimatedHours: g.estimatedHours, brief: g.brief?.slice(0, 500) })),
-    existingHabits: data.habits.map((h) => ({ id: h.id, name: h.name, categoryId: h.categoryId, goalId: h.goalId, durationMinutes: h.durationMinutes ?? 30, preferredTime: h.preferredTime ? preferredLabel(h) : undefined, days: h.weekdays ? h.weekdays.map((d) => WEEKDAY_NAMES[d]) : 'daily' })),
+    goals: goals.map((g) => ({ id: g.id, text: g.text, priority: g.priority ?? 'medium', targetMonth: g.targetMonth, categoryId: g.categoryId, estimatedHours: g.estimatedHours, brief: g.brief?.slice(0, 300), placeId: places.goalPlace(g.id) })),
+    ...(data.places?.items.length ? { places: data.places.items, travelTimes: data.places.routes, defaultTravelMinutes: data.places.defaultMinutes } : {}),
+    scheduledPlaces: data.places?.items.length ? dates.flatMap((d) => getDay(data, d).blocks.flatMap((b) => {
+      const id = places.blockPlace(b)
+      return id ? [{ date: d, time: clock(b.startMinutes) + '-' + clock(Math.min(1439, b.startMinutes + b.durationMinutes)), placeId: id }] : []
+    })).slice(0, 40) : undefined,
+    existingHabits: data.habits.map((h) => ({ id: h.id, name: h.name, placeId: places.habitPlace(h.id), place: placeName(data, places.habitPlace(h.id)) || undefined, categoryId: h.categoryId, goalId: h.goalId, durationMinutes: h.durationMinutes ?? 30, preferredTime: h.preferredTime ? preferredLabel(h) : undefined, days: h.weekdays ? h.weekdays.map((d) => WEEKDAY_NAMES[d]) : 'daily' })),
     upcomingFreeTime: dates.map((d, i) => ({
       date: d,
       weekday: WEEKDAY_NAMES[parseDateKey(d).getDay()],
       free: free[i].map((f) => clock(f.start) + '-' + clock(f.end > 1439 ? 1439 : f.end)),
     })),
     monthlyGoalCapacity: capacity.available === undefined ? undefined : { availableHours: capacity.available / 60, remainingHours: (capacity.remaining ?? 0) / 60 },
-  })
+  }
+
+  let user = JSON.stringify(payload)
+  for (const field of ['scheduledPlaces', 'goals', 'travelTimes', 'places']) {
+    while (!promptFits(system, user, 9000) && Array.isArray(payload[field]) && payload[field].length) {
+      payload[field] = payload[field].slice(0, Math.floor(payload[field].length / 2))
+      user = JSON.stringify(payload)
+    }
+  }
 
   let raw: Record<string, unknown> | null = null
   let lastError: unknown
@@ -192,7 +219,7 @@ export async function suggestHabitPlan(data: PlannerData, date: string, apiKey: 
       if (value && typeof value === 'object' && !Array.isArray(value)) raw = value as Record<string, unknown>
     } catch (error) {
       lastError = error
-      if (error instanceof AiError && /could not be reached|returned d+/.test(error.message)) throw error
+      if (error instanceof AiError && /could not be reached|returned [0-9]+/.test(error.message)) throw error
     }
   }
   if (!raw) throw lastError instanceof Error ? lastError : new AiError('The AI did not return a usable habit plan.')
@@ -209,41 +236,63 @@ export async function suggestHabitPlan(data: PlannerData, date: string, apiKey: 
     if (typeof r.durationMinutes === 'string') r.durationMinutes = Number(r.durationMinutes)
     if (typeof r.preferredTime === 'string') {
       const p = r.preferredTime.trim().toLowerCase()
-      const m = /^(d{1,2}):(d{2})$/.exec(p)
+      const m = /^([0-9]{1,2}):([0-9]{2})$/.exec(p)
       r.preferredTime = m ? m[1].padStart(2, '0') + ':' + m[2] : p
     }
     if (Array.isArray(r.weekdays)) {
-      r.weekdays = r.weekdays.map((d) => typeof d === 'string' && !/^d$/.test(d) ? WEEKDAY_NAMES.findIndex((n) => n.toLowerCase() === d.slice(0, 3).toLowerCase()) : Number(d))
+      r.weekdays = r.weekdays.map((d) => typeof d === 'string' && !/^[0-9]$/.test(d) ? WEEKDAY_NAMES.findIndex((n) => n.toLowerCase() === d.slice(0, 3).toLowerCase()) : Number(d))
     }
     return r
   }
 
-  for (const original of rows(raw.tweaks).slice(0, 12)) {
+  const findPlace = (v: unknown): string | undefined => {
+    if (typeof v !== 'string' || !v.trim()) return undefined
+    return data.places?.items.find((p) => p.id === v || p.name.toLowerCase() === v.trim().toLowerCase())?.id
+  }
+  const tweakRows = rows(raw.tweaks ?? raw.habits)
+  for (const original of tweakRows) {
     const row = normalizeDuration(original)
     const habit = data.habits.find((h) => h.id === row.habitId)
     if (!habit || out.some((i) => i.habitId === habit.id)) continue
     const schedule = sanitizeHabitSchedule(row)
-    const goalId = typeof row.goalId === 'string' && goalMap.has(row.goalId) ? row.goalId : habit.goalId
+    const goalId = habit.goalId
+    const chosenPlace = findPlace(row.placeId ?? row.place)
+    const currentPlace = places.habitPlace(habit.id)
+    const placeId = chosenPlace && chosenPlace !== currentPlace ? chosenPlace : habit.placeId
     const item: HabitPlanItem = {
       key: 'h-' + out.length,
       habitId: habit.id,
-      name: typeof row.name === 'string' && row.name.trim() ? row.name.trim().slice(0, 80) : habit.name,
-      categoryId: category(row.categoryId) ?? habit.categoryId,
+      name: habit.name,
+      categoryId: habit.categoryId,
       goalId,
+      ...(data.places?.items.length ? { placeId } : {}),
       durationMinutes: schedule.durationMinutes ?? habit.durationMinutes ?? 30,
       preferredTime: schedule.preferredTime ?? habit.preferredTime,
       weekdays: schedule.weekdays ?? habit.weekdays,
       reason: typeof row.reason === 'string' ? row.reason.slice(0, 240) : '',
       include: true,
     }
-    const same =
-      item.name === habit.name && item.categoryId === habit.categoryId && item.goalId === habit.goalId &&
-      item.durationMinutes === (habit.durationMinutes ?? 30) && item.preferredTime === habit.preferredTime &&
-      JSON.stringify(item.weekdays ?? null) === JSON.stringify(habit.weekdays ?? null)
-    if (!same) out.push(item)
+    out.push(item)
+  }
+  // Keep every existing habit in the preview, even if the model omitted one.
+  for (const habit of data.habits) {
+    if (out.some((i) => i.habitId === habit.id)) continue
+    out.push({
+      key: 'h-' + out.length,
+      habitId: habit.id,
+      name: habit.name,
+      categoryId: habit.categoryId,
+      goalId: habit.goalId,
+      ...(data.places?.items.length ? { placeId: habit.placeId } : {}),
+      durationMinutes: habit.durationMinutes ?? 30,
+      preferredTime: habit.preferredTime,
+      weekdays: habit.weekdays,
+      reason: 'Keeps your current schedule for this habit.',
+      include: true,
+    })
   }
 
-  for (const original of rows(raw.newHabits).slice(0, 6)) {
+  for (const original of suggestNew ? rows(raw.newHabits).slice(0, 6) : []) {
     const row = normalizeDuration(original)
     const name = typeof row.name === 'string' ? row.name.trim().slice(0, 80) : ''
     if (!name) continue
@@ -255,6 +304,7 @@ export async function suggestHabitPlan(data: PlannerData, date: string, apiKey: 
       name,
       categoryId: category(row.categoryId) ?? goal?.categoryId,
       goalId: goal?.id,
+      ...placeField(data, findPlace(row.placeId ?? row.place) ?? places.goalPlace(goal?.id)),
       durationMinutes: schedule.durationMinutes ?? 30,
       preferredTime: schedule.preferredTime ?? 'morning',
       weekdays: schedule.weekdays && schedule.weekdays.length < 7 ? schedule.weekdays : undefined,

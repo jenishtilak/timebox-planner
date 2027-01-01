@@ -1218,3 +1218,58 @@ input, select, textarea { border-radius: 14px; }
 .day-box-time, .day-box-item small { font-size: 0.78rem; color: var(--muted); }
 .day-box-edit { margin-left: auto; font-size: 0.8rem; color: var(--accent); font-weight: 650; }
 .day-box-item.done strong { text-decoration: line-through; }
+.goal-chat-breakdown { align-self: flex-start; margin: 4px 0 6px; flex-shrink: 0; }
+
+
+.place-chip { display: inline-flex; align-items: center; justify-self: start; align-self: flex-start; max-width: 100%; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--ink); font-size: .72rem; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere; }
+.block-body .place-chip { margin-top: 2px; }
+.time-block.travel-box { background: repeating-linear-gradient(135deg, color-mix(in srgb, #0ea5e9 20%, var(--card)), color-mix(in srgb, #0ea5e9 20%, var(--card)) 10px, color-mix(in srgb, #0ea5e9 8%, var(--card)) 10px, color-mix(in srgb, #0ea5e9 8%, var(--card)) 20px); border: 1px dashed #0284c7; border-left: 5px solid #0284c7; color: var(--ink); padding-top: 3px; padding-bottom: 3px; }
+.day-travel-summary { display: grid; gap: 6px; margin-bottom: 12px; }
+.travel-total { justify-self: start; font-size: .85rem; font-weight: 650; }
+.travel-warning { margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, #f59e0b 18%, var(--card)); color: var(--ink); font-size: .85rem; }
+.preview-travel { display: grid; gap: 5px; margin-bottom: 10px; }
+.preview-travel-leg { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; padding: 7px 10px; border: 1px dashed #0284c7; border-radius: 10px; color: var(--ink); background: color-mix(in srgb, #0ea5e9 10%, var(--card)); font-size: .85rem; }
+.places-settings { padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); display: grid; gap: 10px; min-width: 0; }
+.places-settings h3, .places-settings p { margin: 0; }
+.places-list, .places-routes ul { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+.places-list li, .places-add { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.places-list input, .places-add input { flex: 1; min-width: 0; }
+.places-settings input { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-height: 40px; box-sizing: border-box; }
+.places-routes summary { cursor: pointer; font-weight: 600; }
+.places-routes li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .88rem; }
+.places-routes li > span { overflow-wrap: anywhere; }
+.places-routes label { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.places-routes input { width: 72px; }
+.new-habit-suggestions { border-top: 1px solid var(--line); padding-top: 12px; }
+.habit-plan-list h3 { margin: 4px 0 0; font-size: 1rem; }
+
+.day-box-list, .week-box-list { min-width: 0; }
+.time-block:has(.block-body .place-chip) .block-body { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; row-gap: 1px; }
+.time-block:has(.block-body .place-chip) .block-body > span:not(.place-chip) { flex-basis: 100%; }
+.block-body .place-chip { margin-top: 0; padding-top: 0; padding-bottom: 0; }
+.time-block.travel-box .block-body { gap: 0; line-height: 1.2; }
+.time-block.travel-box .block-body strong { overflow-wrap: anywhere; }
+
+.horizon-main > .horizon-stack.year-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; min-width: 0; }
+.horizon-main > .year-layout > .panel.year-months { padding: 10px; min-width: 0; }
+.year-months h2 { margin: 0 0 7px; font-size: .9rem; line-height: 1.3; }
+.year-month-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.year-months .month-card.year-month-chip { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; min-height: 44px; padding: 5px 7px; border-radius: 9px; font: inherit; }
+.year-month-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 4px; line-height: 1.15; }
+.year-month-chip .month-name { font-size: .82rem; font-weight: 700; }
+.year-month-chip .month-meta { font-size: .67rem; color: var(--muted); white-space: nowrap; }
+.year-month-chip .progress-track { display: block; width: 100%; height: 3px; min-height: 0; margin: 0; }
+.year-months .month-card.year-month-chip.current { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--card)); box-shadow: none; }
+.year-goals, .year-goals > * { grid-column: 1 / -1; width: 100%; min-width: 0; box-sizing: border-box; }
+@media (min-width: 760px) {
+  .horizon-main > .year-layout > .panel.year-months { padding: 12px 16px; }
+  .year-month-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
+  .year-months .month-card.year-month-chip { padding: 7px 10px; }
+  .year-month-chip .month-meta { font-size: .75rem; }
+}
+@media (min-width: 1200px) {
+  .year-month-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 5px; }
+  .year-months .month-card.year-month-chip { padding: 6px; }
+  .year-month-top { flex-direction: column; align-items: flex-start; }
+  .year-month-chip .month-meta { font-size: .68rem; }
+}

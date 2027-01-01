@@ -1,3 +1,5 @@
+import { PlaceChip, PlaceSelect } from './Places'
+import { resolver } from '../places'
 import { habitDone, habitStreak } from '../follow'
 import { useState, type FormEvent } from 'react'
 import { suggestHabitPlan, type HabitPlanItem } from '../aiHabitPlan'
@@ -10,7 +12,7 @@ import { HabitPlanSheet } from './HabitPlanSheet'
 import { HabitLinks, HabitScheduleFields, scheduleSummary } from './HabitScheduleFields'
 
 function HabitEditor({ habit }: { habit: Habit }) {
-  const { data, setHabitDetails } = usePlanner()
+  const { data, setHabitDetails, setItemPlace } = usePlanner()
   const [open, setOpen] = useState(false)
   const goal = habit.goalId
     ? [...Object.values(data.years), ...Object.values(data.months), ...Object.values(data.weeks)].flatMap((p) => p.goals).find((g) => g.id === habit.goalId)
@@ -18,7 +20,7 @@ function HabitEditor({ habit }: { habit: Habit }) {
   return (
     <>
       <div className="habit-schedule-row">
-        <span>{scheduleSummary(habit)}</span>
+        <span>{scheduleSummary(habit)} <PlaceChip data={data} placeId={resolver(data).habitPlace(habit.id)} /></span>
         <button type="button" className="text-btn" aria-expanded={open} aria-label={(open ? 'Close schedule for ' : 'Edit schedule for ') + habit.name} onClick={() => setOpen(!open)}>
           {open ? 'Done' : 'Schedule'}
         </button>
@@ -28,6 +30,7 @@ function HabitEditor({ habit }: { habit: Habit }) {
         <div className="habit-editor">
           <HabitScheduleFields value={habit} label={habit.name} onChange={(patch) => setHabitDetails(habit.id, patch)} />
           <HabitLinks value={habit} label={habit.name} onChange={(patch) => setHabitDetails(habit.id, patch)} />
+          <PlaceSelect label={'Place for ' + habit.name} value={habit.placeId} inherited={resolver(data).goalPlace(habit.goalId)} onChange={(value) => setItemPlace('habit', habit.id, value)} />
         </div>
       ) : null}
     </>

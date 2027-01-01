@@ -7,21 +7,22 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 function monthProgress(data: ReturnType<typeof usePlanner>['data'], month: string) {
   const goals = getMonth(data, month).goals
+  const count = goals.length === 1 ? '1 goal' : goals.length + ' goals'
   if (goals.length > 0) {
     const done = goals.filter((goal) => goal.done).length
-    return { ratio: done / goals.length, label: `${done}/${goals.length} goals` }
+    return { ratio: done / goals.length, label: count, detail: done + ' of ' + count + ' done' }
   }
-  const days = daysInMonth(month)
   let planned = 0
   let score = 0
-  for (const day of days) {
+  for (const day of daysInMonth(month)) {
     const completion = dayCompletion(data.days[day])
     if (!completion.planned) continue
     planned += 1
     score += completion.ratio
   }
-  if (planned === 0) return { ratio: 0, label: 'No plans' }
-  return { ratio: score / planned, label: planned === 1 ? '1 planned day' : `${planned} planned days` }
+  if (planned === 0) return { ratio: 0, label: '0 goals', detail: 'No plans' }
+  const ratio = score / planned
+  return { ratio, label: '0 goals', detail: Math.round(ratio * 100) + '% of planned days complete' }
 }
 
 export function YearView({ onBreakDown, onChat }: { onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void }) {
@@ -31,40 +32,44 @@ export function YearView({ onBreakDown, onChat }: { onBreakDown: (goal: GoalItem
 
   return (
     <div className="horizon-stack year-layout">
-      <GoalList
-        scope="year"
-        heading="Year goals"
-        lead="Set the year’s direction. Check a goal off when it is done."
-        goals={yearPage.goals}
-        onBreakDown={onBreakDown}
-        onChat={onChat}
-      />
-      <section className="panel" aria-labelledby="year-months-heading">
-        <div className="panel-head">
-          <h2 id="year-months-heading">Months</h2>
-        </div>
-        <p className="panel-lead">Each month shows goal progress, or how complete its planned days are.</p>
-        <div className="month-grid">
+      <section className="panel year-months" aria-labelledby="year-months-heading">
+        <h2 id="year-months-heading">Months in {year}</h2>
+        <div className="year-month-grid">
           {MONTHS.map((label, index) => {
-            const month = `${year}-${String(index + 1).padStart(2, '0')}`
+            const month = year + '-' + String(index + 1).padStart(2, '0')
             const progress = monthProgress(data, month)
             return (
               <button
                 key={month}
                 type="button"
-                className={`month-card${month === currentMonth ? ' current' : ''}`}
+                className={'month-card year-month-chip' + (month === currentMonth ? ' current' : '')}
                 onClick={() => openMonth(month)}
+                aria-label={'Open ' + label + ' ' + year + ', ' + progress.label + ', ' + progress.detail}
+                title={label + ' ' + year + ': ' + progress.detail}
+                aria-current={month === currentMonth ? 'date' : undefined}
               >
-                <span className="month-name">{label}</span>
-                <span className="progress-track" aria-hidden="true">
-                  <span className="progress-fill" style={{ width: `${Math.round(progress.ratio * 100)}%` }} />
+                <span className="year-month-top">
+                  <span className="month-name">{label}</span>
+                  <span className="month-meta">{progress.label}</span>
                 </span>
-                <span className="month-meta">{progress.label}</span>
+                <span className="progress-track" aria-hidden="true">
+                  <span className="progress-fill" style={{ width: Math.round(progress.ratio * 100) + '%' }} />
+                </span>
               </button>
             )
           })}
         </div>
       </section>
+      <div className="year-goals">
+        <GoalList
+          scope="year"
+          heading="Year goals"
+          lead="Set the year’s direction. Check a goal off when it is done."
+          goals={yearPage.goals}
+          onBreakDown={onBreakDown}
+          onChat={onChat}
+        />
+      </div>
     </div>
   )
 }

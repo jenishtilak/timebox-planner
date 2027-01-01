@@ -1,3 +1,4 @@
+import { mergePlaces, plainBlocks, withTravel } from '../places'
 import { mergeCapacity } from '../capacity'
 import { defaultSettings } from '../time'
 import type { DayPage, DumpItem, GoalItem, Habit, Category, PlannerData, PriorityItem, RecurringBox, TimeBlock, WeekPage } from '../types'
@@ -57,12 +58,23 @@ function overlaps(a: TimeBlock, b: TimeBlock): boolean {
   return a.startMinutes < b.startMinutes + b.durationMinutes && b.startMinutes < a.startMinutes + a.durationMinutes
 }
 
-function mergeBlocks(local: TimeBlock[], remote: TimeBlock[], dump: DumpItem[]): TimeBlock[] {
+function mergeBlocks(localBlocks: TimeBlock[], remoteBlocks: TimeBlock[], dump: DumpItem[]): TimeBlock[] {
+  // Automatic travel is derived from the merged schedule afterwards.
+  const local = plainBlocks(localBlocks)
+  const remote = plainBlocks(remoteBlocks)
   const merged = local.map((block) => ({ ...block }))
   const byId = new Map(merged.map((block) => [block.id, block]))
   for (const block of remote) {
     const existing = byId.get(block.id)
     if (existing && stableStringify(existing) === stableStringify(block)) continue
+    if (existing) {
+      const { placeId: localPlace, ...left } = existing
+      const { placeId: remotePlace, ...right } = block
+      if (stableStringify(left) === stableStringify(right) && (!localPlace || !remotePlace)) {
+        existing.placeId = localPlace || remotePlace
+        continue
+      }
+    }
     const candidate = existing ? { ...block, id: `${block.id}-cloud` } : { ...block }
     if (merged.some((entry) => overlaps(entry, candidate))) {
       if (!dump.some((item) => sameText(item.text, block.title))) {
@@ -109,6 +121,7 @@ function mergeGoals(local: GoalItem[], remote: GoalItem[]): GoalItem[] {
       if (!existing.targetMonth && goal.targetMonth) existing.targetMonth = goal.targetMonth
       if (!existing.estimatedHours && goal.estimatedHours) existing.estimatedHours = goal.estimatedHours
       if (!existing.brief && goal.brief) existing.brief = goal.brief
+      if (!existing.placeId && goal.placeId) existing.placeId = goal.placeId
       if (goal.chat?.length) {
         const seen = new Set<string>()
         const merged = [...(existing.chat ?? []), ...goal.chat]
@@ -221,7 +234,9 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
   const monthlyCapacity = mergeCapacity(local.settings.monthlyCapacity, remote.settings.monthlyCapacity)
   const settings = monthlyCapacity ? { ...mergedSettings, monthlyCapacity } : mergedSettings
 
-  return {
+  const places = mergePlaces(local.places, remote.places)
+  const result: PlannerData = {
+    ...(places ? { places } : {}),
     version: 1,
     settings,
     days,
@@ -237,4 +252,7 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
       ? mergeNamed<RecurringBox>(local.recurring, remote.recurring, (item) => item.title)
       : local.recurring,
   }
+  if (places) return withTravel(result)
+  // Preserve derived legacy blocks only if there is no place book on either side.
+  return result
 }

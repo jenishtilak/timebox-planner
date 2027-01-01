@@ -1,3 +1,6 @@
+import { PlaceChip } from './Places'
+import { usePlanner } from '../PlannerContext'
+import { resolver } from '../places'
 import { useState } from 'react'
 import { weeksOfMonth, type BreakdownDraft, type SubGoalDraft } from '../aiBreakdown'
 import { formatWeekLabel, monthKey } from '../time'
@@ -11,6 +14,7 @@ type Props = {
 }
 
 export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
+  const { data } = usePlanner()
   const [items, setItems] = useState<SubGoalDraft[]>(draft.items)
   const [destination, setDestination] = useState<BreakdownDraft['destination']>(draft.destination)
   const year = draft.anchor.slice(0, 4)
@@ -49,6 +53,12 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
         <p className="panel-lead">
           <strong>{draft.parent.text}</strong>. Edit, remove or reorder the sub-goals before you apply. {where}
         </p>
+        {draft.chatMessages ? (
+          <p className="fine-print breakdown-chat-note">
+            Based on {draft.parent.brief ? 'the goal brief and ' : ''}{draft.chatMessages} recent chat message{draft.chatMessages === 1 ? '' : 's'}.
+          </p>
+        ) : null}
+        {resolver(data).goalPlace(draft.parent.id) ? <p><PlaceChip data={data} placeId={resolver(data).goalPlace(draft.parent.id)} /></p> : null}
         <ol className="breakdown-list">
           {items.map((item, index) => (
             <li key={item.key} className={item.include ? 'breakdown-item' : 'breakdown-item off'}>

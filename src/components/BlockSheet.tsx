@@ -1,3 +1,5 @@
+import { PlaceSelect } from './Places'
+import { isAutoTravel, resolver } from '../places'
 import { useState } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
@@ -19,9 +21,33 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
   const [durationMinutes, setDurationMinutes] = useState(block?.durationMinutes ?? SLOT_MINUTES)
   const [priority, setPriority] = useState(block?.priority ?? false)
   const [categoryId, setCategoryId] = useState(block?.categoryId ?? '')
+  const [placeId, setPlaceId] = useState(block?.placeId ?? '')
   const [saveError, setSaveError] = useState('')
 
   if (!block) return null
+
+  if (isAutoTravel(block)) {
+    return (
+      <div className="sheet-backdrop" onClick={onClose}>
+        <div className="sheet" role="dialog" aria-labelledby="block-sheet-title" onClick={(event) => event.stopPropagation()}>
+          <div className="sheet-head">
+            <h2 id="block-sheet-title">Travel</h2>
+            <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
+          </div>
+          <strong>{block.title}</strong>
+          <p>{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)} · {block.durationMinutes} min</p>
+          <p className="fine-print">This travel box updates automatically when the surrounding time boxes change. Change travel times under Places and travel in Settings.</p>
+          <label className="toggle-row">
+            <input type="checkbox" checked={block.done} onChange={() => toggleBlock(block.id)} />
+            <span>Mark done</span>
+          </label>
+          <div className="sheet-actions">
+            <button type="button" className="primary-btn" onClick={onClose}>Done</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   const slots = slotCount(data.settings)
   const startOptions = Array.from({ length: slots }, (_, slot) => slotToMinutes(data.settings, slot))
@@ -42,6 +68,7 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
       durationMinutes,
       priority,
       categoryId: categoryId || undefined,
+      ...(placeId !== (block.placeId ?? '') ? { placeId: placeId || undefined } : {}),
     })
     if (!saved) {
       setSaveError('Could not save this time box. Choose a time within your day hours that does not overlap another box.')
@@ -96,6 +123,12 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
             ))}
           </select>
         </label>
+        <PlaceSelect
+          label="Time box place"
+          value={placeId}
+          inherited={block.habitId ? resolver(data).habitPlace(block.habitId) : resolver(data).goalPlace(block.goalId)}
+          onChange={setPlaceId}
+        />
         <fieldset className="swatches">
           <legend>Color</legend>
           {BLOCK_COLORS.map((value) => (

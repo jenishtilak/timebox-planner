@@ -49,7 +49,21 @@ export type PriorityItem = {
   dumpId?: string
 }
 
+export type Place = { id: string; name: string }
+export type TravelRoute = { from: string; to: string; minutes: number }
+export type PlaceBook = {
+  items: Place[]
+  /** Manual, two-way travel times between pairs of places. */
+  routes: TravelRoute[]
+  defaultMinutes: number
+  updatedAt: number
+  deleted?: string[]
+}
+export type TravelInfo = { from: string; to: string; auto?: boolean }
+
 export type TimeBlock = {
+  placeId?: string
+  travel?: TravelInfo
   id: string
   title: string
   startMinutes: number
@@ -82,6 +96,7 @@ export type GoalPriority = 'high' | 'medium' | 'low'
 export type GoalChatMessage = { role: 'user' | 'assistant'; text: string; at: string }
 
 export type GoalItem = {
+  placeId?: string
   id: string
   text: string
   done: boolean
@@ -127,6 +142,7 @@ export type WeeklyReview = {
 }
 
 export type Habit = {
+  placeId?: string
   id: string
   name: string
   categoryId?: string
@@ -140,6 +156,7 @@ export type Habit = {
 }
 
 export type RecurringBox = {
+  placeId?: string
   id: string
   title: string
   startMinutes: number
@@ -162,6 +179,7 @@ export type PlannerData = {
   habits: Habit[]
   habitLog: Record<string, string[]>
   recurring: RecurringBox[]
+  places?: PlaceBook
 }
 
 export type DragPayload = {
@@ -179,5 +197,6 @@ export type DayPlanDraft = {
     durationMinutes: number
     categoryId?: string
     habitId?: string
+    placeId?: string
   }>
 }

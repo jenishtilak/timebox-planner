@@ -1,3 +1,4 @@
+import { dailyTravelMinutes, formatTravel } from '../places'
 import { usePlanner } from '../PlannerContext'
 import { AnalyticsPanels } from './AnalyticsPanels'
 import { DaySummary } from './DaySummary'
@@ -62,6 +63,16 @@ export function StatsView({
         </div>
         <DaySummary onNotice={onNotice} onReview={onReviewDay} onReschedule={onReschedule} missedCount={missedCount} onEveningRitual={onEveningRitual} />
       </section>
+      {data.places?.items.length ? (
+        <section className="panel travel-stats" aria-labelledby="travel-stats-heading">
+          <div className="panel-head"><h2 id="travel-stats-heading">Daily travel time</h2></div>
+          <ul className="stat-list">
+            {week.map((d) => (
+              <li key={d}><span>{formatDayLabel(d)}</span><strong>{formatTravel(dailyTravelMinutes(data, d))}</strong></li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <WeeklyReviewSheet
         weekStart={reviewWeek}
         apiKey={nvidiaKey}

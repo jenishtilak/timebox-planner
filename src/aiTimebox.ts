@@ -1,7 +1,9 @@
+import { placeName, plainBlocks, resolver, travelDay, travelMinutes } from './places'
 import { applyRecurring } from './follow'
 import { CapacityLedger, allGoals, capacitySummary, effectiveCapacity, fmtHours } from './capacity'
 import { addTempBlocks, habitContext, reserveHabits } from './habitSchedule'
 import { AiError } from './nvidia'
+import { estimateTokens, hasChat, promptFits, recentChat } from './chatContext'
 import {
   addDays,
   daysInMonth,
@@ -50,6 +52,7 @@ export type TimeboxOptions = {
 }
 
 export type ProposedBlock = {
+  placeId?: string
   key: string
   date: string
   startMinutes: number
@@ -64,6 +67,7 @@ export type ProposedBlock = {
 }
 
 export type ProposedSubGoal = {
+  placeId?: string
   key: string
   weekStart: string
   goalId: string
@@ -171,7 +175,8 @@ export function goalsForLevel(data: PlannerData, level: TimeboxLevel, anchor: st
 /** Existing blocks on a day, including recurring boxes that belong there but are not materialised yet. */
 export function occupiedBlocks(data: PlannerData, date: string): Array<{ startMinutes: number; durationMinutes: number }> {
   const withRecurring = applyRecurring(data, date)
-  return getDay(withRecurring, date).blocks.map((block) => ({
+  const blocks = getDay(withRecurring, date).blocks
+  return (data.places?.items.length ? plainBlocks(blocks) : blocks).map((block) => ({
     startMinutes: block.startMinutes,
     durationMinutes: block.durationMinutes,
   }))
@@ -215,10 +220,10 @@ function goalColor(data: PlannerData, categoryId?: string): BlockColor {
   return data.categories.find((category) => category.id === categoryId)?.color ?? 'sage'
 }
 
-type Chat = (messages: Array<{ role: 'system' | 'user'; content: string }>, maxTokens: number) => Promise<unknown>
+type Chat = (messages: Array<{ role: 'system' | 'user'; content: string }>, maxTokens: number, goals?: SelectableGoal[]) => Promise<unknown>
 
 /** Calls the relay and parses JSON, retrying once if the reply is not usable JSON. */
-async function askJson(chat: Chat, system: string, user: string, maxTokens: number): Promise<Record<string, unknown>> {
+async function askJson(chat: Chat, system: string, user: string, maxTokens: number, goals?: SelectableGoal[]): Promise<Record<string, unknown>> {
   let lastError: unknown
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -228,6 +233,7 @@ async function askJson(chat: Chat, system: string, user: string, maxTokens: numb
           { role: 'user', content: user },
         ],
         maxTokens,
+        goals,
       )
       if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, unknown>
       lastError = new AiError('The model reply could not be read as a schedule.')
@@ -256,6 +262,8 @@ function overlapsAny(start: number, end: number, list: Array<{ startMinutes: num
   return list.some((block) => start < block.startMinutes + block.durationMinutes && block.startMinutes < end)
 }
 
+type TakenBlock = { startMinutes: number; durationMinutes: number; placeId?: string; goalId?: string; habitId?: string }
+
 /** Finds the requested slot, or the nearest free slot of the same length (shrinking down to 30 min if needed). */
 function placeNear(
   data: PlannerData,
@@ -263,20 +271,40 @@ function placeNear(
   options: TimeboxOptions,
   wantStart: number,
   wantDuration: number,
-  taken: Array<{ startMinutes: number; durationMinutes: number }>,
+  taken: TakenBlock[],
   budgetLeft: number,
-): { startMinutes: number; durationMinutes: number } | null {
+  goalId?: string,
+): TakenBlock | null {
   const winStart = Math.ceil(Math.max(options.windowStart, data.settings.dayStartMinutes) / 30) * 30
   const winEnd = Math.floor(Math.min(options.windowEnd, data.settings.dayEndMinutes) / 30) * 30
   const busy = [...occupiedBlocks(data, date), ...taken]
+  const r = resolver(data)
+  const place = goalId ? r.goalPlace(goalId) : undefined
+  let route: ReturnType<typeof travelDay> | null = null
+  if (data.places?.items.length) {
+    const existing = getDay(applyRecurring(data, date), date).blocks
+    const anyPlace = !!place || existing.some((b) => r.blockPlace(b) || b.travel) || taken.some((b) => b.placeId)
+    if (anyPlace) route = travelDay(data, [...existing, ...taken.map((b) => ({ ...b, goalId: undefined, habitId: undefined }))])
+  }
   let duration = Math.min(Math.max(30, snap(wantDuration) || 30), Math.floor(budgetLeft / 30) * 30)
   const start0 = Number.isFinite(wantStart) ? snap(wantStart) : winStart
   while (duration >= 30) {
     const candidates: number[] = []
     for (let s = winStart; s + duration <= winEnd; s += 30) candidates.push(s)
     candidates.sort((a, b) => Math.abs(a - start0) - Math.abs(b - start0) || a - b)
-    for (const s of candidates) {
-      if (!overlapsAny(s, s + duration, busy)) return { startMinutes: s, durationMinutes: duration }
+    if (route) {
+      let best: { s: number; score: number; added: number } | null = null
+      for (const s of candidates) {
+        const check = route.check({ startMinutes: s, durationMinutes: duration }, place)
+        if (!check.ok) continue
+        const score = Math.abs(s - start0) + (place ? check.added * 5 : 0)
+        if (!best || score < best.score) best = { s, score, added: check.added }
+      }
+      if (best) return { startMinutes: best.s, durationMinutes: duration, ...(place ? { placeId: place } : {}) }
+    } else {
+      for (const s of candidates) {
+        if (!overlapsAny(s, s + duration, busy)) return { startMinutes: s, durationMinutes: duration }
+      }
     }
     duration -= 30
   }
@@ -341,14 +369,14 @@ async function planDay(input: DayPlanInput): Promise<{ blocks: ProposedBlock[]; 
       goals: goals.map((goal, index) => ({ goalId: 'g' + (index + 1), text: goal.text.slice(0, 80), category: categoryName(data, goal.categoryId), priority: goal.priority, targetMonth: goal.targetMonth, estimatedHours: goal.estimatedHours, brief: goal.brief ? goal.brief.slice(0, 300) : undefined })),
       notes: options.notes.slice(0, 400) || undefined,
     })
-    raw = await askJson(input.chat, system, user, 1200)
+    raw = await askJson(input.chat, system, user, 1200, goals)
   }
 
   const byShort = new Map(goals.map((goal, index) => ['g' + (index + 1), goal]))
   const byId = new Map(goals.map((goal) => [goal.id, goal]))
-  const taken: Array<{ startMinutes: number; durationMinutes: number }> = (input.prior ?? [])
+  const taken: TakenBlock[] = (input.prior ?? [])
     .filter((block) => block.date === date)
-    .map((block) => ({ startMinutes: block.startMinutes, durationMinutes: block.durationMinutes }))
+    .map((block) => ({ startMinutes: block.startMinutes, durationMinutes: block.durationMinutes, placeId: resolver(data).blockPlace(block) }))
   const out: ProposedBlock[] = []
   let used = 0
   let dropped = 0
@@ -363,7 +391,7 @@ async function planDay(input: DayPlanInput): Promise<{ blocks: ProposedBlock[]; 
     }
     const start = parseClock(row.start ?? row.startMinutes)
     const minutes = num(row.minutes ?? row.durationMinutes)
-    const placed = placeNear(data, date, options, start, Number.isFinite(minutes) ? minutes : 60, taken, budget - used)
+    const placed = placeNear(data, date, options, start, Number.isFinite(minutes) ? minutes : 60, taken, budget - used, goal.id)
     if (!placed) {
       dropped += 1
       continue
@@ -373,7 +401,8 @@ async function planDay(input: DayPlanInput): Promise<{ blocks: ProposedBlock[]; 
     out.push({
       key: nextKey('b'),
       date,
-      ...placed,
+      startMinutes: placed.startMinutes,
+      durationMinutes: placed.durationMinutes,
       goalId: goal.id,
       title: goal.text,
       categoryId: goal.categoryId,
@@ -447,12 +476,12 @@ async function planWeekDays(input: WeekPlanInput): Promise<{ blocks: ProposedBlo
       goals: goals.map((goal, index) => ({ goalId: 'g' + (index + 1), text: goal.text.slice(0, 80), category: categoryName(data, goal.categoryId), priority: goal.priority, targetMonth: goal.targetMonth, estimatedHours: goal.estimatedHours, brief: goal.brief ? goal.brief.slice(0, 300) : undefined })),
       notes: options.notes.slice(0, 400) || undefined,
     })
-    raw = await askJson(input.chat, system, user, 2000)
+    raw = await askJson(input.chat, system, user, 2000, goals)
   }
 
   const byShort = new Map(goals.map((goal, index) => ['g' + (index + 1), goal]))
   const byId = new Map(goals.map((goal) => [goal.id, goal]))
-  const takenByDay = new Map<string, Array<{ startMinutes: number; durationMinutes: number }>>()
+  const takenByDay = new Map<string, TakenBlock[]>()
   const usedByDay = new Map<string, number>()
   const out: ProposedBlock[] = []
   let dropped = 0
@@ -473,7 +502,7 @@ async function planWeekDays(input: WeekPlanInput): Promise<{ blocks: ProposedBlo
     const taken = takenByDay.get(date) ?? []
     const used = usedByDay.get(date) ?? 0
     const minutes = num(row.minutes ?? row.durationMinutes)
-    const placed = placeNear(data, date, options, parseClock(row.start ?? row.startMinutes), Number.isFinite(minutes) ? minutes : 60, taken, options.minutesPerDay - used - (options.habitMinutes?.[date] ?? 0))
+    const placed = placeNear(data, date, options, parseClock(row.start ?? row.startMinutes), Number.isFinite(minutes) ? minutes : 60, taken, options.minutesPerDay - used - (options.habitMinutes?.[date] ?? 0), goal.id)
     if (!placed) {
       dropped += 1
       continue
@@ -484,7 +513,8 @@ async function planWeekDays(input: WeekPlanInput): Promise<{ blocks: ProposedBlo
     out.push({
       key: nextKey('b'),
       date,
-      ...placed,
+      startMinutes: placed.startMinutes,
+      durationMinutes: placed.durationMinutes,
       goalId: goal.id,
       title: goal.text,
       categoryId: goal.categoryId,
@@ -534,7 +564,7 @@ async function planMonthRough(
       goals: goals.map((goal, index) => ({ goalId: 'g' + (index + 1), text: goal.text.slice(0, 80), category: categoryName(data, goal.categoryId), priority: goal.priority, targetMonth: goal.targetMonth, estimatedHours: goal.estimatedHours, brief: goal.brief ? goal.brief.slice(0, 300) : undefined })),
       notes: options.notes.slice(0, 400) || undefined,
     })
-    raw = await askJson(chat, system, user, 1800)
+    raw = await askJson(chat, system, user, 1800, goals)
   }
 
   const byShort = new Map(goals.map((goal, index) => ['g' + (index + 1), goal]))
@@ -549,6 +579,7 @@ async function planMonthRough(
     if (!week) continue
     let budgetHours = week.days.reduce((sum, day) => sum + Math.max(0, options.minutesPerDay - (options.habitMinutes?.[day] ?? 0)), 0) / 60
     const seen = new Set<string>()
+    const weekPlaces: string[] = []
     for (const item of asArray(weekRow.items)) {
       if (!item || typeof item !== 'object') continue
       const row = item as Record<string, unknown>
@@ -558,9 +589,13 @@ async function planMonthRough(
       let hours = num(row.hours)
       if (!Number.isFinite(hours) || hours <= 0) hours = 1
       hours = Math.round(hours * 2) / 2
-      if (hours > budgetHours) hours = Math.floor(budgetHours * 2) / 2
+      const place = resolver(data).goalPlace(goal.id)
+      const previousPlace = weekPlaces[weekPlaces.length - 1]
+      const travelHours = place && previousPlace ? travelMinutes(data, previousPlace, place) / 60 : 0
+      if (hours > budgetHours - travelHours) hours = Math.floor(Math.max(0, budgetHours - travelHours) * 2) / 2
       if (hours <= 0) continue
-      budgetHours -= hours
+      budgetHours -= hours + travelHours
+      if (place) weekPlaces.push(place)
       seen.add(goal.id)
       const text = String(row.subGoal ?? '').trim().slice(0, 140) || goal.text
       subGoals.push({
@@ -655,6 +690,13 @@ export function nudgeBlock(
   }
   if (start < winStart || start + duration > winEnd) return proposal
   if (overlapsAny(start, start + duration, busy)) return proposal
+  if (data.places?.items.length) {
+    const r = resolver(data)
+    const proposed = proposal.blocks.filter((b) => b.key !== key && b.date === target.date && b.include)
+      .map((b) => ({ ...b, placeId: b.placeId ?? r.blockPlace(b) }))
+    const route = travelDay(data, [...getDay(applyRecurring(data, target.date), target.date).blocks, ...proposed])
+    if (!route.check({ startMinutes: start, durationMinutes: duration }, target.placeId ?? r.blockPlace(target)).ok) return proposal
+  }
   return {
     ...proposal,
     blocks: proposal.blocks.map((block) => (block.key === key ? { ...block, startMinutes: start, durationMinutes: duration } : block)),
@@ -673,6 +715,145 @@ type BuildInput = {
   chat: Chat
 }
 
+
+const PLACE_RULE = ' Take places into account. Group work at the same place together on the same day and in consecutive time to reduce travel, while respecting priorities. Leave enough free time between boxes at different places for the listed travel minutes (or the default travel time). Do not create separate Travel boxes yourself; the app adds them automatically.'
+
+/** Adds places and travel constraints, and labels every proposed item with its place. */
+export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+  const data = input.data
+  const book = data.places
+  if (!book?.items.length) return buildTimeboxWithChat(input)
+  const r = resolver(data)
+  const chat: Chat = async (messages, maxTokens, goals) => {
+    if (!goals) return input.chat(messages, maxTokens, goals)
+    const ui = messages.findIndex((m) => m.role === 'user')
+    const si = messages.findIndex((m) => m.role === 'system')
+    if (ui < 0 || si < 0) return input.chat(messages, maxTokens, goals)
+    let parsed: Record<string, any>
+    try {
+      parsed = JSON.parse(messages[ui]!.content) as Record<string, any>
+    } catch {
+      return input.chat(messages, maxTokens, goals)
+    }
+    if (!Array.isArray(parsed.goals)) return input.chat(messages, maxTokens, goals)
+    const rows = parsed.goals as Array<Record<string, unknown>>
+    const used = new Set<string>()
+    rows.forEach((row, index) => {
+      const n = typeof row.goalId === 'string' ? Number(row.goalId.slice(1)) - 1 : index
+      const p = r.goalPlace(goals[n]?.id)
+      if (p) {
+        row.place = placeName(data, p)
+        used.add(p)
+      }
+    });
+
+    const dates = typeof parsed.date === 'string'
+      ? [parsed.date as string]
+      : Array.isArray(parsed.days)
+        ? (parsed.days as Array<{ date: string }>).map((d) => d.date)
+        : periodDays(input.level, input.anchor, input.today);
+    const existing: Array<{ date: string; time: string; place: string }> = [];
+    for (const date of dates) {
+      const day = data.days[date];
+      for (const b of plainBlocks(day?.blocks ?? [])) {
+        const p = r.blockPlace(b);
+        if (p) {
+          used.add(p);
+          existing.push({ date, time: hhmm(b.startMinutes) + '-' + hhmm(b.startMinutes + b.durationMinutes), place: placeName(data, p) });
+        }
+      }
+    }
+    if (Array.isArray(parsed.dailyHabits)) {
+      for (const d of parsed.dailyHabits as Array<{ habits?: Array<{ place?: string }> }>) {
+        for (const h of d.habits ?? []) {
+          const p = book.items.find((item) => item.name === h.place);
+          if (p) used.add(p.id);
+        }
+      }
+    }
+    if (!used.size) return input.chat(messages, maxTokens, goals);
+    // The base planner's data contains reserved habits; the outer input may differ.
+    const relevant = book.items.filter((p) => used.has(p.id));
+    const routes: Array<{ from: string; to: string; minutes: number }> = [];
+    for (let i = 0; i < relevant.length; i++) {
+      for (let j = i + 1; j < relevant.length; j++) {
+        if (routes.length >= 40) break;
+        routes.push({ from: relevant[i]!.name, to: relevant[j]!.name, minutes: travelMinutes(data, relevant[i]!.id, relevant[j]!.id) });
+      }
+    }
+    parsed.defaultTravelMinutes = book.defaultMinutes;
+    parsed.travelMinutes = routes;
+    parsed.existingPlaces = existing.slice(0, 40);
+    const system = messages[si]!.content + PLACE_RULE;
+    let user = JSON.stringify(parsed);
+    while (!promptFits(system, user, 7500) && (parsed.existingPlaces.length || parsed.travelMinutes.length)) {
+      if (parsed.existingPlaces.length) parsed.existingPlaces.splice(Math.floor(parsed.existingPlaces.length / 2));
+      else parsed.travelMinutes.splice(Math.floor(parsed.travelMinutes.length / 2));
+      user = JSON.stringify(parsed);
+    }
+    return input.chat(messages.map((m, i) => i === si ? { ...m, content: system } : i === ui ? { ...m, content: user } : m), maxTokens, goals);
+  };
+  const proposal = await buildTimeboxWithChat({ ...input, chat });
+  return {
+    ...proposal,
+    blocks: proposal.blocks.map((b) => {
+      const p = b.habitId ? r.habitPlace(b.habitId) : r.goalPlace(b.goalId);
+      return p ? { ...b, placeId: p } : b;
+    }),
+    subGoals: proposal.subGoals.map((g) => {
+      const p = r.goalPlace(g.goalId);
+      return p ? { ...g, placeId: p } : g;
+    }),
+  };
+}
+
+const CHAT_RULE = ' Use each goal brief first, followed by its recentChat (oldest to newest) for additional constraints and preferred times. The user\'s latest statement takes precedence.'
+
+/** Adds compact chat context after habits and monthly capacity, so the budget covers the whole request. */
+async function buildTimeboxWithChat(input: BuildInput): Promise<TimeboxProposal> {
+  const known = allGoals(input.data)
+  if (!input.goals.some((g) => !g.done && hasChat(known.get(g.id)?.chat))) return buildTimeboxProposalBase(input)
+  const chat: Chat = async (messages, maxTokens, goals) => {
+    if (!goals) return input.chat(messages, maxTokens, goals)
+    const ui = messages.findIndex((m) => m.role === 'user')
+    const si = messages.findIndex((m) => m.role === 'system')
+    if (ui < 0 || si < 0) return input.chat(messages, maxTokens, goals)
+    try {
+      const parsed = JSON.parse(messages[ui]!.content) as Record<string, unknown>
+      if (!Array.isArray(parsed.goals)) return input.chat(messages, maxTokens, goals)
+      const rows = parsed.goals as Array<Record<string, unknown>>
+      const system = messages[si]!.content + CHAT_RULE
+      let added = 0
+      rows.forEach((row, index) => {
+        const id = typeof row.goalId === 'string' ? Number(row.goalId.slice(1)) - 1 : index
+        const goal = known.get(goals[id]?.id ?? '')
+        if (!goal || !hasChat(goal.chat)) return
+        const previous = { ...row }
+        const remaining = 1600 - added
+        if (remaining < 40) return
+        const lines = recentChat(goal.chat, { maxMessages: 6, maxWords: 140, maxTokens: Math.min(280, remaining) }, (text) => {
+          row.recentChat = text
+          return promptFits(system, JSON.stringify(parsed), 9000)
+        })
+        if (lines.length) {
+          row.recentChat = lines.join('\n')
+          added += estimateTokens(row.recentChat as string)
+        } else {
+          delete row.recentChat
+          Object.assign(row, previous)
+        }
+      })
+      if (!rows.some((row) => row.recentChat)) return input.chat(messages, maxTokens, goals)
+      const next = messages.map((m, index) => index === si ? { ...m, content: system } : index === ui ? { ...m, content: JSON.stringify(parsed) } : m)
+      return input.chat(next, maxTokens, goals)
+    } catch (error) {
+      if (error instanceof SyntaxError) return input.chat(messages, maxTokens, goals)
+      throw error
+    }
+  }
+  return buildTimeboxProposalBase({ ...input, chat })
+}
+
 const PRIORITY_RANK: Record<GoalPriority, number> = { high: 0, medium: 1, low: 2 }
 const byPriority = (a: SelectableGoal, b: SelectableGoal) =>
   PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || (a.targetMonth ?? '9999-99').localeCompare(b.targetMonth ?? '9999-99')
@@ -682,7 +863,7 @@ export function capacityMonths(level: TimeboxLevel, anchor: string, today?: stri
 }
 
 /** Reserve habits first, then fit goals into the remaining time and monthly capacity. */
-export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+async function buildTimeboxProposalBase(input: BuildInput): Promise<TimeboxProposal> {
   const original = input.data
   const { level, anchor, options } = input
   const days = periodDays(level, anchor, input.today).filter((day) => !options.skipWeekdays.includes(weekdayOf(day)))
@@ -757,7 +938,7 @@ export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxPr
     }
   })
 
-  const chat: Chat = async (messages, maxTokens) => {
+  const chat: Chat = async (messages, maxTokens, chatGoals) => {
     const enriched = messages.map((message) => {
       if (message.role === 'system') {
         return {
@@ -786,7 +967,7 @@ export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxPr
         return message
       }
     })
-    return input.chat(enriched, maxTokens)
+    return input.chat(enriched, maxTokens, chatGoals)
   }
 
   let base: TimeboxProposal
@@ -909,7 +1090,7 @@ function distributeCapacity(input: {
     const allocated = new Map<string, number>()
     const weekUsed = new Map<string, number>()
     const dayUsed = new Map<string, number>()
-    const taken = new Map<string, Array<{ startMinutes: number; durationMinutes: number }>>()
+    const taken = new Map<string, TakenBlock[]>()
     let used = 0
 
     const tryWeek = (goal: SelectableGoal, week: { start: string; days: string[] }, want: number): number => {
@@ -919,16 +1100,36 @@ function distributeCapacity(input: {
           const free = freeSlots(data, day, options).reduce((sum, slot) => sum + slot.end - slot.start, 0)
           weekly += Math.min(free, Math.max(0, options.minutesPerDay - (options.habitMinutes?.[day] ?? 0)))
         }
-        const left = Math.floor((weekly - (weekUsed.get(week.start) ?? 0)) / 30) * 30
+        const entries = roughOut.get(week.start) ?? new Map<string, number>()
+        let travel = 0
+        const r = resolver(data)
+        const p = r.goalPlace(goal.id)
+        if (p) {
+          const places = [...entries.keys()].map((id) => r.goalPlace(id)).filter((id): id is string => !!id)
+          if (places.length && !places.includes(p)) travel = Math.min(...places.map((id) => travelMinutes(data, id, p)))
+          travel = Math.ceil(travel / 30) * 30
+        }
+        const left = Math.floor((weekly - (weekUsed.get(week.start) ?? 0) - travel) / 30) * 30
         const amount = Math.min(want, left)
         if (amount < 30) return 0
-        const entries = roughOut.get(week.start) ?? new Map<string, number>()
         entries.set(goal.id, (entries.get(goal.id) ?? 0) + amount)
         roughOut.set(week.start, entries)
+        if (travel) weekUsed.set(week.start, (weekUsed.get(week.start) ?? 0) + travel)
         return amount
       }
+      const goalPlace = resolver(data).goalPlace(goal.id)
+      const locationPenalty = (day: string): number => {
+        if (!goalPlace) return 0
+        const r = resolver(data)
+        const places = [
+          ...plainBlocks(getDay(data, day).blocks).map((b) => r.blockPlace(b)),
+          ...(taken.get(day) ?? []).map((b) => b.placeId),
+        ].filter((p): p is string => !!p)
+        if (places.length === 0) return 1
+        return places.includes(goalPlace) ? 0 : 2
+      }
       const orderedDays = [...week.days].sort(
-        (a, b) => (dayUsed.get(a) ?? 0) - (dayUsed.get(b) ?? 0) || a.localeCompare(b),
+        (a, b) => locationPenalty(a) - locationPenalty(b) || (dayUsed.get(a) ?? 0) - (dayUsed.get(b) ?? 0) || a.localeCompare(b),
       )
       for (const day of orderedDays) {
         const current = dayUsed.get(day) ?? 0
@@ -940,7 +1141,7 @@ function distributeCapacity(input: {
         const preferred = suggestion?.startMinutes ?? Math.max(9 * 60, options.windowStart)
         const dayTaken = taken.get(day) ?? []
         const duration = Math.min(want, dailyLeft)
-        const placed = placeNear(data, day, options, preferred, duration, dayTaken, duration)
+        const placed = placeNear(data, day, options, preferred, duration, dayTaken, duration, goal.id)
         if (!placed) continue
         // Merge adjacent chunks of the same goal to keep the preview readable.
         const adjacent = out.find(
@@ -955,7 +1156,8 @@ function distributeCapacity(input: {
           out.push({
             key: nextKey('b'),
             date: day,
-            ...placed,
+            startMinutes: placed.startMinutes,
+      durationMinutes: placed.durationMinutes,
             goalId: goal.id,
             title: goal.text,
             categoryId: goal.categoryId,

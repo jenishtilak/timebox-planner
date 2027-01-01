@@ -1,3 +1,4 @@
+import { PlacesSettings } from './Places'
 import { CapacityEditor } from './CapacityEditor'
 import { useRef, useState, type ChangeEvent } from 'react'
 import { usePlanner } from '../PlannerContext'
@@ -78,6 +79,7 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
           </button>
         </div>
         <AccountPanel />
+        <PlacesSettings />
         <label className="field">
           <span>Theme</span>
           <select

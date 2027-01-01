@@ -55,6 +55,7 @@ export function capacitySummary(data: PlannerData, month: string) {
   const byCategory: Record<string, number> = {}
   for (const date of daysInMonth(month)) {
     for (const block of getDay(applyRecurring(data, date), date).blocks as TimeBlock[]) {
+      if (block.travel) continue
       if (block.habitId) {
         habits += block.durationMinutes
         continue

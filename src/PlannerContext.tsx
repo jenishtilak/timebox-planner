@@ -1,3 +1,5 @@
+import { isAutoTravel, plainBlocks, withTravel, TRAVEL_CATEGORY, travelCategory } from './places'
+import type { PlaceBook } from './types'
 import { CapacityLedger } from './capacity'
 import type { MonthCapacity } from './types'
 import type { WeeklyReview } from './types'
@@ -79,6 +81,8 @@ type PlannerContextValue = {
   setNvidiaKey: (key: string) => void
   addGoal: (scope: GoalScope, text: string, parentId?: string, categoryId?: string) => void
   setGoalCategory: (scope: GoalScope, id: string, categoryId: string) => void
+  setItemPlace: (kind: GoalScope | 'habit', id: string, placeId: string) => void
+  savePlaces: (book: PlaceBook) => void
   setGoalPriority: (scope: GoalScope, id: string, priority: GoalPriority) => void
   setGoalTargetMonth: (scope: GoalScope, id: string, targetMonth: string) => void
   addHabit: (name: string, categoryId?: string) => void
@@ -129,6 +133,7 @@ type PlannerContextValue = {
     sourceId?: string
     categoryId?: string
     recurringId?: string
+    placeId?: string
   }) => TimeBlock | null
   updateBlock: (id: string, patch: Partial<TimeBlock>) => boolean
   deleteBlock: (id: string) => void
@@ -158,8 +163,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [data, date])
 
   const commit = useCallback((next: PlannerData) => {
-    dataRef.current = next
-    setData(next)
+    const synced = withTravel(next, dataRef.current)
+    dataRef.current = synced
+    setData(synced)
   }, [])
 
   const commitUndoable = useCallback((next: PlannerData, label: string) => {
@@ -184,7 +190,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     void loadPlanner().then((loaded) => {
       if (cancelled) return
-      const withRecurring = applyRecurring(loaded, todayKey())
+      const withRecurring = withTravel(applyRecurring(loaded, todayKey()))
       dataRef.current = withRecurring
       setData(withRecurring)
       setNvidiaKeyState(loadNvidiaKey())
@@ -290,6 +296,75 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     )
   }, [mutateGoals])
 
+  const setItemPlace = useCallback((kind: GoalScope | 'habit', id: string, placeId: string) => {
+    const set = <T extends { id: string; placeId?: string }>(item: T): T => {
+      if (item.id !== id) return item
+      const next = { ...item }
+      if (placeId) next.placeId = placeId
+      else delete next.placeId
+      return next
+    }
+    if (kind === 'habit') {
+      const current = dataRef.current
+      let next: PlannerData = { ...current, habits: current.habits.map((h) => h.id === id ? { ...set(h), updatedAt: Date.now() } : h) }
+      // Upcoming unfinished habit boxes follow the habit; remove any old override.
+      const days = { ...next.days }
+      for (const [d, page] of Object.entries(days)) {
+        if (d < todayKey()) continue
+        if (page.blocks.some((b) => b.habitId === id && !b.done && b.placeId)) {
+          days[d] = { ...page, blocks: page.blocks.map((b) => {
+            if (b.habitId !== id || b.done || !b.placeId) return b
+            const copy = { ...b }
+            delete copy.placeId
+            return copy
+          }) }
+        }
+      }
+      next = { ...next, days }
+      commit(next)
+    } else {
+      mutateGoals(kind, (goals) => goals.map(set))
+    }
+  }, [commit, mutateGoals])
+
+  const savePlaces = useCallback((book: PlaceBook) => {
+    const current = dataRef.current
+    const kept = new Set(book.items.map((p) => p.id))
+    const removed = new Set((current.places?.items ?? []).filter((p) => !kept.has(p.id)).map((p) => p.id))
+    const deleted = [...new Set([...(current.places?.deleted ?? []), ...(book.deleted ?? []), ...removed])]
+    const places: PlaceBook = {
+      ...book,
+      routes: book.routes.filter((r) => kept.has(r.from) && kept.has(r.to)),
+      updatedAt: Math.max(Date.now(), (current.places?.updatedAt ?? 0) + 1),
+      ...(deleted.length ? { deleted } : {}),
+    }
+    const clear = <T extends { placeId?: string }>(item: T): T => {
+      if (!item.placeId || !removed.has(item.placeId)) return item
+      const copy = { ...item }
+      delete copy.placeId
+      return copy
+    }
+    const mapPages = <P extends { goals: GoalItem[] }>(pages: Record<string, P>): Record<string, P> =>
+      Object.fromEntries(Object.entries(pages).map(([k, p]) => [k, { ...p, goals: p.goals.map(clear) }]))
+    let categories = current.categories
+    if (book.items.length && !categories.some((c) => c.id === travelCategory(current))) {
+      categories = [...categories, { id: TRAVEL_CATEGORY, name: 'Travel', color: 'ink' }]
+    }
+    let next: PlannerData = { ...current, places, categories }
+    if (removed.size) {
+      next = {
+        ...next,
+        years: mapPages(current.years),
+        months: mapPages(current.months),
+        weeks: mapPages(current.weeks),
+        habits: current.habits.map(clear),
+        recurring: current.recurring.map(clear),
+        days: Object.fromEntries(Object.entries(current.days).map(([k, p]) => [k, { ...p, blocks: p.blocks.map(clear) }])),
+      }
+    }
+    commit(next)
+  }, [commit])
+
   const setGoalPriority = useCallback((scope: GoalScope, id: string, priority: GoalPriority) => {
     mutateGoals(scope, (goals) =>
       goals.map((goal) => {
@@ -386,12 +461,15 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         ...(item.preferredTime ? { preferredTime: item.preferredTime } : {}),
         ...(item.weekdays ? { weekdays: item.weekdays } : {}),
         ...(item.goalId ? { goalId: item.goalId } : {}),
+        ...(item.placeId ? { placeId: item.placeId } : {}),
         updatedAt: Date.now(),
       }
       if (item.habitId) {
         const index = habits.findIndex((habit) => habit.id === item.habitId)
         if (index < 0) continue
-        habits[index] = base
+        const previousPlace = habits[index]!.placeId
+        const place = 'placeId' in item ? item.placeId : previousPlace
+        habits[index] = { ...base, ...(place ? { placeId: place } : {}) }
       } else {
         if (habits.some((habit) => habit.name.trim().toLowerCase() === base.name.toLowerCase())) continue
         habits.push(base)
@@ -550,6 +628,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     sourceId?: string
     categoryId?: string
     recurringId?: string
+    placeId?: string
   }) => {
     const current = dataRef.current
     const page = getDay(current, dateRef.current)
@@ -558,7 +637,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     if (
       input.startMinutes < current.settings.dayStartMinutes ||
       input.startMinutes + durationMinutes > current.settings.dayEndMinutes ||
-      !canPlace(page.blocks, candidate)
+      !canPlace(plainBlocks(page.blocks), candidate)
     ) {
       return null
     }
@@ -574,6 +653,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       sourceId: input.sourceId,
       categoryId: input.categoryId,
       recurringId: input.recurringId,
+      ...(input.placeId ? { placeId: input.placeId } : {}),
     }
     commit(
       withDay(current, dateRef.current, (dayPage) => ({
@@ -592,8 +672,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       (dateRef.current === todayKey()
         ? Math.max(current.settings.dayStartMinutes, Math.ceil(nowMinutes() / SLOT_MINUTES) * SLOT_MINUTES)
         : current.settings.dayStartMinutes)
-    const hourStart = findFreeStart(current.settings, page.blocks, 60, preferred)
-    const halfStart = hourStart ?? findFreeStart(current.settings, page.blocks, SLOT_MINUTES, preferred)
+    const hourStart = findFreeStart(current.settings, plainBlocks(page.blocks), 60, preferred)
+    const halfStart = hourStart ?? findFreeStart(current.settings, plainBlocks(page.blocks), SLOT_MINUTES, preferred)
     if (halfStart === null) return null
     return addBlock({
       title: payload.text,
@@ -611,16 +691,23 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const page = getDay(current, dateRef.current)
     const existing = page.blocks.find((block) => block.id === id)
     if (!existing) return false
+    if (isAutoTravel(existing)) {
+      // Automatic travel follows its neighbouring boxes; only completion can be changed here.
+      if (Object.keys(patch).some((k) => k !== 'done')) return false
+    }
     const next = { ...existing, ...patch, id: existing.id }
+    for (const key of Object.keys(next) as Array<keyof TimeBlock>) {
+      if (next[key] === undefined) delete next[key]
+    }
     next.title = next.title.trim() || existing.title
-    next.durationMinutes = Math.max(SLOT_MINUTES, next.durationMinutes)
+    next.durationMinutes = existing.travel ? Math.max(1, next.durationMinutes) : Math.max(SLOT_MINUTES, next.durationMinutes)
     const sameTime = next.startMinutes === existing.startMinutes && next.durationMinutes === existing.durationMinutes
     // Renaming or recategorising an existing box must work even if day hours changed later.
     if (
       !sameTime && (
         next.startMinutes < current.settings.dayStartMinutes ||
         next.startMinutes + next.durationMinutes > current.settings.dayEndMinutes ||
-        !canPlace(page.blocks, next, id)
+        !canPlace(existing.travel ? page.blocks : plainBlocks(page.blocks), next, id)
       )
     ) {
       return false
@@ -781,7 +868,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       if (
         block.startMinutes < next.settings.dayStartMinutes ||
         block.startMinutes + durationMinutes > next.settings.dayEndMinutes ||
-        !canPlace(page.blocks, { startMinutes: block.startMinutes, durationMinutes })
+        !canPlace(plainBlocks(page.blocks), { startMinutes: block.startMinutes, durationMinutes })
       ) {
         continue
       }
@@ -801,6 +888,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
             priority: false,
             categoryId: block.categoryId,
             ...(block.habitId ? { habitId: block.habitId } : {}),
+            ...(block.placeId ? { placeId: block.placeId } : {}),
           },
         ],
       }))
@@ -819,6 +907,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       text: item.text.trim(),
       done: false,
       parentId: parent.id,
+      ...(parent.placeId ? { placeId: parent.placeId } : {}),
       ...(parent.categoryId ? { categoryId: parent.categoryId } : {}),
       ...(parent.priority && parent.priority !== 'medium' ? { priority: parent.priority } : {}),
       ...(item.estimatedHours > 0 ? { estimatedHours: item.estimatedHours } : {}),
@@ -984,7 +1073,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         if (
           block.startMinutes < next.settings.dayStartMinutes ||
           block.startMinutes + durationMinutes > next.settings.dayEndMinutes ||
-          !canPlace(page.blocks, { startMinutes: block.startMinutes, durationMinutes })
+          !canPlace(plainBlocks(page.blocks), { startMinutes: block.startMinutes, durationMinutes })
         ) {
           continue
         }
@@ -1005,6 +1094,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
               ...(block.categoryId ? { categoryId: block.categoryId } : {}),
               ...(goalId ? { goalId } : {}),
                     ...(block.habitId ? { habitId: block.habitId } : {}),
+                    ...(block.placeId ? { placeId: block.placeId } : {}),
             },
           ],
         }))
@@ -1031,6 +1121,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
               text: item.text.trim(),
               done: false,
               ...(item.parentId ? { parentId: item.parentId } : {}),
+              ...(item.placeId ? { placeId: item.placeId } : {}),
               ...(item.categoryId ? { categoryId: item.categoryId } : {}),
               ...(item.priority !== 'medium' ? { priority: item.priority } : {}),
             },
@@ -1132,6 +1223,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       nvidiaKey,
       setNvidiaKey,
       setGoalCategory,
+      setItemPlace,
+      savePlaces,
       setGoalPriority,
       setGoalTargetMonth,
       addHabit,
@@ -1198,6 +1291,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       nvidiaKey,
       setNvidiaKey,
       setGoalCategory,
+      setItemPlace,
+      savePlaces,
       setGoalPriority,
       setGoalTargetMonth,
       addHabit,

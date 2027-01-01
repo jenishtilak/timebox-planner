@@ -1,3 +1,6 @@
+import { PlaceChip } from './Places'
+import { usePlanner } from '../PlannerContext'
+import { resolver } from '../places'
 import { useState } from 'react'
 import { formatMinutes } from '../time'
 import type { DayPlanDraft } from '../types'
@@ -10,6 +13,7 @@ type PlanProps = {
 }
 
 export function DayPlanPreview({ title, draft, onCancel, onApply }: PlanProps) {
+  const { data } = usePlanner()
   const [priorities, setPriorities] = useState(draft.priorities)
   const [blocks, setBlocks] = useState(draft.blocks)
 
@@ -51,7 +55,8 @@ export function DayPlanPreview({ title, draft, onCancel, onApply }: PlanProps) {
               />
               <span>
                 {block.habitId ? <span className="habit-badge">Habit</span> : null}{' '}
-                {formatMinutes(block.startMinutes)} · {block.durationMinutes} min
+                {formatMinutes(block.startMinutes)} · {block.durationMinutes} min{' '}
+                <PlaceChip data={data} placeId={resolver(data).blockPlace(block)} />
               </span>
               <button
                 type="button"

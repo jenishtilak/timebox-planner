@@ -612,6 +612,19 @@ function PlannerApp() {
           goalId={chatGoalId}
           apiKey={nvidiaKey}
           onClose={() => setChatGoalId(null)}
+          onBreakdown={async (goalId) => {
+            const parent = findGoal(data, goalId)
+            if (!parent) throw new AiError('This goal no longer exists.')
+            const scope = Object.values(data.years).some((page) => page.goals.some((g) => g.id === goalId))
+              ? 'year'
+              : Object.values(data.months).some((page) => page.goals.some((g) => g.id === goalId))
+                ? 'month'
+                : 'week'
+            const result = await suggestGoalBreakdown(data, scope, parent, date, nvidiaKey)
+            // The chat may have been closed or changed while the AI was working.
+            setChatGoalId((current) => (current === goalId ? null : current))
+            setBreakdownDraft(result)
+          }}
           onSubgoals={(goalId, items) => {
             const parent = findGoal(data, goalId)
             if (!parent) return
