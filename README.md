@@ -17,7 +17,7 @@ In the Firebase console, Authentication → Settings → Authorized domains must
 - `jenishtilak.github.io`
 - `localhost` for local development
 
-Firestore stores each signed-in planner under `users/{uid}/records`. The NVIDIA key and AI proxy URL are never written there. On first sign-in, data already on the device is merged with anything already in the cloud. Later edits use last-write-wins per record, based on `updatedAt`. Signing out keeps the local planner unless you choose **Clear this device**.
+Firestore stores each signed-in planner under `users/{uid}/records`. The NVIDIA key and AI proxy URL are never written there. On first sign-in, data already on the device is merged with anything already in the cloud. Later edits are merged per item against the last synchronized version, and losing conflicting edits are kept in Trash.. Signing out keeps the local planner unless you choose **Clear this device**.
 
 JSON export and import still work. Importing a backup while signed in uploads the imported planner.
 

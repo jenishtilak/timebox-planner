@@ -17,9 +17,23 @@ service cloud.firestore {
     }
     match /users/{uid} {
       allow read: if owner(uid);
-      allow create: if owner(uid) && currentClient();
-      allow update: if owner(uid) && compatibleUpdate();
+      // The legacy numbering field is read-only; the registry now lives in a guarded subcollection.
+      allow create: if owner(uid) && currentClient()
+        && !('goalNumbers' in request.resource.data);
+      allow update: if owner(uid) && compatibleUpdate()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['goalNumbers']);
       allow delete: if false;
+
+      match /registry/{registryId} {
+        allow read: if owner(uid);
+        allow create: if owner(uid) && currentClient()
+          && request.resource.data.goalNumbers is map
+          && request.resource.data.writtenAt == request.time;
+        allow update: if owner(uid) && compatibleUpdate()
+          && request.resource.data.goalNumbers is map
+          && request.resource.data.writtenAt == request.time;
+        allow delete: if false;
+      }
 
       match /records/{recordId} {
         allow read: if owner(uid);
@@ -28,11 +42,9 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Read-only fallback: writes must use one of the explicitly guarded paths above.
       match /{document=**} {
         allow read: if owner(uid);
-        allow create: if owner(uid) && currentClient();
-        allow update: if owner(uid) && compatibleUpdate();
-        allow delete: if false;
       }
     }
   }

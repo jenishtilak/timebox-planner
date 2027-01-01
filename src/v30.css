@@ -1,0 +1,12 @@
+
+.orphan-links { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.orphan-links > summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
+.orphan-links ul { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 10px; }
+.orphan-row { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; overflow-wrap: anywhere; }
+.orphan-row > small { display: block; color: var(--muted); margin-top: 2px; }
+.orphan-row p { margin: 6px 0; }
+.orphan-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.orphan-links select { max-width: 100%; min-width: 0; padding: 7px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: inherit; }
+.orphan-preview { margin-top: 8px; padding: 10px; border-radius: 10px; background: var(--accent-soft); }
+.orphan-preview label { display: grid; gap: 4px; margin: 8px 0; font-size: .85rem; }
+.orphan-preview .orphan-child { padding-left: 14px; }

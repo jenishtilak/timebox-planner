@@ -5,7 +5,8 @@ import { sanitizePlaces } from '../places'
 import { sanitizePlanner } from '../storage'
 import { DEFAULT_CATEGORIES, defaultSettings, emptyDay } from '../time'
 import type { DayPage, MonthPage, PlannerData, Settings, WeekPage, YearPage } from '../types'
-import type { StampMap, SyncRecord } from './types'
+import type { ItemTimes, StampMap, SyncRecord } from './types'
+import { changedItemTimes, itemsInRecord } from './threeWay'
 
 export function stableStringify(value: unknown): string {
   return JSON.stringify(sortValue(value))
@@ -62,6 +63,14 @@ export function payloadsFromData(data: PlannerData): Record<string, unknown> {
   return payloads
 }
 
+function fillItemTimes(key: string, value: unknown, times: ItemTimes | undefined, fallback: number): ItemTimes {
+  const out: ItemTimes = { ...times }
+  for (const id of itemsInRecord(key, value).keys()) {
+    if (out[id] === undefined) out[id] = fallback
+  }
+  return out
+}
+
 export function stampLocalChanges(previous: PlannerData | null, next: PlannerData, stamps: StampMap, now: number): StampMap {
   const before = previous ? payloadsFromData(previous) : {}
   const after = payloadsFromData(next)
@@ -76,7 +85,15 @@ export function stampLocalChanges(previous: PlannerData | null, next: PlannerDat
     }
     if (had && has && stableStringify(before[key]) === stableStringify(after[key])) continue
     if (!had && !has) continue
-    updated[key] = { updatedAt: now, deleted: !has }
+    // A local edit must be newer than the version it changed, even if the clock
+    // has not advanced (same millisecond) or this device's clock is behind.
+    const previousStamp = updated[key]
+    const previousTime = previousStamp?.updatedAt ?? 0
+    const at = Math.max(now, previousTime + 1)
+    // Items without an individual timestamp inherit the previous record timestamp.
+    let itemTimes = changedItemTimes(key, before[key], after[key], previousStamp ? fillItemTimes(key, before[key], previousStamp.itemTimes, previousTime) : undefined, at)
+    if (itemTimes && !Object.keys(itemTimes).length) itemTimes = undefined
+    updated[key] = { ...previousStamp, updatedAt: at, deleted: !has, ...(itemTimes ? { itemTimes } : {}) }
   }
   return updated
 }

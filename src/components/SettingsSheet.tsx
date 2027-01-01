@@ -1,3 +1,4 @@
+import { OrphanLinks } from './OrphanLinks'
 import { RecoverySettings } from './RecoverySettings'
 import { takeSnapshot } from '../snapshots'
 import { PrioritySlotSettingsPanel } from './PriorityRank'
@@ -291,6 +292,7 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
         </div>
         {importError ? <p className="error-text">{importError}</p> : null}
         <RecoverySettings />
+        <OrphanLinks />
         <p className="fine-print">Planner data stays on this device, and syncs to your account when you are signed in. Export a JSON file whenever you want a spare copy. The NVIDIA key and proxy URL are never uploaded.</p>
       </div>
     </div>

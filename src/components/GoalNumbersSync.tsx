@@ -1,6 +1,6 @@
 import { assertClientWritable, CLIENT_VERSION, SCHEMA_VERSION } from '../clientGuard'
 import { useEffect, useRef, useState } from 'react'
-import { doc, onSnapshot, runTransaction } from 'firebase/firestore'
+import { doc, onSnapshot, runTransaction, serverTimestamp } from 'firebase/firestore'
 import { db } from '../firebaseApp'
 import { usePlanner } from '../PlannerContext'
 import {
@@ -18,14 +18,26 @@ export function isStaleGoalNumberBook(local: GoalNumberBook | undefined, cloud: 
   return Object.entries(local.entries).some(([id, entry]) => !pending.has(id) && cloud.entries[id]?.code !== entry.code)
 }
 
+function registryRef(uid: string) {
+  return doc(db, 'users', uid, 'registry', 'goalNumbers')
+}
+
 async function commitGoalNumbers(uid: string, data: PlannerData): Promise<GoalNumberBook> {
-  const ref = doc(db, 'users', uid)
+  const ref = registryRef(uid)
+  const legacyRef = doc(db, 'users', uid)
   return runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(ref)
-    const cloud = snapshot.exists() ? sanitizeGoalNumbers(snapshot.data().goalNumbers) : undefined
+    const legacy = snapshot.exists() ? undefined : await transaction.get(legacyRef)
+    const source = snapshot.exists() ? snapshot : legacy
+    assertClientWritable(legacy?.exists() ? legacy.data()?.clientVersion : undefined)
+    assertClientWritable(snapshot.exists() ? snapshot.data().clientVersion : undefined)
+    const cloud = source?.exists() ? sanitizeGoalNumbers(source.data()?.goalNumbers) : undefined
     const next = reconcileGoalNumbers(cloud, data.goalNumbers, data)
-    if (!sameGoalNumberContent(cloud, next) && (cloud || next.counter > 0)) {
-      transaction.set(ref, { goalNumbers: JSON.parse(JSON.stringify(cloudGoalNumbers(next))), clientVersion: CLIENT_VERSION, schemaVersion: SCHEMA_VERSION }, { merge: true })
+    if ((!snapshot.exists() || !sameGoalNumberContent(cloud, next)) && (cloud || next.counter > 0)) {
+      const versions = { clientVersion: CLIENT_VERSION, schemaVersion: SCHEMA_VERSION }
+      transaction.set(ref, { goalNumbers: JSON.parse(JSON.stringify(cloudGoalNumbers(next))), ...versions, writtenAt: serverTimestamp() })
+      // Tell older clients listening to the user document to reload, without changing their legacy registry.
+      if (!snapshot.exists()) transaction.set(legacyRef, versions, { merge: true })
     }
     return next
   })
@@ -45,13 +57,41 @@ export function GoalNumbersSync({ uid }: { uid: string | null }) {
     initialized.current = null
     if (!ready || !uid) return
     let cancelled = false
-    const unsubscribe = onSnapshot(doc(db, 'users', uid), (snapshot) => {
-      if (cancelled || !snapshot.exists() || snapshot.metadata.hasPendingWrites) return
-      assertClientWritable(snapshot.data().clientVersion)
-    const cloud = sanitizeGoalNumbers(snapshot.data().goalNumbers)
+    let registrySeen = false
+    let registryChecked = false
+    let latestLegacy: Record<string, unknown> | undefined
+    const apply = (value: Record<string, unknown>) => {
+      try {
+        assertClientWritable(value.clientVersion)
+      } catch {
+        return
+      }
+      const cloud = sanitizeGoalNumbers(value.goalNumbers)
       if (!cloud) return
       if (isStaleGoalNumberBook(dataRef.current.goalNumbers, cloud, uid)) return
       applyCloudGoalNumbers(cloud, uid)
+    }
+    const unsubscribe = onSnapshot(registryRef(uid), (snapshot) => {
+      if (cancelled || snapshot.metadata.hasPendingWrites) return
+      registryChecked = true
+      if (snapshot.exists()) {
+        registrySeen = true
+        apply(snapshot.data())
+      } else if (latestLegacy) {
+        apply(latestLegacy)
+      }
+    }, () => {
+      // The transaction path retries when the device reconnects.
+    })
+    const unsubscribeLegacy = onSnapshot(doc(db, 'users', uid), (snapshot) => {
+      if (cancelled || !snapshot.exists() || snapshot.metadata.hasPendingWrites) return
+      latestLegacy = snapshot.data()
+      try {
+        assertClientWritable(latestLegacy.clientVersion)
+      } catch {
+        return
+      }
+      if (registryChecked && !registrySeen) apply(latestLegacy)
     }, () => {
       // The transaction path retries when the device reconnects.
     })
@@ -60,6 +100,7 @@ export function GoalNumbersSync({ uid }: { uid: string | null }) {
     return () => {
       cancelled = true
       unsubscribe()
+      unsubscribeLegacy()
       window.removeEventListener('online', online)
     }
   }, [ready, uid, applyCloudGoalNumbers])

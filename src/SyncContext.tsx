@@ -116,10 +116,32 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       const cloud = plannerFromRecords([...cloudRef.current.values()], '').data
       await takeSnapshot({ ...cloud, goalNumbers: undefined }, 'Before updating cloud data')
     }
-    await writeCloudRecords(uid, uploads, dataRef.current.recovery)
-    for (const record of uploads) {
-      // The listener supplies the authoritative result if a transaction merged concurrent changes.
-      cloudRef.current.set(record.key, { key: record.key, updatedAt: record.updatedAt, deleted: record.deleted, payload: record.payload })
+    const beforeWrite = new Map(cloudRef.current)
+    const written = await writeCloudRecords(uid, uploads, dataRef.current.recovery)
+    const nextStamps = { ...stampsRef.current }
+    let stampChanged = false
+    for (const record of written.records) {
+      // Do not overwrite a newer listener update with the result of an earlier upload.
+      if (cloudRef.current.get(record.key) === beforeWrite.get(record.key)) {
+        cloudRef.current.set(record.key, {
+          key: record.key, updatedAt: record.updatedAt, deleted: record.deleted, payload: record.payload,
+          ...(record.itemTimes ? { itemTimes: record.itemTimes } : {}),
+        })
+      }
+      const upload = uploads.find((u) => u.key === record.key)
+      const stamp = nextStamps[record.key]
+      // If the transaction stored exactly this device's upload, that version is now
+      // a common ancestor even before the listener echoes it back.
+      if (upload && stamp?.hasBase && record.key !== 'recovery' &&
+          stableStringify(upload.basePayload ?? null) === stableStringify(stamp.base ?? null) &&
+          stableStringify(record.payload) === stableStringify(upload.payload)) {
+        nextStamps[record.key] = { ...stamp, hasBase: true, base: upload.payload, baseTime: record.updatedAt }
+        stampChanged = true
+      }
+    }
+    if (stampChanged) {
+      stampsRef.current = nextStamps
+      saveStamps(stampsRef.current)
     }
   }, [])
 

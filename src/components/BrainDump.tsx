@@ -1,3 +1,4 @@
+import { OrphanLinks } from './OrphanLinks'
 import { rankedPriorities } from '../completedPriorities'
 import { GoalNumber } from './GoalNumber'
 import { PlaceChip, PlaceMultiSelect, PlaceChips } from './Places'
@@ -169,6 +170,7 @@ export function BrainDump({ onDragStart, onNotice }: Props) {
           ))}
         </ul>
       )}
+      <OrphanLinks compact />
     </section>
   )
 }
