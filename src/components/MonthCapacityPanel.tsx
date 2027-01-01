@@ -1,3 +1,4 @@
+import { BlockedHoursSummary } from './BlockedHoursSummary'
 import { useMemo, useState } from 'react'
 import { applyRecurring } from '../follow'
 import { categoryRows, goalsForPeriod, periodDates, type AnalyticsScope } from '../analytics'
@@ -52,10 +53,13 @@ export function MonthCapacityPanel({ month }: { month: string }) {
       </div>
       {editing ? <CapacityEditor key={month} month={month} initial={own && !own.useDefault ? own : effectiveCapacity(data, month).capacity} onDone={() => setEditing(false)} /> : null}
       {s.available === undefined ? (
+        <>
+        <BlockedHoursSummary dates={daysInMonth(month)} period="month" />
         <p className="panel-lead">
           Set how many hours you can give to goals in {formatMonthLabel(month)}. So far: {fmtHours(s.planned)}h planned in time boxes · {fmtHours(s.estimated)}h estimated for goals.
           {s.habits ? ' Habits: ' + fmtHours(s.habits) + 'h, counted separately.' : ''}
         </p>
+        </>
       ) : (
         <>
           <p className="panel-lead">
@@ -68,6 +72,7 @@ export function MonthCapacityPanel({ month }: { month: string }) {
             <div><strong>{fmtHours(s.estimated)}h</strong><span>Estimated goal hours</span></div>
             <div><strong>{fmtHours(s.remaining ?? 0)}h</strong><span>Remaining</span></div>
           </div>
+          <BlockedHoursSummary dates={daysInMonth(month)} period="month" />
           <CapacityBar available={s.available} planned={s.planned} estimated={s.estimated} />
           <div className="capacity-legend">
             <span><i className="legend-planned" /> Planned</span>

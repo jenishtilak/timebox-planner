@@ -45,7 +45,7 @@ export function BrainDump({ onDragStart, onNotice }: Props) {
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="Add a thought or task"
+          placeholder="Add a task"
           aria-label="New brain dump item"
           enterKeyHint="done"
         />

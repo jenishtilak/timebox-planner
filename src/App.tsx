@@ -476,11 +476,13 @@ function PlannerApp() {
             <HabitStrip />
             <ReferenceStrip />
             <main className="planner-grid">
+              <div className="capture-grid">
               <div className="area-dump">
                 <BrainDump onDragStart={startDrag} onNotice={setNotice} />
               </div>
               <div className="area-priorities">
                 <Priorities dropSlot={dropSlot} onDragStart={startDrag} onNotice={setNotice} />
+              </div>
               </div>
               <div className="area-timebox">
                 <DayTimeboxPanel onTimebox={(ids) => openTimebox('day', ids)} busy={busy} />

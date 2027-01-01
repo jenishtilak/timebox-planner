@@ -1,3 +1,4 @@
+import { BlockedHoursSummary } from './BlockedHoursSummary'
 import { tripOn } from '../trips'
 import { BlockPlaceChip, PlaceChip } from './Places'
 import { dailyTravelMinutes, formatTravel, plainBlocks, travelTransitions, travelWarning } from '../places'
@@ -304,6 +305,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
         Tap a slot for 30 minutes, or press and drag to box a longer stretch. Drag a block to move it, and use the
         handles to resize.
       </p>
+      <BlockedHoursSummary dates={[date]} period="day" />
       {day.blocks.length > 0 ? (
         <details className="day-box-list" open>
           <summary>Existing time boxes ({day.blocks.length})</summary>

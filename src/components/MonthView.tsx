@@ -1,3 +1,4 @@
+import { blockedHours, hours } from '../blockedHours'
 import { BlockPlaceChip, PlaceChip } from './Places'
 import { daysInMonth, formatDayLabel, formatMinutes } from '../time'
 import { placeName, resolver } from '../places'
@@ -63,15 +64,17 @@ export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenB
             if (!day) return <span key={`blank-${index}`} className="calendar-blank" />
             const completion = dayCompletion(data.days[day])
             const number = Number(day.slice(8))
+            const blocked = blockedHours(data, [day]).blocked
             return (
               <button
                 key={day}
                 type="button"
                 className={`calendar-day${day === today ? ' current' : ''}${completion.planned ? ' planned' : ''}`}
-                aria-label={`${day}${completion.planned ? `, ${Math.round(completion.ratio * 100)} percent complete` : ', no plans'}`}
+                aria-label={`${day}${completion.planned ? `, ${Math.round(completion.ratio * 100)} percent complete` : ', no plans'}, ${hours(blocked)} hours blocked`}
                 onClick={() => openDay(day)}
               >
                 <span>{number}</span>
+                <span className={'calendar-blocked-hours' + (blocked ? ' has-hours' : '')}>{hours(blocked)}h</span>
                 {completion.planned ? (
                   <span className="progress-track" aria-hidden="true">
                     <span className="progress-fill" style={{ width: `${Math.round(completion.ratio * 100)}%` }} />

@@ -1,12 +1,12 @@
+import { BlockedHoursSummary } from './BlockedHoursSummary'
+import { blockedHours, hours } from '../blockedHours'
 import { BlockPlaceChip } from './Places'
 import { usePlanner } from '../PlannerContext'
 import {
   addDays,
-  dayCompletion,
   formatMinutes,
   formatDayLabel,
   getMonth,
-  hoursFromMinutes,
   monthKey,
   todayKey,
   weekStartKey,
@@ -43,10 +43,11 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
         <div className="panel-head">
           <h2 id="week-days-heading">Seven days</h2>
         </div>
+        <BlockedHoursSummary dates={days} period="week" />
         <p className="panel-lead">Each day shows its top three and time boxes. Tap a time box to edit it, or tap a day to open it.</p>
         <div className="week-days">
           {days.map((day) => {
-            const completion = dayCompletion(data.days[day])
+            const dayHours = blockedHours(data, [day])
             const priorities = data.days[day]?.priorities ?? [null, null, null]
             return (
               <div key={day} className="week-day-group">
@@ -57,7 +58,7 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
               >
                 <span className="week-day-head">
                   <strong>{formatDayLabel(day)}</strong>
-                  <span>{completion.boxedMinutes > 0 ? `${hoursFromMinutes(completion.boxedMinutes)} h boxed` : 'No boxes'}</span>
+                  <span className="week-blocked-hours"><strong>{hours(dayHours.blocked)} h blocked</strong> · {hours(dayHours.free)} h free</span>
                 </span>
                 <ol className="week-priorities">
                   {[0, 1, 2].map((index) => {
