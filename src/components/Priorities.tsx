@@ -1,6 +1,8 @@
+import { TopPriorityMove, queuePriorityLinks } from './PriorityQueue'
+import { allGoals } from '../capacity'
+import { DonePriorities } from './DonePriorities'
 import { GoalNumber } from './GoalNumber'
 import { PlaceChips } from './Places'
-import { dumpPlaces } from '../places'
 import { useState, type PointerEvent } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
@@ -29,7 +31,7 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
   }
 
   return (
-    <section className="panel" aria-labelledby="priority-heading">
+    <section className="panel priority-top" aria-labelledby="priority-heading" data-priority-section="top" data-priority-scope="day">
       <div className="panel-head">
         <p className="eyebrow">02</p>
         <h2 id="priority-heading">Top priorities</h2>
@@ -41,6 +43,7 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
             key={index}
             className={`priority-slot${dropSlot === index ? ' drop-target' : ''}${priority?.done ? ' done' : ''}`}
             data-priority-slot={index}
+            data-priority-rank={priority ? index : undefined}
           >
             <span className="priority-num">{index + 1}</span>
             {priority ? (
@@ -72,10 +75,11 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
                   </button>
                 )}
                 {(() => {
-                  const source = priority.dumpId ? day.dump.find((item) => item.id === priority.dumpId) : undefined
-                  const places = source ? dumpPlaces(data, source) : []
-                  return places.length ? <div className="priority-place"><PlaceChips data={data} placeIds={places} /></div> : null
+                  const links = queuePriorityLinks(data, 'day', day.date, priority)
+                  const goal = links.goalId ? allGoals(data).get(links.goalId) : undefined
+                  return links.places.length || goal ? <div className="priority-place period-priority-meta">{goal && <span className="period-priority-goal">↳ {goal.text}</span>}<PlaceChips data={data} placeIds={links.places} /></div> : null
                 })()}
+                <TopPriorityMove scope="day" date={day.date} item={priority} index={index} />
                 <div className="item-actions compact">
                   <button
                     type="button"
@@ -147,6 +151,7 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
           </li>
         ))}
       </ol>
+      <DonePriorities scope="day" date={day.date} />
     </section>
   )
 }

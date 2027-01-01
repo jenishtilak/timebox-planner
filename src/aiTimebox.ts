@@ -1,6 +1,8 @@
+import { dumpPlaces } from './places'
+import { priorityPage, rankedPriorities } from './completedPriorities'
 import { withGoalNumberPrompt } from './goalNumberPrompts'
 import { isSkipDay, skipDayInfo } from './skipDays'
-import { getPeriodPriorities, periodPriorityPlaces, periodPriorityStorageKey } from './periodPriorities'
+import { periodPriorityPlaces, periodPriorityStorageKey } from './periodPriorities'
 import { goalPortable, habitPortable, tripOn } from './trips'
 import { choosePlaceAt, dayPlacesMap, placeFields, placeName, plainBlocks, resolver, setPlaces, travelDay, travelMinutes } from './places'
 import { applyRecurring } from './follow'
@@ -146,7 +148,7 @@ export function goalsForLevel(data: PlannerData, level: TimeboxLevel, anchor: st
   const top: SelectableGoal[] = []
   const linkedIds = new Set<string>()
   const ids = new Set<string>()
-  getPeriodPriorities(data, level, anchor).forEach((item, index) => {
+  rankedPriorities(priorityPage(data, level, anchor)).forEach((item, index) => {
     if (!item || item.done) return
     const linked = item.goalId ? known.get(item.goalId) : undefined
     const synthetic = 'priority:' + periodPriorityStorageKey(level, anchor) + ':' + item.id
@@ -198,8 +200,16 @@ function baseGoalsForLevel(data: PlannerData, level: TimeboxLevel, anchor: strin
   const weekStart = weekStartKey(anchor)
   if (level === 'day') {
     const page = getDay(data, anchor)
-    page.priorities.forEach((item, index) => {
-      if (item) push({ id: 'priority:' + anchor + ':' + index, text: item.text, source: 'priority', done: item.done, priority: 'high' })
+    rankedPriorities(page).forEach((item, index) => {
+      const linked = item.goalId ? allGoals(data).get(item.goalId) : undefined
+      const source = item.dumpId ? page.dump.find((d) => d.id === item.dumpId) : undefined
+      const places = periodPriorityPlaces(data, item)
+      const inherited = places.length ? places : source ? dumpPlaces(data, source) : []
+      push({
+        id: 'priority:' + anchor + ':' + index, text: item.text, source: 'priority', done: item.done, priority: 'high',
+        ...(linked ? { categoryId: linked.categoryId } : {}),
+        ...placeFields(inherited),
+      })
     })
   }
   for (const goal of getWeek(data, weekStart).goals) {
@@ -437,7 +447,26 @@ function mockBlocks(input: DayPlanInput, free: Slot[]): unknown {
 
 async function planDay(originalInput: DayPlanInput): Promise<{ blocks: ProposedBlock[]; dropped: number }> {
   const dayTrip = tripOn(originalInput.data, originalInput.date)
-  const input = dayTrip ? { ...originalInput, goals: originalInput.goals.filter((g) => goalPortable(originalInput.data, g.id, dayTrip)) } : originalInput
+  const filtered = dayTrip ? { ...originalInput, goals: originalInput.goals.filter((g) => goalPortable(originalInput.data, g.id, dayTrip)) } : originalInput
+  const ranked = rankedPriorities(getDay(originalInput.data, originalInput.date)).filter((p) => !p.done)
+  const dailyRank = (g: SelectableGoal): number => {
+    const prefix = 'priority:' + originalInput.date + ':'
+    if (g.id.startsWith(prefix)) {
+      const index = Number(g.id.slice(prefix.length))
+      const item = rankedPriorities(getDay(originalInput.data, originalInput.date))[index]
+      if (item && !item.done) return ranked.indexOf(item)
+    }
+    return ranked.findIndex((p) => !!p.goalId && p.goalId === g.id)
+  }
+  const input = { ...filtered }
+  // Week and month plans call planDay too; preserve their own priority order.
+  if (ranked.length && !filtered.goals.some((g) => g.topPriority !== undefined)) {
+    input.goals = [...filtered.goals].sort((a, b) => {
+      const ai = a.done ? -1 : dailyRank(a)
+      const bi = b.done ? -1 : dailyRank(b)
+      return (ai < 0 ? Infinity : ai) - (bi < 0 ? Infinity : bi) || 0
+    })
+  }
   const { data, date, goals, options } = input
   const priorSlots = (input.prior ?? [])
     .filter((block) => block.date === date)
@@ -456,7 +485,7 @@ async function planDay(originalInput: DayPlanInput): Promise<{ blocks: ProposedB
   } else {
     const system =
       'You timebox one day. Assign the goals to the free slots. Reply with JSON only: {"blocks":[{"goalId":"","start":"9:00AM","minutes":60}]}. ' +
-      'Rules: use only the listed goalIds; start and minutes in 30-minute steps; each block must fit inside one free slot; blocks must not overlap; ' +
+      (ranked.length && !filtered.goals.some((g) => g.topPriority !== undefined) ? 'Daily priorities are ranked in priorityQueue order; schedule them first in that order, using the earliest suitable time. ' : '') + 'Rules: use only the listed goalIds; start and minutes in 30-minute steps; each block must fit inside one free slot; blocks must not overlap; ' +
       'total minutes at most the daily budget; goals are listed from highest to lowest priority: schedule High goals first, in the earliest and longest focus blocks, and give them more time; fit Low goals only into what is left; after priority, goals with a nearer targetMonth come first and get more time; If a goal has estimatedHours, aim to schedule about that much. Use each goal brief (outcome, constraints, preferred times) when placing it. follow the notes. Use short goalIds exactly as given.'
     const user = JSON.stringify({
       date,

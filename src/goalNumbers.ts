@@ -306,7 +306,7 @@ export function blockGoalId(data: PlannerData, block: Pick<TimeBlock, 'goalId' |
   if (block.sourceKind === 'priority') {
     const pages = date && data.days[date] ? [data.days[date]] : Object.values(data.days)
     for (const page of pages) {
-      const p = page.priorities.find((item) => item?.id === block.sourceId)
+      const p = [...page.priorities, ...(page.priorityQueue ?? []), ...(page.donePriorities ?? [])].find((item) => item?.id === block.sourceId)
       if (p?.dumpId && get(data.goalNumbers?.entries, p.dumpId)) return p.dumpId
     }
   }

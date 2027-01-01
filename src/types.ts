@@ -59,15 +59,14 @@ export type PriorityItem = {
   text: string
   done: boolean
   dumpId?: string
-}
-
-export type PeriodPriority = PriorityItem & {
   goalId?: string
   /** Primary place, kept for compatibility with older versions. */
   placeId?: string
   /** All places where this item can be done. Absent means inherit. */
   placeIds?: string[]
 }
+
+export type PeriodPriority = PriorityItem
 
 export type PeriodPrioritySlots = [PeriodPriority | null, PeriodPriority | null, PeriodPriority | null]
 
@@ -155,7 +154,17 @@ export type TimeBlock = {
   habitId?: string
 }
 
+export type DonePriority<T extends PriorityItem = PriorityItem> = T & {
+  doneAt?: number
+  originalSlot?: number
+  /** Ranked unfinished priorities immediately before this item was completed. */
+  previousOrder?: string[]
+}
+
 export type DayPage = {
+  donePriorities?: DonePriority<PriorityItem>[]
+  /** Unfinished priorities after the first three. */
+  priorityQueue?: PriorityItem[]
   date: string
   dump: DumpItem[]
   priorities: [PriorityItem | null, PriorityItem | null, PriorityItem | null]
@@ -200,6 +209,9 @@ export type YearPage = {
 }
 
 export type MonthPage = {
+  priorityQueue?: PeriodPriority[]
+  donePriorities?: DonePriority<PeriodPriority>[]
+  priorityBacklog?: PeriodPriority[]
   month: string
   priorities?: PeriodPrioritySlots
   goals: GoalItem[]
@@ -208,6 +220,9 @@ export type MonthPage = {
 }
 
 export type WeekPage = {
+  priorityQueue?: PeriodPriority[]
+  donePriorities?: DonePriority<PeriodPriority>[]
+  priorityBacklog?: PeriodPriority[]
   weekStart: string
   priorities?: PeriodPrioritySlots
   goals: GoalItem[]

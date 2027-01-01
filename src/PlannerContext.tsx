@@ -1,3 +1,7 @@
+import { PriorityUndo } from './priorityUndo'
+import { applyQueueAction, normalizePriorityPlanner, type QueueAction } from './completedPriorities'
+import type { PeriodPriority } from "./types"
+import { rankedPriorities, priorityPage, completePriority, restorePriority, type PriorityScopeAll } from './completedPriorities'
 import { applyCloudGoalNumberBook, assignGoalNumbers } from './goalNumbers'
 import type { GoalNumberBook } from './types'
 import { isSkipDay } from './skipDays'
@@ -115,6 +119,7 @@ type PlannerContextValue = {
   applyBreakdown: (scope: 'month' | 'week' | 'day', items: string[], parentId?: string) => void
   markBlockDone: (id: string) => void
   undoLabel: string
+  undoVersion: number
   undo: () => void
   dismissUndo: () => void
   updateGoal: (scope: GoalScope, id: string, text: string) => void
@@ -133,6 +138,9 @@ type PlannerContextValue = {
   changePeriodPriorities: (scope: PriorityScope, date: string, update: (slots: PlannerPeriodPrioritySlots) => PlannerPeriodPrioritySlots) => void
   setPriorityText: (index: number, text: string) => void
   togglePriority: (index: number) => void
+  completePeriodPriority: (scope: PriorityScope, date: string, index: number) => void
+  reopenPriority: (scope: PriorityScopeAll, date: string, id: string) => void
+  updatePriorityQueue: (scope: PriorityScopeAll, date: string, action: QueueAction) => void
   clearPriority: (index: number) => void
   promoteDump: (dumpId: string, slot?: number) => 'ok' | 'full' | 'already' | 'missing'
   placeOnTimeline: (payload: DragPayload, startMinutes?: number) => TimeBlock | null
@@ -167,9 +175,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<PlannerView>('day')
   const [nvidiaKey, setNvidiaKeyState] = useState('')
   const [undoLabel, setUndoLabel] = useState('')
+  const [undoVersion, setUndoVersion] = useState(0)
   const dataRef = useRef(data)
   const dateRef = useRef(date)
-  const undoRef = useRef<PlannerData | null>(null)
+  const undoRef = useRef(new PriorityUndo())
 
   useEffect(() => {
     dataRef.current = data
@@ -177,27 +186,28 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [data, date])
 
   const commit = useCallback((next: PlannerData, incoming = false) => {
-    const prepared = withTravel(migratePlaces(incoming ? next : reconcileScheduledHabits(next, dataRef.current)), dataRef.current)
+    const prepared = withTravel(migratePlaces(normalizePriorityPlanner(incoming ? next : reconcileScheduledHabits(next, dataRef.current), dataRef.current)), dataRef.current)
     const synced = assignGoalNumbers(prepared, dataRef.current.goalNumbers)
     dataRef.current = synced
     setData(synced)
   }, [])
 
   const commitUndoable = useCallback((next: PlannerData, label: string) => {
-    undoRef.current = dataRef.current
+    undoRef.current.save(dataRef.current)
     setUndoLabel(label)
+    setUndoVersion((v) => v + 1)
     commit(next)
   }, [commit])
 
   const undo = useCallback(() => {
-    if (!undoRef.current) return
-    commit(undoRef.current, true)
-    undoRef.current = null
+    const previous = undoRef.current.take()
+    if (!previous) return
+    commit(previous, true)
     setUndoLabel('')
   }, [commit])
 
   const dismissUndo = useCallback(() => {
-    undoRef.current = null
+    undoRef.current.clear()
     setUndoLabel('')
   }, [])
 
@@ -375,6 +385,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         ...p,
         goals: p.goals.map(clearMulti),
         ...(p.priorities ? { priorities: p.priorities.map((priority) => priority ? clearMulti(priority) : priority) as PlannerPeriodPrioritySlots } : {}),
+        ...('donePriorities' in p && Array.isArray(p.donePriorities) ? { donePriorities: (p.donePriorities as PeriodPriority[]).map(clearMulti) } : {}),
+        ...('priorityQueue' in p && Array.isArray(p.priorityQueue) ? { priorityQueue: (p.priorityQueue as PeriodPriority[]).map(clearMulti) } : {}),
+        ...('priorityBacklog' in p && Array.isArray(p.priorityBacklog) ? { priorityBacklog: (p.priorityBacklog as PeriodPriority[]).map(clearMulti) } : {}),
       }]))
     let categories = current.categories
     if (book.items.length && !categories.some((c) => c.id === travelCategory(current))) {
@@ -389,7 +402,14 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         weeks: mapPages(current.weeks),
         habits: current.habits.map(clearMulti),
         recurring: current.recurring.map(clear),
-        days: Object.fromEntries(Object.entries(current.days).map(([k, p]) => [k, { ...p, blocks: p.blocks.map(clear), dump: p.dump.map(clearMulti) }])),
+        days: Object.fromEntries(Object.entries(current.days).map(([k, p]) => [k, {
+          ...p,
+          blocks: p.blocks.map(clear),
+          dump: p.dump.map(clearMulti),
+          priorities: p.priorities.map((item) => item ? clearMulti(item) : null) as DayPage['priorities'],
+          ...(p.priorityQueue ? { priorityQueue: p.priorityQueue.map(clearMulti) } : {}),
+          ...(p.donePriorities ? { donePriorities: p.donePriorities.map(clearMulti) } : {}),
+        }])),
       }
     }
     commit(next)
@@ -440,7 +460,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [mutateGoals])
 
   const deleteGoal = useCallback((scope: GoalScope, id: string) => {
-    undoRef.current = dataRef.current
+    undoRef.current.save(dataRef.current)
     setUndoLabel('Goal deleted')
     mutateGoals(scope, (goals) => goals.filter((goal) => goal.id !== id))
   }, [mutateGoals])
@@ -546,6 +566,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         priorities: page.priorities.map((priority) =>
           priority?.dumpId === id ? { ...priority, text: trimmed } : priority,
         ) as DayPage['priorities'],
+        ...(page.priorityQueue ? { priorityQueue: page.priorityQueue.map((p) => p.dumpId === id ? { ...p, text: trimmed } : p) } : {}),
         blocks: page.blocks.map((block) =>
           block.sourceKind === 'dump' && block.sourceId === id ? { ...block, title: trimmed } : block,
         ),
@@ -563,7 +584,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const updated = setPlaces(item, ids)
     const previous = dumpPlaces(current, item)
     const resolvedPlaces = dumpPlaces(current, updated)
-    const priorityIds = new Set(page.priorities.flatMap((p) => p?.dumpId === id ? [p.id] : []))
+    const priorityIds = new Set(rankedPriorities(page).flatMap((p) => p?.dumpId === id ? [p.id] : []))
     commit(withDay(current, date, (d) => ({
       ...d,
       dump: d.dump.map((entry) => entry.id === id ? updated : entry),
@@ -599,6 +620,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         priorities: page.priorities.map((priority) =>
           priority?.dumpId === id ? { ...priority, dumpId: undefined } : priority,
         ) as DayPage['priorities'],
+        ...(page.priorityQueue ? { priorityQueue: page.priorityQueue.map((p) => p.dumpId === id ? { ...p, dumpId: undefined } : p) } : {}),
       })),
       'Item deleted',
     )
@@ -633,26 +655,38 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [commit])
 
   const togglePriority = useCallback((index: number) => {
-    commit(
-      withDay(dataRef.current, dateRef.current, (page) => {
-        const priorities = [...page.priorities] as DayPage['priorities']
-        const existing = priorities[index]
-        if (!existing) return page
-        const done = !existing.done
-        priorities[index] = { ...existing, done }
-        return {
-          ...page,
-          priorities,
-          dump: existing.dumpId
-            ? page.dump.map((item) => (item.id === existing.dumpId ? { ...item, done } : item))
-            : page.dump,
-          blocks: page.blocks.map((block) =>
-            block.sourceKind === 'priority' && block.sourceId === existing.id ? { ...block, done } : block,
-          ),
-        }
-      }),
-    )
-  }, [commit])
+    const current = dataRef.current
+    const date = dateRef.current
+    const priority = getDay(current, date).priorities[index]
+    if (!priority) return
+    commitUndoable(completePriority(current, 'day', date, index), 'Moved to Done: ' + priority.text)
+  }, [commitUndoable])
+
+  const completePeriodPriority = useCallback((scope: PriorityScopeAll, date: string, index: number) => {
+    const current = dataRef.current
+    const page = priorityPage(current, scope, date)
+    const priority = page.priorities?.[index]
+    if (!priority) return
+    commitUndoable(completePriority(current, scope, date, index), 'Moved to Done: ' + priority.text)
+  }, [commitUndoable])
+
+  const reopenPriority = useCallback((scope: PriorityScopeAll, date: string, id: string) => {
+    const result = restorePriority(dataRef.current, scope, date, id)
+    if (result.destination === 'missing') return
+    commitUndoable(result.data, 'Priority and previous order restored')
+  }, [commitUndoable])
+
+  const updatePriorityQueue = useCallback((scope: PriorityScopeAll, date: string, action: QueueAction) => {
+    const current = dataRef.current
+    const next = applyQueueAction(current, scope, date, action)
+    if (next === current) return
+    if (action.type === 'move' || action.type === 'swap') commitUndoable(next, 'Priority order changed')
+    else if (action.type === 'remove') commitUndoable(next, 'Priority removed')
+    else if (action.type === 'complete') {
+      const item = rankedPriorities(priorityPage(current, scope, date)).find((p) => p.id === action.id)
+      commitUndoable(next, 'Moved to Done: ' + (item?.text ?? 'priority'))
+    } else commit(next)
+  }, [commit, commitUndoable])
 
   const changePeriodPriorities = useCallback((scope: PriorityScope, anchor: string, update: (slots: PlannerPeriodPrioritySlots) => PlannerPeriodPrioritySlots) => {
     const current = dataRef.current
@@ -674,7 +708,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const page = getDay(dataRef.current, dateRef.current)
     const item = page.dump.find((entry) => entry.id === dumpId)
     if (!item) return 'missing'
-    if (page.priorities.some((priority) => priority?.dumpId === dumpId)) return 'already'
+    if (rankedPriorities(page).some((priority) => priority?.dumpId === dumpId)) return 'already'
     const target = slot ?? page.priorities.findIndex((priority) => priority === null)
     if (target < 0 || target > 2 || page.priorities[target]) return 'full'
     commit(
@@ -745,7 +779,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const hourStart = findFreeStart(current.settings, plainBlocks(page.blocks), 60, preferred)
     const halfStart = hourStart ?? findFreeStart(current.settings, plainBlocks(page.blocks), SLOT_MINUTES, preferred)
     if (halfStart === null) return null
-    const dumpId = payload.kind === 'dump' ? payload.id : page.priorities.find((p) => p?.id === payload.id)?.dumpId
+    const dumpId = payload.kind === 'dump' ? payload.id : rankedPriorities(page).find((p) => p?.id === payload.id)?.dumpId
     const sourceDump = page.dump.find((item) => item.id === dumpId)
     const sourcePlace = sourceDump ? choosePlaceAt(current, dumpPlaces(current, sourceDump), dateRef.current, halfStart, hourStart === null ? SLOT_MINUTES : 60) : undefined
     return addBlock({
@@ -1319,6 +1353,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       changePeriodPriorities,
       setPriorityText,
       togglePriority,
+      completePeriodPriority,
+      reopenPriority,
+      updatePriorityQueue,
       clearPriority,
       promoteDump,
       placeOnTimeline,
@@ -1358,6 +1395,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       applyBreakdown,
       markBlockDone,
       undoLabel,
+      undoVersion,
       undo,
       dismissUndo,
     }),
@@ -1391,6 +1429,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       changePeriodPriorities,
       setPriorityText,
       togglePriority,
+      completePeriodPriority,
+      reopenPriority,
+      updatePriorityQueue,
       clearPriority,
       promoteDump,
       placeOnTimeline,
@@ -1430,6 +1471,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       applyBreakdown,
       markBlockDone,
       undoLabel,
+      undoVersion,
       undo,
       dismissUndo,
     ],

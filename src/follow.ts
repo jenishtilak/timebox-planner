@@ -84,7 +84,7 @@ export type DayStats = {
 export function dayStats(data: PlannerData, date: string): DayStats {
   const page = data.days[date]
   if (!page) return { planned: 0, done: 0, rate: 0, boxedMinutes: 0, doneMinutes: 0 }
-  const priorities = page.priorities.filter((item) => item !== null)
+  const priorities = [...page.priorities.filter((item) => item !== null), ...(page.donePriorities ?? [])]
   const workBlocks = page.blocks.filter((block) => !block.travel)
   const planned = priorities.length + workBlocks.length
   const done = priorities.filter((item) => item.done).length + workBlocks.filter((block) => block.done).length

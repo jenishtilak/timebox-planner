@@ -1,3 +1,4 @@
+import { PriorityLayout } from './components/PriorityQueue'
 import { numberedText } from './goalNumbers'
 import { computeReviewStats, writeWeeklyReview } from './weeklyReview'
 import { collectAiSelection, PlanWithAiMenu, PriorityBanners, useBannerDismissals, usePlannerClock, type BannerItem, type MenuAction } from './components/PlannerMenu'
@@ -74,6 +75,7 @@ function PlannerApp() {
     day,
     nvidiaKey,
     undoLabel,
+    undoVersion,
     undo,
     dismissUndo,
     promoteDump,
@@ -134,11 +136,11 @@ function PlannerApp() {
     const timer = window.setTimeout(() => {
       setNotice('')
       if (undoLabel) dismissUndo()
-    }, undoLabel ? 5200 : 3200)
+    }, undoLabel ? 8000 : 3200)
     return () => window.clearTimeout(timer)
-  }, [notice, undoLabel, dismissUndo])
+  }, [notice, undoLabel, undoVersion, dismissUndo])
 
-  const toast = notice || undoLabel
+  const toast = undoLabel || notice
 
   useEffect(() => {
     if (!ready) return
@@ -630,14 +632,9 @@ function PlannerApp() {
             <HabitStrip />
             <ReferenceStrip />
             <main className="planner-grid">
-              <div className="capture-grid">
-              <div className="area-dump">
-                <BrainDump onDragStart={startDrag} onNotice={setNotice} />
-              </div>
-              <div className="area-priorities">
-                <Priorities dropSlot={dropSlot} onDragStart={startDrag} onNotice={setNotice} />
-              </div>
-              </div>
+              <PriorityLayout key={'priorities-' + date} scope="day" date={date}
+                top={<div className="area-priorities"><Priorities dropSlot={dropSlot} onDragStart={startDrag} onNotice={setNotice} /></div>}
+                dump={<div className="area-dump"><BrainDump onDragStart={startDrag} onNotice={setNotice} /></div>} />
               <div className="schedule-grid">
               <div className="area-timebox">
                 <DayTimeboxPanel />

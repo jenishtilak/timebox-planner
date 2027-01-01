@@ -1,5 +1,5 @@
 import { tripOn } from '../trips'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { usePlanner } from '../PlannerContext'
 import { choosePlaceAt, dayPlacesMap, emptyPlaces, pairKey, placeName, resolver, type MultiPlaceItem, type PlaceBlock } from '../places'
 import type { PlaceBook, PlannerData } from '../types'
@@ -56,10 +56,18 @@ export function blockPlaceOnDay(data: PlannerData, block: PlaceBlock, date?: str
   return choosePlaceAt(data, options, date, block.startMinutes, block.durationMinutes)
 }
 
-function InlineAddPlace({ label, onChange }: { label: string; onChange: (value: string) => void }) {
+const ADD_NEW_PLACE = '__add_new_place__'
+
+function InlineAddPlace({ label, onChange, open, setOpen }: {
+  label: string
+  onChange: (value: string, createdName?: string) => void
+  open: boolean
+  setOpen: (open: boolean) => void
+}) {
   const { data, savePlaces } = usePlanner()
-  const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (open) inputRef.current?.focus() }, [open])
   const add = () => {
     const trimmed = name.trim().slice(0, 80)
     if (!trimmed) return
@@ -68,15 +76,15 @@ function InlineAddPlace({ label, onChange }: { label: string; onChange: (value: 
     if (!existing) savePlaces((book) => book.items.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())
       ? book
       : { ...book, items: [...book.items, { id, name: trimmed }] })
-    onChange(id)
+    onChange(id, existing?.name ?? trimmed)
     setName('')
   }
   if (!open) return <button type="button" className="text-btn add-place-btn" aria-label={'Add ' + label.charAt(0).toLowerCase() + label.slice(1)} onClick={() => setOpen(true)}>+ Add place</button>
   return (
     <span className="inline-add-place">
-      <input aria-label={'New ' + label.charAt(0).toLowerCase() + label.slice(1)} placeholder="Place name" maxLength={80} value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => {
+      <input ref={inputRef} aria-label={'New ' + label.charAt(0).toLowerCase() + label.slice(1)} placeholder="Place name" maxLength={80} value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => {
         if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); add() }
-        if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false) }
       }} />
       <button type="button" className="text-btn" disabled={!name.trim()} onClick={add}>Save place</button>
       <button type="button" className="text-btn" onClick={() => { setOpen(false); setName('') }}>Done</button>
@@ -93,19 +101,19 @@ export function PlaceSelect({ value, onChange, label, inherited, compact = false
   linked?: string[]
 }) {
   const { data } = usePlanner()
+  const [adding, setAdding] = useState(false)
   const places = data.places?.items ?? []
   const inheritedName = placeName(data, inherited)
   const preferred = linked.flatMap((id) => places.filter((p) => p.id === id))
   const others = places.filter((p) => !preferred.some((x) => x.id === p.id))
-  if (places.length === 0) return <div className={compact ? 'place-control' : 'field place-control'}>
-    {!compact ? <span>Place (optional)</span> : null}
-    <InlineAddPlace label={label} onChange={onChange} />
-  </div>
   return (
     <div className={(compact ? 'goal-link' : 'field') + ' place-control'}>
       <label className="place-control-inner">
         <span>{compact ? 'Place' : 'Place (optional)'}</span>
-        <select aria-label={label} value={places.some((p) => p.id === value) ? value : ''} onChange={(e) => onChange(e.target.value)}>
+        <select aria-label={label} value={places.some((p) => p.id === value) ? value : ''} onChange={(e) => {
+          if (e.target.value === ADD_NEW_PLACE) setAdding(true)
+          else onChange(e.target.value)
+        }}>
           <option value="">{inheritedName ? 'From link: ' + inheritedName : 'No place'}</option>
           {preferred.length ? (
             <>
@@ -113,6 +121,7 @@ export function PlaceSelect({ value, onChange, label, inherited, compact = false
               {others.length ? <optgroup label="Other saved places">{others.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup> : null}
             </>
           ) : places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          <option value={ADD_NEW_PLACE}>+ Add new place…</option>
         </select>
       </label>
       {!compact && preferred.length > 0 ? (
@@ -123,7 +132,7 @@ export function PlaceSelect({ value, onChange, label, inherited, compact = false
           })}
         </div>
       ) : null}
-      <InlineAddPlace label={label} onChange={onChange} />
+      <InlineAddPlace label={label} onChange={onChange} open={adding} setOpen={setAdding} />
     </div>
   )
 }
@@ -137,6 +146,7 @@ export function PlaceMultiSelect({ item, onChange, label, inherited = [], compac
   defaultLabel?: string
 }) {
   const { data } = usePlanner()
+  const [adding, setAdding] = useState(false)
   const r = resolver(data)
   const places = data.places?.items ?? []
   const own = r.validPlaces(item)
@@ -148,6 +158,7 @@ export function PlaceMultiSelect({ item, onChange, label, inherited = [], compac
     else if (inheriting) onChange([...selected])
   }
   const available = places.filter((p) => !selected.includes(p.id))
+  const chosen = places.filter((p) => selected.includes(p.id))
   return (
     <div className={(compact ? 'goal-link' : 'field') + ' multi-place'} role="group" aria-label={'Places: ' + label}>
       <span className="multi-place-label">{compact ? 'Places' : 'Places (optional)'}{inheriting ? <small> · inherited</small> : null}</span>
@@ -163,20 +174,90 @@ export function PlaceMultiSelect({ item, onChange, label, inherited = [], compac
         </div>
       ) : null}
       <div className="multi-place-actions">
-        {places.length ? (
-          <select className="multi-place-select" aria-label={label} value="" disabled={available.length === 0}
-            onChange={(e) => { if (e.target.value) add(e.target.value) }}>
-            <option value="">{available.length ? 'Add saved place…' : 'All saved places selected'}</option>
-            {available.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        ) : null}
-        <InlineAddPlace label={label} onChange={add} />
+        <select className="multi-place-select" aria-label={label} value=""
+          onChange={(e) => {
+            const value = e.target.value
+            if (value === ADD_NEW_PLACE) setAdding(true)
+            else if (value) add(value)
+          }}>
+          <option value="">{available.length || !places.length ? 'Choose or add a place…' : 'Saved places'}</option>
+          {available.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {chosen.length ? (
+            <optgroup label="Selected places">
+              {chosen.map((p) => <option key={p.id} value={p.id}>✓ {p.name}</option>)}
+            </optgroup>
+          ) : null}
+          <option value={ADD_NEW_PLACE}>+ Add new place…</option>
+        </select>
+        <InlineAddPlace label={label} onChange={add} open={adding} setOpen={setAdding} />
         {own.length > 0 ? (
           <button type="button" className="text-btn multi-place-reset" onClick={() => onChange([])}>
             {defaults.length ? defaultLabel : 'Clear'}
           </button>
         ) : null}
       </div>
+    </div>
+  )
+}
+
+/** Trips store place names; retain typed entry alongside a saved-place dropdown. */
+export function TravelPlaceField({ label, field, value, onChange }: {
+  label: string
+  field: string
+  value: string
+  onChange: (name: string) => void
+}) {
+  const { data, savePlaces } = usePlanner()
+  const [adding, setAdding] = useState(false)
+  const places = data.places?.items ?? []
+  const existing = places.find((p) => p.name.toLowerCase() === value.trim().toLowerCase())
+  const saveTyped = (raw: string) => {
+    const trimmed = raw.trim().slice(0, 80)
+    if (!trimmed) return false
+    if (existing && existing.name.toLowerCase() === trimmed.toLowerCase()) {
+      onChange(existing.name)
+      return true
+    }
+    const match = places.find((p) => p.name.toLowerCase() === trimmed.toLowerCase())
+    if (!match) {
+      const id = crypto.randomUUID()
+      savePlaces((book) => book.items.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())
+        ? book
+        : { ...book, items: [...book.items, { id, name: trimmed }] })
+    }
+    onChange(match?.name ?? trimmed)
+    return true
+  }
+  return (
+    <div className="field travel-place-field">
+      <label className="travel-place-input">
+        <span>{field}</span>
+        <input required aria-label={label} maxLength={80} value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              e.stopPropagation()
+              saveTyped(value)
+            }
+          }} />
+      </label>
+      <select className="multi-place-select" aria-label={label + ' saved places'} value={existing?.id ?? ''}
+        onChange={(e) => {
+          if (e.target.value === ADD_NEW_PLACE) { setAdding(true); return }
+          const place = places.find((p) => p.id === e.target.value)
+          if (place) onChange(place.name)
+        }}>
+        <option value="">{value.trim() && !existing ? 'Typed: ' + value.trim() : 'Choose a saved place…'}</option>
+        {places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        <option value={ADD_NEW_PLACE}>+ Add new place…</option>
+      </select>
+      {value.trim() && !existing && !adding ? (
+        <button type="button" className="text-btn add-place-btn" onClick={() => saveTyped(value)}>Save “{value.trim()}” as a place</button>
+      ) : null}
+      {adding ? <InlineAddPlace label={label} open={adding} setOpen={setAdding} onChange={(_id, createdName) => {
+        if (createdName) onChange(createdName)
+      }} /> : null}
     </div>
   )
 }

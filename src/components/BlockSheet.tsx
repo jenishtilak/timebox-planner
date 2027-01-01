@@ -136,7 +136,7 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
         </label>
         {(() => {
           const r = resolver(data)
-          const dumpId = block.sourceKind === 'dump' ? block.sourceId : block.sourceKind === 'priority' ? day.priorities.find((p) => p?.id === block.sourceId)?.dumpId : undefined
+          const dumpId = block.sourceKind === 'dump' ? block.sourceId : block.sourceKind === 'priority' ? [...day.priorities, ...(day.priorityQueue ?? []), ...(day.donePriorities ?? [])].find((p) => p?.id === block.sourceId)?.dumpId : undefined
           const source = dumpId ? day.dump.find((d) => d.id === dumpId) : undefined
           let linked = block.habitId ? r.habitPlaces(block.habitId) : block.goalId ? r.goalPlaces(block.goalId) : []
           if (!linked.length && source) linked = dumpPlaces(data, source)

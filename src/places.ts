@@ -123,7 +123,7 @@ export function syntheticPeriodPriority(data: PlannerData, id?: string) {
   if (!key || (scope !== 'week' && scope !== 'month')) return undefined
   const itemId = parts.slice(3).join(':')
   const page = scope === 'week' ? data.weeks[key] : data.months[key]
-  return page?.priorities?.find((p) => p?.id === itemId) ?? undefined
+  return page?.priorities?.find((p) => p?.id === itemId) ?? page?.priorityQueue?.find((p) => p?.id === itemId) ?? page?.donePriorities?.find((p) => p?.id === itemId) ?? page?.priorityBacklog?.find((p) => p?.id === itemId) ?? undefined
 }
 
 export type MultiPlaceItem = { placeId?: string; placeIds?: string[] }

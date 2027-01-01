@@ -1,3 +1,4 @@
+import { mergePriorityQueues, normalizePriorityPlanner } from '../completedPriorities'
 import { mergePeriodPriorities } from '../periodPriorities'
 import { mergeTrips } from '../trips'
 import { mergePlaces, migratePlaces, ownPlaces, plainBlocks, setPlaces, withTravel } from '../places'
@@ -41,19 +42,6 @@ function mergeDump(local: DumpItem[], remote: DumpItem[]): DumpItem[] {
     }
   }
   return merged
-}
-
-function placePriority(slots: DayPage['priorities'], dump: DumpItem[], item: PriorityItem | null): void {
-  if (!item) return
-  if (slots.some((slot) => slot && (slot.id === item.id || sameText(slot.text, item.text)))) return
-  const empty = slots.findIndex((slot) => slot === null)
-  if (empty >= 0) {
-    slots[empty] = { ...item }
-    return
-  }
-  if (!dump.some((entry) => sameText(entry.text, item.text))) {
-    dump.push({ id: item.dumpId || `${item.id}-dump`, text: item.text, done: item.done })
-  }
 }
 
 function overlaps(a: TimeBlock, b: TimeBlock): boolean {
@@ -102,15 +90,16 @@ function mergeBlocks(localBlocks: TimeBlock[], remoteBlocks: TimeBlock[], dump: 
   return merged
 }
 
+function hasPriorityData(page: import('../completedPriorities').QueuePage): boolean {
+  return !!(page.priorities || page.priorityQueue || page.donePriorities || page.priorityBacklog)
+}
+
 export function mergeDay(local: DayPage, remote: DayPage): DayPage {
   const dump = mergeDump(local.dump, remote.dump)
-  const priorities: DayPage['priorities'] = [null, null, null]
-  for (const item of local.priorities) placePriority(priorities, dump, item)
-  for (const item of remote.priorities) placePriority(priorities, dump, item)
   return {
     date: local.date,
     dump,
-    priorities,
+    ...mergePriorityQueues<PriorityItem>(local, remote),
     blocks: mergeBlocks(local.blocks, remote.blocks, dump),
     skippedRecurring: [...new Set([...(local.skippedRecurring ?? []), ...(remote.skippedRecurring ?? [])])],
     ...((local.skippedHabits || remote.skippedHabits) ? { skippedHabits: [...new Set([...(local.skippedHabits ?? []), ...(remote.skippedHabits ?? [])])] } : {}),
@@ -223,7 +212,7 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
     }
     const capacity = mergeCapacity(current.capacity, page.capacity)
     const priorities = mergePeriodPriorities(current.priorities, page.priorities)
-    months[month] = { ...page, ...current, month, goals: mergeGoals(current.goals, page.goals), ...(capacity ? { capacity } : {}), ...(priorities ? { priorities } : {}) }
+    months[month] = { ...page, ...current, month, goals: mergeGoals(current.goals, page.goals), ...(capacity ? { capacity } : {}), ...(priorities ? { priorities } : {}), ...(hasPriorityData(current) || hasPriorityData(page) ? mergePriorityQueues(current, page) : {}) }
   }
 
   const weeks: Record<string, WeekPage> = { ...local.weeks }
@@ -233,6 +222,7 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
       ? {
           weekStart,
           ...(mergePeriodPriorities(current.priorities, page.priorities) ? { priorities: mergePeriodPriorities(current.priorities, page.priorities) } : {}),
+          ...(hasPriorityData(current) || hasPriorityData(page) ? mergePriorityQueues(current, page) : {}),
           goals: mergeGoals(current.goals, page.goals),
           reviewWell: mergeText(current.reviewWell, page.reviewWell),
           reviewImprove: mergeText(current.reviewImprove, page.reviewImprove),
@@ -275,7 +265,7 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
       ? mergeNamed<RecurringBox>(local.recurring, remote.recurring, (item) => item.title)
       : local.recurring,
   }
-  const migrated = migratePlaces(result)
+  const migrated = migratePlaces(normalizePriorityPlanner(result))
   if (places) return withTravel(migrated)
   // Preserve derived legacy blocks only if there is no place book on either side.
   return migrated

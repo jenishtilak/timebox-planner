@@ -1,6 +1,6 @@
 import { ownPlaces, placeFields, resolver, type MultiPlaceItem } from './places'
 import { addDays, getMonth, getWeek, monthKey, parseDateKey, uid, weekStartKey } from './time'
-import type { PeriodPriority, PeriodPrioritySlots, PlannerData } from './types'
+import type { DonePriority, PeriodPriority, PeriodPrioritySlots, PlannerData } from './types'
 
 export type PriorityScope = 'week' | 'month'
 
@@ -83,4 +83,25 @@ export function mergePeriodPriorities(local?: PeriodPrioritySlots, remote?: Peri
     if (free >= 0) result[free] = { ...priority }
   }
   return result
+}
+
+export function sanitizeStoredPriorities(value: unknown): PeriodPriority[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  return value.flatMap((row) => {
+    const item = sanitizePeriodPriorities([row, null, null])[0]
+    if (!item || seen.has(item.id)) return []
+    seen.add(item.id)
+    return [item]
+  })
+}
+
+export function completionFields(value: unknown): Pick<DonePriority, 'doneAt' | 'originalSlot'> {
+  if (!value || typeof value !== 'object') return {}
+  const row = value as Record<string, unknown>
+  return {
+    ...(Array.isArray(row.previousOrder) ? { previousOrder: row.previousOrder.filter((id): id is string => typeof id === 'string') } : {}),
+    ...(typeof row.doneAt === 'number' && Number.isFinite(row.doneAt) && row.doneAt > 0 ? { doneAt: row.doneAt } : {}),
+    ...(typeof row.originalSlot === 'number' && Number.isInteger(row.originalSlot) && row.originalSlot >= 0 ? { originalSlot: row.originalSlot } : {}),
+  }
 }

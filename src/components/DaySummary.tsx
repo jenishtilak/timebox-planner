@@ -11,7 +11,7 @@ type Props = {
 export function DaySummary({ onNotice, onEveningRitual }: Props) {
   const { data, date, day, setDate, carryOver } = usePlanner()
   const [confirming, setConfirming] = useState(false)
-  const priorities = day.priorities.filter(Boolean)
+  const priorities = [...day.priorities.filter(Boolean), ...(day.donePriorities ?? [])]
   const prioritiesDone = priorities.filter((item) => item?.done).length
   const boxed = day.blocks.reduce((sum, block) => sum + block.durationMinutes, 0)
   const boxedDone = day.blocks.filter((block) => block.done).reduce((sum, block) => sum + block.durationMinutes, 0)

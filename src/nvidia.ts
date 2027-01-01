@@ -1,3 +1,4 @@
+import { rankedPriorities } from './completedPriorities'
 import { withGoalNumberPrompt } from './goalNumberPrompts'
 import { skipDayInfo } from './skipDays'
 import { tripOn } from './trips'
@@ -148,7 +149,7 @@ export async function suggestDayPlan(data: PlannerData, date: string, apiKey: st
     {
       role: 'system',
       content:
-        'You help a person plan one day. Reply with JSON only: {"priorities":["","",""],"blocks":[{"title":"","startMinutes":0,"durationMinutes":30}]}. Use at most 3 priorities. startMinutes and durationMinutes are minutes from midnight, in 30-minute steps. Do not overlap existing blocks. Stay inside the day hours. Take the daily habits into account; they are already reserved. If monthlyCapacity is set, do not plan more goal time than the remaining hours.',
+        'You help a person plan one day. Reply with JSON only: {"priorities":["","",""],"blocks":[{"title":"","startMinutes":0,"durationMinutes":30}]}. Use at most 3 priorities. Schedule unfinished priorityQueue tasks in their listed order, first items first.  startMinutes and durationMinutes are minutes from midnight, in 30-minute steps. Do not overlap existing blocks. Stay inside the day hours. Take the daily habits into account; they are already reserved. If monthlyCapacity is set, do not plan more goal time than the remaining hours.',
     },
     {
       role: 'user',
@@ -161,6 +162,7 @@ export async function suggestDayPlan(data: PlannerData, date: string, apiKey: st
         dayEndMinutes: data.settings.dayEndMinutes,
         dump: page.dump.filter((item) => !item.done).map((item) => item.text),
         priorities: page.priorities.map((item) => item?.text ?? null),
+        priorityQueue: rankedPriorities(page).filter((item) => !item.done).map((item) => item.text),
         blocks: page.blocks.map((block) => ({
           title: block.title,
           startMinutes: block.startMinutes,

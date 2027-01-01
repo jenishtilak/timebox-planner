@@ -1,4 +1,5 @@
 import type { PlannerData } from '../types'
+import { mergePlaces, sanitizePlaces } from '../places'
 import { applyRecord, chooseRecord, recordsFromData, stableStringify } from './records'
 import type { StampMap, SyncRecord } from './types'
 
@@ -20,6 +21,39 @@ export function reconcileRecords(
   for (const key of keys) {
     const local = localByKey.get(key)
     const remote = remoteByKey.get(key)
+    // Places are a shared collection: concurrent additions survive, explicit deletions use tombstones.
+    if (key === 'places' && local && remote) {
+      const localPlaces = local.deleted ? undefined : sanitizePlaces(local.payload)
+      const remotePlaces = remote.deleted ? undefined : sanitizePlaces(remote.payload)
+      if (localPlaces || remotePlaces) {
+        const merged = mergePlaces(localPlaces, remotePlaces)!
+        const serialized = stableStringify(merged)
+        const localSame = !local.deleted && !!localPlaces && stableStringify(localPlaces) === serialized
+        const remoteSame = !remote.deleted && !!remotePlaces && stableStringify(remotePlaces) === serialized
+        if (localSame && remoteSame) {
+          nextStamps[key] = { updatedAt: Math.max(local.updatedAt, remote.updatedAt), deleted: false }
+          continue
+        }
+        if (remoteSame) {
+          next = { ...next, places: merged }
+          nextStamps[key] = { updatedAt: remote.updatedAt, deleted: false }
+          changed = true
+          continue
+        }
+        // Keep the upload newer than the remote copy even when another device's clock is ahead.
+        const updatedAt = localSame && local.updatedAt > remote.updatedAt
+          ? local.updatedAt
+          : Math.max(now, local.updatedAt + 1, remote.updatedAt + 1)
+        const upload: SyncRecord = { key, updatedAt, deleted: false, payload: merged }
+        if (!localSame) {
+          next = { ...next, places: merged }
+          changed = true
+        }
+        nextStamps[key] = { updatedAt, deleted: false }
+        uploads.push(upload)
+        continue
+      }
+    }
     const winner = chooseRecord(local, remote)
     if (winner === 'remote' && remote) {
       next = applyRecord(next, remote)

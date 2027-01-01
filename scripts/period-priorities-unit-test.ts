@@ -55,8 +55,10 @@ assert.equal(periodPriorityPlace(data, monthly[0]!), 'home')
 
 const migratePriority = (slots: PeriodPrioritySlots): PeriodPrioritySlots =>
   slots.map((p) => p?.placeId ? { ...p, placeIds: [p.placeId] } : p) as PeriodPrioritySlots
-const savedWeekly = migratePriority(weekly)
-const savedMonthly = migratePriority(monthly)
+const migratedWeekly = migratePriority(weekly)
+const migratedMonthly = migratePriority(monthly)
+const savedWeekly: PeriodPrioritySlots = [migratedWeekly[0]!, migratedWeekly[2]!, null]
+const savedMonthly: PeriodPrioritySlots = [migratedMonthly[0]!, null, null]
 const saved = sanitizePlanner(JSON.parse(JSON.stringify(data)))!
 assert.deepEqual(getPeriodPriorities(saved, 'week', '2027-01-03'), savedWeekly)
 assert.deepEqual(getPeriodPriorities(saved, 'month', '2027-01-31'), savedMonthly)

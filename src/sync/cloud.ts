@@ -1,13 +1,16 @@
+import { stableStringify } from './records'
 import {
   collection,
   doc,
   getDocs,
   onSnapshot,
+  runTransaction,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore'
 import { db } from '../firebaseApp'
 import type { SyncRecord } from './types'
+import { mergePlaces, sanitizePlaces } from '../places'
 
 function recordsCol(uid: string) {
   return collection(db, 'users', uid, 'records')
@@ -44,10 +47,40 @@ export function listenCloudRecords(
   )
 }
 
+async function writePlaces(uid: string, record: SyncRecord): Promise<void> {
+  const local = record.deleted ? undefined : sanitizePlaces(record.payload)
+  const ref = doc(db, 'users', uid, 'records', record.key)
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref)
+    const data = snapshot.exists() ? snapshot.data() : undefined
+    const remoteRecord = data ? fromDoc(record.key, data) : undefined
+    const remote = remoteRecord && !remoteRecord.deleted ? sanitizePlaces(remoteRecord.payload) : undefined
+    const merged = mergePlaces(local, remote)
+    if (!merged) {
+      transaction.set(ref, { updatedAt: record.updatedAt, deleted: true, payload: null })
+      return
+    }
+    const remoteExists = !!remoteRecord
+    const sameAsLocal = !!local && stableStringify(merged) === stableStringify(local)
+    const updatedAt = sameAsLocal && remoteRecord && record.updatedAt >= remoteRecord.updatedAt
+      ? record.updatedAt
+      : remoteExists && remote && stableStringify(merged) === stableStringify(remote)
+        ? remoteRecord!.updatedAt
+        : Math.max(record.updatedAt, (remoteRecord?.updatedAt ?? 0) + 1, Date.now())
+    transaction.set(ref, {
+      updatedAt,
+      deleted: false,
+      payload: JSON.parse(JSON.stringify(merged)),
+    })
+  })
+}
+
 export async function writeCloudRecords(uid: string, records: SyncRecord[]): Promise<void> {
-  for (let index = 0; index < records.length; index += 400) {
+  const places = records.find((record) => record.key === 'places')
+  const others = records.filter((record) => record.key !== 'places')
+  for (let index = 0; index < others.length; index += 400) {
     const batch = writeBatch(db)
-    for (const record of records.slice(index, index + 400)) {
+    for (const record of others.slice(index, index + 400)) {
       batch.set(doc(db, 'users', uid, 'records', record.key), {
         updatedAt: record.updatedAt,
         deleted: record.deleted,
@@ -56,4 +89,5 @@ export async function writeCloudRecords(uid: string, records: SyncRecord[]): Pro
     }
     await batch.commit()
   }
+  if (places) await writePlaces(uid, places)
 }

@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { registerSW } from 'virtual:pwa-register'
+import { startAppUpdates } from './appUpdates'
 import './index.css'
 import './redesign.css'
 import './kits.css'
@@ -10,7 +10,7 @@ import './ai-row.css'
 import './period-priorities.css'
 import App from './App.tsx'
 
-registerSW({ immediate: true })
+startAppUpdates()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

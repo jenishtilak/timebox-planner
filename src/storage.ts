@@ -1,3 +1,5 @@
+import { archiveCompletedPriorities } from './completedPriorities'
+import { completionFields, sanitizeStoredPriorities } from './periodPriorities'
 import { sanitizeGoalNumbers } from './goalNumbers'
 import { isDateKey, sanitizeSkipDays } from './skipDays'
 import { sanitizePeriodPriorities } from './periodPriorities'
@@ -123,6 +125,8 @@ function sanitizePriority(value: unknown): PriorityItem | null {
     done: asBoolean(row.done),
   }
   if (typeof row.dumpId === 'string') item.dumpId = row.dumpId
+  if (typeof row.goalId === 'string' && row.goalId) item.goalId = row.goalId
+  Object.assign(item, placeFields(ownPlaces(row as { placeId?: string; placeIds?: string[] })))
   return item
 }
 
@@ -210,6 +214,10 @@ function sanitizeMonths(value: unknown): Record<string, MonthPage> {
     const row = page && typeof page === 'object' ? (page as Record<string, unknown>) : {}
     months[month] = { month, goals: sanitizeGoals(row.goals) }
     if (Array.isArray(row.priorities)) months[month].priorities = sanitizePeriodPriorities(row.priorities)
+    if (Array.isArray(row.donePriorities)) months[month].donePriorities = sanitizeDonePeriodPriorities(row.donePriorities)
+    if (Array.isArray(row.priorityQueue)) months[month].priorityQueue = sanitizeStoredPriorities(row.priorityQueue)
+    if (Array.isArray(row.priorityBacklog)) months[month].priorityBacklog = sanitizeStoredPriorities(row.priorityBacklog).map((p) => ({ ...p, done: false }))
+    months[month] = archiveCompletedPriorities(months[month]!)
     const capacity = sanitizeCapacity(row.capacity)
     if (capacity) months[month].capacity = capacity
   }
@@ -225,6 +233,9 @@ function sanitizeWeeks(value: unknown): Record<string, WeekPage> {
     weeks[weekStart] = {
       weekStart,
       ...(Array.isArray(row.priorities) ? { priorities: sanitizePeriodPriorities(row.priorities) } : {}),
+      ...(Array.isArray(row.donePriorities) ? { donePriorities: sanitizeDonePeriodPriorities(row.donePriorities) } : {}),
+      ...(Array.isArray(row.priorityQueue) ? { priorityQueue: sanitizeStoredPriorities(row.priorityQueue) } : {}),
+      ...(Array.isArray(row.priorityBacklog) ? { priorityBacklog: sanitizeStoredPriorities(row.priorityBacklog).map((p) => ({ ...p, done: false })) } : {}),
       goals: sanitizeGoals(row.goals),
       reviewWell: asString(row.reviewWell),
       reviewImprove: asString(row.reviewImprove),
@@ -247,8 +258,17 @@ function sanitizeWeeks(value: unknown): Record<string, WeekPage> {
           }
         : {}),
     }
+    weeks[weekStart] = archiveCompletedPriorities(weeks[weekStart]!)
   }
   return weeks
+}
+
+function sanitizeDonePeriodPriorities(value: unknown[]) {
+  if (!value.length) return []
+  return sanitizeStoredPriorities(value).map((item) => {
+    const original = value.find((v) => !!v && typeof v === 'object' && (v as Record<string, unknown>).id === item.id)
+    return { ...item, done: true, ...completionFields(original) }
+  })
 }
 
 function sanitizeDay(date: string, value: unknown): DayPage {
@@ -256,8 +276,20 @@ function sanitizeDay(date: string, value: unknown): DayPage {
   if (!value || typeof value !== 'object') return day
   const row = value as Record<string, unknown>
   const priorities = Array.isArray(row.priorities) ? row.priorities : []
-  return {
+  return archiveCompletedPriorities({
     date,
+    ...(Array.isArray(row.priorityQueue) ? {
+      priorityQueue: row.priorityQueue.flatMap((value) => {
+        const item = sanitizePriority(value)
+        return item ? [item] : []
+      }),
+    } : {}),
+    ...(Array.isArray(row.donePriorities) ? {
+      donePriorities: row.donePriorities.flatMap((value) => {
+        const item = sanitizePriority(value)
+        return item ? [{ ...item, done: true, ...completionFields(value) }] : []
+      }),
+    } : {}),
     dump: sanitizeDump(row.dump),
     priorities: [sanitizePriority(priorities[0]), sanitizePriority(priorities[1]), sanitizePriority(priorities[2])],
     blocks: Array.isArray(row.blocks) ? row.blocks.flatMap((block) => {
@@ -268,7 +300,7 @@ function sanitizeDay(date: string, value: unknown): DayPage {
     skippedRecurring: Array.isArray(row.skippedRecurring)
       ? row.skippedRecurring.filter((id): id is string => typeof id === 'string')
       : [],
-  }
+  })
 }
 
 function sanitizeCategories(value: unknown): Category[] {

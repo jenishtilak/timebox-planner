@@ -209,7 +209,7 @@ export function dayCompletion(page: DayPage | undefined): {
   boxedMinutes: number
 } {
   if (!page) return { planned: false, ratio: 0, priorities: [], boxedMinutes: 0 }
-  const priorities = page.priorities.filter((item) => item !== null)
+  const priorities = [...page.priorities.filter((item) => item !== null), ...(page.priorityQueue ?? []), ...(page.donePriorities ?? [])]
   const boxedMinutes = page.blocks.reduce((sum, block) => sum + block.durationMinutes, 0)
   const total = priorities.length + page.blocks.length
   const done = priorities.filter((item) => item.done).length + page.blocks.filter((block) => block.done).length

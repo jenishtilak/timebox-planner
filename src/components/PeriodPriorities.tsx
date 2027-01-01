@@ -1,6 +1,9 @@
+import { priorityPage, rankedPriorities } from '../completedPriorities'
+import { usePriorityDrag, PriorityToQueue } from './PriorityQueue'
+import { DonePriorities } from './DonePriorities'
 import { numberedText } from '../goalNumbers'
 import { GoalNumber } from './GoalNumber'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { allGoals } from '../capacity'
 import { haptic } from '../haptic'
 import { getPeriodPriorities, isoWeekKey, periodPriorityPlace, periodPriorityStorageKey, type PriorityScope, periodPriorityPlaces } from '../periodPriorities'
@@ -28,10 +31,9 @@ function Panel({ scope, date }: {
   onTimebox?: (ids: string[]) => void
   timeboxBusy?: boolean
 }) {
-  const { data, changePeriodPriorities } = usePlanner()
+  const { data, changePeriodPriorities, completePeriodPriority, updatePriorityQueue } = usePlanner()
+  const drag = usePriorityDrag(scope, date)
   const [draft, setDraft] = useState<Draft | null>(null)
-  const [dropSlot, setDropSlot] = useState<number | null>(null)
-  const dragging = useRef<number | null>(null)
   const slots = getPeriodPriorities(data, scope, date)
   const goals = allGoals(data)
   const heading = scope + '-top-priorities-heading'
@@ -58,14 +60,14 @@ function Panel({ scope, date }: {
 
   const change = (fn: (current: PeriodPrioritySlots) => PeriodPrioritySlots) => changePeriodPriorities(scope, date, fn)
   const move = (from: number, to: number) => {
-    if (from === to || from < 0 || to < 0 || from > 2 || to > 2) return
-    change((current) => {
-      const next = [...current] as PeriodPrioritySlots
-      const first = next[from]!
-      next[from] = next[to]!
-      next[to] = first
-      return next
-    })
+    if (from === to || from < 0 || to < 0 || from > 2) return
+    const first = slots[from]
+    if (!first) return
+    if (to === 3) {
+      updatePriorityQueue(scope, date, { type: 'move', id: first.id, rank: 3 })
+    } else if (slots[to]) {
+      updatePriorityQueue(scope, date, { type: 'swap', id: first.id, targetId: slots[to]!.id })
+    }
     haptic()
   }
   const begin = (index: number, item: PeriodPriority | null) => {
@@ -89,13 +91,8 @@ function Panel({ scope, date }: {
     })
     setDraft(null)
   }
-  const targetSlot = (x: number, y: number): number | null => {
-    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-period-priority="' + scope + '"] [data-period-slot]')
-    return el ? Number(el.dataset.periodSlot) : null
-  }
-
   return (
-    <section className="panel period-priorities" aria-labelledby={heading} data-period-priority={scope}>
+    <section className="panel period-priorities priority-top" aria-labelledby={heading} data-period-priority={scope} data-priority-section="top" data-priority-scope={scope}>
       <div className="panel-head">
         <p className="eyebrow">01</p>
         <h2 id={heading}>Top priorities</h2>
@@ -140,14 +137,14 @@ function Panel({ scope, date }: {
             </form>
           ) : null
           return (
-            <li key={index} className={'priority-slot' + (dropSlot === index ? ' drop-target' : '') + (priority?.done ? ' done' : '')} data-period-slot={index}>
+            <li key={index} className={'priority-slot' + (priority?.done ? ' done' : '')} data-period-slot={index} data-priority-rank={priority ? index : undefined}>
               <span className="priority-num">{index + 1}</span>
               {priority ? (
                 <>
                   <button type="button" className="check" aria-pressed={priority.done}
                     aria-label={(priority.done ? 'Mark ' : 'Mark ') + scope + ' priority ' + (index + 1) + (priority.done ? ' not done' : ' done')}
                     onClick={() => {
-                      change((current) => current.map((p, i) => i === index && p ? { ...p, done: !p.done } : p) as PeriodPrioritySlots)
+                      completePeriodPriority(scope, date, index)
                       haptic()
                     }}>{priority.done ? '✓' : ''}</button>
                   {editing ? <span /> : <button type="button" className="item-text" onClick={() => begin(index, priority)}>{priority.text}</button>}
@@ -162,21 +159,7 @@ function Panel({ scope, date }: {
                     <div className="item-actions compact">
                       <button type="button" className="icon-btn grip" aria-label={'Drag ' + scope + ' priority ' + (index + 1) + ' to reorder'}
                         title="Drag to reorder, or use the arrow keys"
-                        onPointerDown={(e) => {
-                          if (e.button !== 0) return
-                          e.preventDefault()
-                          e.currentTarget.setPointerCapture(e.pointerId)
-                          dragging.current = index
-                        }}
-                        onPointerMove={(e) => { if (dragging.current !== null) setDropSlot(targetSlot(e.clientX, e.clientY)) }}
-                        onPointerUp={(e) => {
-                          const from = dragging.current
-                          const to = targetSlot(e.clientX, e.clientY)
-                          if (from !== null && to !== null) move(from, to)
-                          dragging.current = null
-                          setDropSlot(null)
-                        }}
-                        onPointerCancel={() => { dragging.current = null; setDropSlot(null) }}
+                        onPointerDown={(e) => drag.start(e, priority.id)}
                         onKeyDown={(e) => {
                           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                             e.preventDefault()
@@ -186,7 +169,8 @@ function Panel({ scope, date }: {
                         <GripIcon />
                       </button>
                       <button type="button" className="icon-btn" disabled={index === 0} aria-label={'Move ' + scope + ' priority ' + (index + 1) + ' up'} onClick={() => move(index, index - 1)}>↑</button>
-                      <button type="button" className="icon-btn" disabled={index === 2} aria-label={'Move ' + scope + ' priority ' + (index + 1) + ' down'} onClick={() => move(index, index + 1)}>↓</button>
+                      <button type="button" className="icon-btn" disabled={index >= rankedPriorities(priorityPage(data, scope, date)).length - 1} aria-label={'Move ' + scope + ' priority ' + (index + 1) + ' down'} onClick={() => move(index, index + 1)}>↓</button>
+                      <PriorityToQueue scope={scope} date={date} item={priority} index={index} />
                       <button type="button" className="icon-btn" aria-label={'Clear ' + scope + ' priority ' + (index + 1)}
                         onClick={() => {
                           change((current) => current.map((p, i) => i === index ? null : p) as PeriodPrioritySlots)
@@ -202,6 +186,7 @@ function Panel({ scope, date }: {
           )
         })}
       </ol>
+      <DonePriorities scope={scope} date={date} />
     </section>
   )
 }
@@ -213,7 +198,7 @@ export function PeriodPriorityStats() {
       <div className="panel-head"><h2 id="period-priority-stats-heading">Top priorities completed</h2></div>
       <div className="period-priority-stats-grid">
         {(['week', 'month'] as const).map((scope) => {
-          const items = getPeriodPriorities(data, scope, date).filter((p): p is PeriodPriority => p !== null)
+          const items: PeriodPriority[] = [...getPeriodPriorities(data, scope, date).filter((p): p is PeriodPriority => p !== null), ...((scope === 'week' ? data.weeks[weekStartKey(date)] : data.months[monthKey(date)])?.donePriorities ?? [])]
           const done = items.filter((p) => p.done).length
           const percent = items.length ? Math.round(done / items.length * 100) : 0
           return (

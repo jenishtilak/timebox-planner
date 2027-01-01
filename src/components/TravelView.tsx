@@ -1,5 +1,5 @@
 import { TripSkipWarning } from './SkipDays'
-import { PlaceChip } from './Places'
+import { PlaceChip, TravelPlaceField } from './Places'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { planTrip } from '../aiTripPlan'
 import { allGoals } from '../capacity'
@@ -277,9 +277,6 @@ export function TravelView() {
         </details>
       </section>
 
-      <datalist id="trip-place-options">
-        {(data.places?.items ?? []).map((p) => <option key={p.id} value={p.name} />)}
-      </datalist>
 
       {editing ? (
         <div className="sheet-backdrop" onClick={() => { setEditing(null); setError('') }}>
@@ -291,8 +288,8 @@ export function TravelView() {
             <form className="trip-form" onSubmit={saveTrip}>
               <label className="field"><span>Title</span><input autoFocus required maxLength={140} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></label>
               <div className="trip-form-grid">
-                <label className="field"><span>From</span><input required list="trip-place-options" maxLength={80} value={editing.from} onChange={(e) => setEditing({ ...editing, from: e.target.value })} /></label>
-                <label className="field"><span>To</span><input required list="trip-place-options" maxLength={80} value={editing.to} onChange={(e) => setEditing({ ...editing, to: e.target.value })} /></label>
+                <TravelPlaceField label="Trip from" field="From" value={editing.from} onChange={(name) => setEditing((current) => current ? { ...current, from: name } : current)} />
+                <TravelPlaceField label="Trip to" field="To" value={editing.to} onChange={(name) => setEditing((current) => current ? { ...current, to: name } : current)} />
                 <label className="field"><span>Start date</span><input required type="date" value={editing.startDate} onChange={(e) => {
                   const startDate = e.target.value
                   setEditing({ ...editing, startDate, endDate: startDate && editing.endDate < startDate ? startDate : editing.endDate })
@@ -456,10 +453,9 @@ export function QuickTravel({ blockId, onClose }: { blockId: string; onClose: ()
   return (
     <form className="trip-form quick-travel" onSubmit={submit}>
       <h3>Add travel</h3>
-      <datalist id="quick-travel-places">{(data.places?.items ?? []).map((p) => <option key={p.id} value={p.name} />)}</datalist>
       <div className="trip-form-grid">
-        <label className="field"><span>From</span><input required list="quick-travel-places" maxLength={80} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="field"><span>To</span><input required list="quick-travel-places" maxLength={80} value={to} onChange={(e) => changeDestination(e.target.value)} /></label>
+        <TravelPlaceField label="Travel from" field="From" value={from} onChange={setFrom} />
+        <TravelPlaceField label="Travel to" field="To" value={to} onChange={changeDestination} />
         <label className="field"><span>Travel starts</span><input required type="time" value={time(Math.min(1439, Math.max(0, start)))} onChange={(e) => {
           const [h, m] = e.target.value.split(':').map(Number)
           if (Number.isFinite(h) && Number.isFinite(m)) setStart(h * 60 + m)

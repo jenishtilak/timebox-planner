@@ -1,3 +1,4 @@
+import { PriorityLayout } from './PriorityQueue'
 import { BlockGoalNumber } from './GoalNumber'
 import { PeriodPriorities } from './PeriodPriorities'
 import { BlockedHoursSummary } from './BlockedHoursSummary'
@@ -43,10 +44,9 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
 
   return (
     <div className="horizon-stack week-layout">
-      <div className={'period-priority-row' + (data.habits.length ? '' : ' period-priority-goals')}>
-        <PeriodPriorities scope="week" onTimebox={onTimebox} timeboxBusy={timeboxBusy} />
-        {data.habits.length ? <HabitStrip /> : weekGoals}
-      </div>
+      <PriorityLayout scope="week" date={date}
+        top={<PeriodPriorities scope="week" onTimebox={onTimebox} timeboxBusy={timeboxBusy} />}
+        extra={data.habits.length ? <HabitStrip /> : weekGoals} />
       {data.habits.length ? weekGoals : null}
 
       <section className="panel" aria-labelledby="week-days-heading">
