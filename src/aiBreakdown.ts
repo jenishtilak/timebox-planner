@@ -6,6 +6,7 @@ import { hasChat, promptFits, recentChat } from './chatContext'
 export type BreakScope = 'year' | 'month' | 'week'
 
 export type SubGoalDraft = {
+  placeId?: string
   key: string
   text: string
   estimatedHours: number

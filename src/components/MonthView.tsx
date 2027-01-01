@@ -1,3 +1,7 @@
+import { BlockPlaceChip, PlaceChip } from './Places'
+import { daysInMonth, formatDayLabel, formatMinutes } from '../time'
+import { placeName, resolver } from '../places'
+import { tripOn } from '../trips'
 import { MonthCapacityPanel } from './MonthCapacityPanel'
 import { usePlanner } from '../PlannerContext'
 import { dayCompletion, monthGrid, monthKey, todayKey, yearKey } from '../time'
@@ -8,11 +12,24 @@ import type { GoalItem } from '../types'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
-export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy }: { onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean }) {
+export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBlock }: {
+  onOpenBlock?: (date: string, id: string) => void; onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean }) {
   const { data, date, monthPage, yearPage, openDay } = usePlanner()
   const month = monthKey(date)
   const today = todayKey()
   const cells = monthGrid(month)
+  const places = resolver(data)
+  const dayPlaces = (day: string) => [...new Set((data.days[day]?.blocks ?? []).flatMap((block) => {
+    if (block.travel) {
+      const to = placeName(data, block.travel.to) || block.travel.to
+      return to ? [to] : []
+    }
+    const trip = block.portable ? tripOn(data, day) : undefined
+    const id = places.blockPlace(block)
+    if (id) return [placeName(data, id)]
+    return trip ? [trip.to] : []
+  }).filter(Boolean))]
+  const monthDays = daysInMonth(month).filter((day) => (data.days[day]?.blocks.length ?? 0) > 0)
 
   return (
     <div className="horizon-stack month-layout">
@@ -62,12 +79,40 @@ export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy }: { onB
                 ) : (
                   <span className="calendar-empty" aria-hidden="true" />
                 )}
+                {dayPlaces(day).length ? (
+                  <span className="calendar-places">
+                    {dayPlaces(day).slice(0, 2).map((name) => <PlaceChip key={name} data={data} name={name} />)}
+                    {dayPlaces(day).length > 2 ? <small>+{dayPlaces(day).length - 2}</small> : null}
+                  </span>
+                ) : null}
               </button>
             )
           })}
         </div>
         <p className="fine-print">Year {yearKey(date)}</p>
       </section>
+      {monthDays.length ? (
+        <section className="panel" aria-labelledby="month-boxes-heading">
+          <div className="panel-head"><h2 id="month-boxes-heading">Time boxes this month</h2></div>
+          {monthDays.map((day) => (
+            <div className="month-box-day" key={day}>
+              <button type="button" className="text-btn" onClick={() => openDay(day)}>{formatDayLabel(day)}</button>
+              <ul className="week-box-list month-box-list" aria-label={'Time boxes for ' + formatDayLabel(day)}>
+                {[...data.days[day]!.blocks].sort((a, b) => a.startMinutes - b.startMinutes).map((block) => (
+                  <li key={block.id}>
+                    <button type="button" className={'day-box-item' + (block.done ? ' done' : '')} aria-label={'Edit ' + block.title + ' on ' + formatDayLabel(day)} onClick={() => onOpenBlock ? onOpenBlock(day, block.id) : openDay(day)}>
+                      <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
+                      <strong>{block.title}</strong>
+                      <BlockPlaceChip data={data} block={block} date={day} />
+                      <span className="day-box-edit">Edit</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      ) : null}
     </div>
   )
 }

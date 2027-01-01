@@ -1,4 +1,4 @@
-import type { GoalItem, Habit, PlaceBook, PlannerData, TimeBlock, TravelInfo, TravelRoute } from './types'
+import type { DumpItem, GoalItem, Habit, PlaceBook, PlannerData, TimeBlock, TravelInfo, TravelRoute } from './types'
 
 export const TRAVEL_CATEGORY = 'travel'
 export const DEFAULT_TRAVEL_MINUTES = 30
@@ -148,6 +148,11 @@ export function makeResolver(data: PlannerData) {
     return valid(b.placeId) ?? (b.habitId ? habitPlace(b.habitId) : goalPlace(b.goalId))
   }
   return { goalPlace, habitPlace, blockPlace, valid }
+}
+
+export function dumpPlace(data: PlannerData, item: DumpItem): string | undefined {
+  const places = resolver(data)
+  return places.valid(item.placeId) ?? places.goalPlace(item.parentId)
 }
 
 const resolvers = new WeakMap<PlannerData, ReturnType<typeof makeResolver>>()

@@ -1,3 +1,4 @@
+import { PlaceChip, PlaceSelect } from './Places'
 import { useState, type FormEvent } from 'react'
 import { usePlanner } from '../PlannerContext'
 import { formatMinutes } from '../time'
@@ -9,6 +10,7 @@ export function RecurringPanel() {
   const [recurrence, setRecurrence] = useState<Recurrence>('weekdays')
   const [startMinutes, setStartMinutes] = useState(9 * 60)
   const [categoryId, setCategoryId] = useState('study')
+  const [placeId, setPlaceId] = useState('')
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -19,11 +21,13 @@ export function RecurringPanel() {
       durationMinutes: 60,
       color: category?.color ?? 'sage',
       categoryId: categoryId || undefined,
+      ...(placeId ? { placeId } : {}),
       recurrence,
       weekday: 1,
       priority: false,
     })
     setTitle('')
+    setPlaceId('')
   }
 
   return (
@@ -42,7 +46,7 @@ export function RecurringPanel() {
         {data.recurring.map((box) => (
           <li key={box.id}>
             <span>
-              {box.title} · {box.recurrence} · {formatMinutes(box.startMinutes)}
+              {box.title} · {box.recurrence} · {formatMinutes(box.startMinutes)}{' '}<PlaceChip data={data} placeId={box.placeId} />
             </span>
             <button type="button" className="text-btn" onClick={() => deleteRecurring(box.id)}>
               Remove
@@ -71,6 +75,7 @@ export function RecurringPanel() {
             </option>
           ))}
         </select>
+        <PlaceSelect label="Repeating box place" value={placeId} onChange={setPlaceId} hideWhenEmpty />
         <button type="submit" className="primary-btn">
           Add
         </button>

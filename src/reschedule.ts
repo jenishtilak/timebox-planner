@@ -251,6 +251,7 @@ export function applyMoves(data: PlannerData, moves: RescheduleMove[]): { data: 
       ...src,
       blocks: src.blocks.filter((b) => b.id !== block.id),
       skippedRecurring: block.recurringId && move.fromDate !== target ? [...new Set([...(src.skippedRecurring ?? []), block.recurringId])] : src.skippedRecurring,
+      ...(block.habitId && move.fromDate !== target ? { skippedHabits: [...new Set([...(src.skippedHabits ?? []), block.habitId])] } : {}),
     }
     const dst = days[target] ?? getDay(next, target)
     const kept = dst.blocks.filter((b) => b.id !== block.id)

@@ -41,7 +41,7 @@ const specific = (habit: Habit) => !!habit.preferredTime && /^\d{2}:\d{2}$/.test
 export function reserveHabits(
   data: PlannerData,
   date: string,
-  opts: { start?: number; end?: number; notBefore?: number; ignore?: Set<string> } = {},
+  opts: { start?: number; end?: number; notBefore?: number; ignore?: Set<string>; automatic?: boolean } = {},
 ): { blocks: TimeBlock[]; unplaced: string[] } {
   const page = getDay(applyRecurring(data, date), date)
   const hasPlaces = !!data.places?.items.length
@@ -58,9 +58,13 @@ export function reserveHabits(
     .sort((a, b) => Number(specific(b)) - Number(specific(a)))
 
   for (const habit of habits) {
-    if (existing.some((b) => b.habitId === habit.id) || habitDone(data, date, habit.id)) continue
+    if (existing.some((b) => b.habitId === habit.id)) continue
+    if (opts.automatic) {
+      if (page.skippedHabits?.includes(habit.id)) continue
+      if (existing.some((b) => b.tripId && !b.travel && b.title.trim().toLowerCase() === habit.name.trim().toLowerCase())) continue
+    } else if (habitDone(data, date, habit.id)) continue
     const trip = tripOn(data, date)
-    if (trip && !habitPortable(data, habit.id, trip)) continue
+    if (trip && !habitPortable(data, habit.id, trip) && !opts.automatic) continue
     const duration = habit.durationMinutes ?? 30
     const pref = preferredRange(habit, start, end)
     const free = (s: number) => s >= start && s + duration <= end && busy.every((b) => s + duration <= b.start || s >= b.end)
@@ -84,20 +88,26 @@ export function reserveHabits(
     } else {
       found = candidates.find(free)
     }
+    if (found === undefined && opts.automatic) {
+      // Keep the habit visible even when the day is full; the user can move it.
+      const latest = Math.max(start, end - duration)
+      found = Math.max(0, Math.min(1440 - duration, Math.max(start, Math.min(pref.want, latest))))
+    }
     if (found === undefined) {
       unplaced.push(habit.name)
       continue
     }
     const category = data.categories.find((c) => c.id === habit.categoryId)
     const block: TimeBlock = {
-      id: uid(),
+      id: opts.automatic ? 'auto-habit-' + date + '-' + habit.id : uid(),
       title: habit.name,
       startMinutes: found,
       durationMinutes: duration,
       color: category?.color ?? 'teal',
-      done: false,
+      done: opts.automatic ? habitDone(data, date, habit.id) : false,
       priority: false,
       habitId: habit.id,
+      ...(opts.automatic ? { autoHabit: true } : {}),
       ...(trip ? { portable: true } : {}),
       ...(habit.categoryId ? { categoryId: habit.categoryId } : {}),
     }

@@ -105,7 +105,7 @@ function sanitizeDump(value: unknown): DumpItem[] {
     const row = item as Record<string, unknown>
     const text = asString(row.text).trim()
     if (!text) return []
-    return [{ id: asString(row.id) || crypto.randomUUID(), text, done: asBoolean(row.done), ...(typeof row.tripId === 'string' && row.tripId ? { tripId: row.tripId } : {}) }]
+    return [{ id: asString(row.id) || crypto.randomUUID(), text, done: asBoolean(row.done), ...(typeof row.tripId === 'string' && row.tripId ? { tripId: row.tripId } : {}), ...(typeof row.parentId === 'string' && row.parentId ? { parentId: row.parentId } : {}), ...(typeof row.placeId === 'string' && row.placeId ? { placeId: row.placeId } : {}) }]
   })
 }
 
@@ -150,6 +150,7 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   if (typeof row.placeId === 'string' && row.placeId) block.placeId = row.placeId
   if (typeof row.tripId === 'string' && row.tripId) block.tripId = row.tripId
   if (row.portable === true) block.portable = true
+  if (row.autoHabit === true) block.autoHabit = true
   if (validTravel && travel) block.travel = { from: travel.from as string, to: travel.to as string, ...(travel.auto === true ? { auto: true } : {}) }
   return block
 }
@@ -257,6 +258,7 @@ function sanitizeDay(date: string, value: unknown): DayPage {
       const parsed = sanitizeBlock(block)
       return parsed ? [parsed] : []
     }) : [],
+    ...(Array.isArray(row.skippedHabits) ? { skippedHabits: row.skippedHabits.filter((id): id is string => typeof id === 'string') } : {}),
     skippedRecurring: Array.isArray(row.skippedRecurring)
       ? row.skippedRecurring.filter((id): id is string => typeof id === 'string')
       : [],

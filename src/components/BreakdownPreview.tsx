@@ -1,4 +1,4 @@
-import { PlaceChip } from './Places'
+import { PlaceChip, PlaceSelect } from './Places'
 import { usePlanner } from '../PlannerContext'
 import { resolver } from '../places'
 import { useState } from 'react'
@@ -67,6 +67,10 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
                   <input type="checkbox" checked={item.include} aria-label={'Include ' + item.text} onChange={() => update(item.key, { include: !item.include })} />
                 </label>
                 <input className="breakdown-text" value={item.text} aria-label={'Sub-goal ' + (index + 1)} onChange={(event) => update(item.key, { text: event.target.value })} />
+              </div>
+              <div className="breakdown-row">
+                <PlaceChip data={data} placeId={resolver(data).valid(item.placeId) ?? resolver(data).goalPlace(draft.parent.id)} />
+                <PlaceSelect compact hideWhenEmpty label={'Place for sub-goal ' + (index + 1)} value={item.placeId} inherited={resolver(data).goalPlace(draft.parent.id)} onChange={(value) => update(item.key, { placeId: value || undefined })} />
               </div>
               <div className="breakdown-row meta">
                 <label className="breakdown-hours">

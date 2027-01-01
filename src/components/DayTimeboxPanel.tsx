@@ -1,3 +1,5 @@
+import { PlaceChip } from './Places'
+import { resolver } from '../places'
 import { useState } from 'react'
 import { goalsForLevel } from '../aiTimebox'
 import { usePlanner } from '../PlannerContext'
@@ -37,6 +39,7 @@ export function DayTimeboxPanel({ onTimebox, busy }: { onTimebox: (ids: string[]
                   />
                   <span className="setup-goal-text">{goal.text}</span>
                   <span className={'priority-chip static priority-' + goal.priority}>{goal.priority}</span>
+                  <PlaceChip data={data} placeId={resolver(data).goalPlace(goal.id)} />
                   <small>{goal.source === 'priority' ? 'Top 3' : goal.source === 'week' ? 'Week' : goal.source === 'year' ? 'Year' : 'Month'}{category ? ' · ' + category.name : ''}</small>
                 </label>
               </li>

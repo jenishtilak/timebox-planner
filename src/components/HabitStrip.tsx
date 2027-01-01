@@ -1,3 +1,5 @@
+import { PlaceChip } from './Places'
+import { resolver } from '../places'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import { habitDone, habitStreak } from '../follow'
@@ -30,6 +32,7 @@ export function HabitStrip() {
             >
               <span>{habit.name}</span>
               <small>{streak} day{streak === 1 ? '' : 's'}</small>
+              <PlaceChip data={data} placeId={resolver(data).habitPlace(habit.id)} />
             </button>
           )
         })}

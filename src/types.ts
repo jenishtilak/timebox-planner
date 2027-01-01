@@ -38,6 +38,8 @@ export type Settings = {
 
 export type DumpItem = {
   tripId?: string
+  parentId?: string
+  placeId?: string
   id: string
   text: string
   done: boolean
@@ -111,6 +113,7 @@ export type Trip = {
 export type TripBook = { items: Trip[]; deleted?: string[] }
 
 export type TimeBlock = {
+  autoHabit?: boolean
   tripId?: string
   /** Can be done anywhere, such as a portable activity during a trip. */
   portable?: boolean
@@ -139,6 +142,7 @@ export type DayPage = {
   priorities: [PriorityItem | null, PriorityItem | null, PriorityItem | null]
   blocks: TimeBlock[]
   skippedRecurring: string[]
+  skippedHabits?: string[]
 }
 
 export type PlannerView = 'year' | 'month' | 'week' | 'day' | 'habits' | 'stats' | 'travel'

@@ -1,3 +1,5 @@
+import { PlaceChip } from './Places'
+import { resolver } from '../places'
 import { periodDays } from '../aiTimebox'
 import { CapacityLedger, capacitySummary, effectiveCapacity, fmtHours } from '../capacity'
 import { formatMonthLabel, monthKey, todayKey } from '../time'
@@ -96,6 +98,7 @@ export function TimeboxSetupSheet({
                         }
                       />
                       <span className="setup-goal-text">{goal.text}</span>
+<PlaceChip data={data} placeId={resolver(data).goalPlace(goal.id)} />
                       <span className={'priority-chip static priority-' + goal.priority}>{goal.priority}</span>
                       {level === 'day' || goal.source !== level ? <small>{SOURCE_LABEL[goal.source]}</small> : null}
                       {category ? <small>{category.name}</small> : null}

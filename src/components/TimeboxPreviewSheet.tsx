@@ -1,4 +1,4 @@
-import { PlaceChip } from './Places'
+import { PlaceChip, PlaceSelect } from './Places'
 import { formatTravel, plainBlocks, resolver, travelLabel, travelTransitions, travelWarning } from '../places'
 import { nudgeBlock, proposalCapacityIssues, type TimeboxOptions, type TimeboxProposal } from '../aiTimebox'
 import { formatDayLabel, formatMinutes, formatWeekLabel, hoursFromMinutes } from '../time'
@@ -97,6 +97,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
                           <span className="preview-subgoal-text">
                             <strong>{item.text}</strong>
                             <PlaceChip data={data} placeId={item.placeId ?? resolver(data).goalPlace(item.goalId)} />
+                            <PlaceSelect compact hideWhenEmpty label={'Place for ' + item.text} value={item.placeId} inherited={resolver(data).goalPlace(item.goalId)} onChange={(value) => onChange({ ...proposal, subGoals: proposal.subGoals.map((entry) => entry.key === item.key ? { ...entry, placeId: value || undefined } : entry) })} />
                             <small>
                               {item.hours}h{category ? ' · ' + category.name : ''}
                             </small>

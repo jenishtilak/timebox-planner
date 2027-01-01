@@ -156,6 +156,7 @@ export function HabitsView() {
                   <th scope="row">
                     <span>{habit.name}</span>
                     <small>{habit.durationMinutes ?? 30} min · {preferredLabel(habit)}</small>
+                    <PlaceChip data={data} placeId={resolver(data).habitPlace(habit.id)} />
                   </th>
                   {week.map((d) => {
                     const due = habitDue(habit, d)

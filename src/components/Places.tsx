@@ -1,12 +1,63 @@
+import { tripOn } from '../trips'
 import { useState } from 'react'
 import { usePlanner } from '../PlannerContext'
-import { emptyPlaces, pairKey, placeName } from '../places'
+import { emptyPlaces, pairKey, placeName, resolver, type PlaceBlock } from '../places'
 import type { PlaceBook, PlannerData } from '../types'
 
-export function PlaceChip({ data, placeId }: { data: PlannerData; placeId?: string }) {
-  const name = placeName(data, placeId)
+export function PlaceChip({ data, placeId, name: label }: { data: PlannerData; placeId?: string; name?: string }) {
+  const name = label?.trim() || placeName(data, placeId)
   if (!name) return null
-  return <span className="place-chip"><svg aria-hidden="true" width="10" height="12" viewBox="0 0 16 20" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ flexShrink: 0, marginRight: 3 }}><path d="M8 18s6-6.5 6-11A6 6 0 0 0 2 7c0 4.5 6 11 6 11Z" /><circle cx="8" cy="7" r="2" /></svg>{name}</span>
+  return <span className="place-chip place-location" data-place-tag="" title={'Place: ' + name}><svg aria-hidden="true" width="10" height="12" viewBox="0 0 16 20" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ flexShrink: 0, marginRight: 3 }}><path d="M8 18s6-6.5 6-11A6 6 0 0 0 2 7c0 4.5 6 11 6 11Z" /><circle cx="8" cy="7" r="2" /></svg>{name}</span>
+}
+
+export function BlockPlaceChip({ data, block, date }: { data: PlannerData; block: PlaceBlock & { tripId?: string }; date?: string }) {
+  const name = (id: string) => placeName(data, id) || id
+  if (block.travel) {
+    const from = name(block.travel.from)
+    const to = name(block.travel.to)
+    return <PlaceChip data={data} name={from && to ? from + ' → ' + to : to || from} />
+  }
+  const places = resolver(data)
+  const explicit = places.valid(block.placeId)
+  const trip = block.tripId ? data.trips?.items.find((t) => t.id === block.tripId) : date ? tripOn(data, date) : undefined
+  if (block.portable && !explicit) {
+    return <PlaceChip data={data} name={trip ? trip.to + ' · portable' : 'Anywhere · portable'} />
+  }
+  const id = explicit ?? places.blockPlace(block)
+  if (id) return <PlaceChip data={data} placeId={id} />
+  if (block.tripId && trip) {
+    const item = trip.plan?.itinerary.find((i) => block.id === 'trip-' + trip.id + '-' + i.id)
+    return <PlaceChip data={data} name={item?.place || trip.to} />
+  }
+  return null
+}
+
+function InlineAddPlace({ label, onChange }: { label: string; onChange: (value: string) => void }) {
+  const { data, savePlaces } = usePlanner()
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const add = () => {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const book = data.places ?? emptyPlaces()
+    const existing = book.items.find((p) => p.name.toLowerCase() === trimmed.toLowerCase())
+    const id = existing?.id ?? crypto.randomUUID()
+    if (!existing) savePlaces({ ...book, items: [...book.items, { id, name: trimmed }] })
+    onChange(id)
+    setOpen(false)
+    setName('')
+  }
+  if (!open) return <button type="button" className="text-btn add-place-btn" aria-label={'Add ' + label.charAt(0).toLowerCase() + label.slice(1)} onClick={() => setOpen(true)}>Add place</button>
+  return (
+    <span className="inline-add-place">
+      <input aria-label={'New ' + label.charAt(0).toLowerCase() + label.slice(1)} placeholder="Place name" maxLength={80} value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); add() }
+        if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) }
+      }} />
+      <button type="button" className="text-btn" disabled={!name.trim()} onClick={add}>Save place</button>
+      <button type="button" className="text-btn" onClick={() => setOpen(false)}>Cancel</button>
+    </span>
+  )
 }
 
 export function PlaceSelect({ value, onChange, label, inherited, compact = false, hideWhenEmpty = false }: {
@@ -19,7 +70,7 @@ export function PlaceSelect({ value, onChange, label, inherited, compact = false
 }) {
   const { data } = usePlanner()
   const places = data.places?.items ?? []
-  if (hideWhenEmpty && places.length === 0) return null
+  if (hideWhenEmpty && places.length === 0) return <InlineAddPlace label={label} onChange={onChange} />
   const inheritedName = placeName(data, inherited)
   const select = (
     <select aria-label={label} value={places.some((p) => p.id === value) ? value : ''} onChange={(e) => onChange(e.target.value)}>

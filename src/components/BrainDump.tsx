@@ -1,3 +1,5 @@
+import { PlaceChip, PlaceSelect } from './Places'
+import { dumpPlace, resolver } from '../places'
 import { useState, type FormEvent, type PointerEvent } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
@@ -10,7 +12,7 @@ type Props = {
 }
 
 export function BrainDump({ onDragStart, onNotice }: Props) {
-  const { day, addDump, updateDump, toggleDump, deleteDump, promoteDump, placeOnTimeline } = usePlanner()
+  const { data, day, setDumpPlace, addDump, updateDump, toggleDump, deleteDump, promoteDump, placeOnTimeline } = usePlanner()
   const priorityDumpIds = new Set(day.priorities.flatMap((priority) => (priority?.dumpId ? [priority.dumpId] : [])))
   const [draft, setDraft] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -86,6 +88,24 @@ export function BrainDump({ onDragStart, onNotice }: Props) {
                   {item.text}
                 </button>
               )}
+              <div className="dump-place">
+                {(() => {
+                  const id = dumpPlace(data, item)
+                  if (id) return <PlaceChip data={data} placeId={id} />
+                  const trip = item.tripId ? data.trips?.items.find((t) => t.id === item.tripId) : undefined
+                  if (!trip) return null
+                  const entry = trip.plan?.itinerary.find((i) => item.id === 'trip-' + trip.id + '-' + i.id)
+                  return <PlaceChip data={data} name={entry?.kind === 'travel' ? (entry.from || trip.from) + ' → ' + (entry.to || trip.to) : entry?.place || trip.to} />
+                })()}
+                {item.parentId || item.placeId ? (
+                  <PlaceSelect compact hideWhenEmpty label={'Place for ' + item.text} value={item.placeId} inherited={resolver(data).goalPlace(item.parentId)} onChange={(value) => setDumpPlace(item.id, value)} />
+                ) : (
+                  <details className="dump-place-edit">
+                    <summary aria-label={'Edit place for ' + item.text}>Add place</summary>
+                    <PlaceSelect compact hideWhenEmpty label={'Place for ' + item.text} value={item.placeId} onChange={(value) => setDumpPlace(item.id, value)} />
+                  </details>
+                )}
+              </div>
               <div className="item-actions">
                 <button
                   type="button"

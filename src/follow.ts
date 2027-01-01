@@ -54,6 +54,7 @@ export function applyRecurring(data: PlannerData, date: string): PlannerData {
       done: false,
       priority: box.priority,
       recurringId: box.id,
+      ...(box.placeId ? { placeId: box.placeId } : {}),
       categoryId: box.categoryId,
     }
     blocks.push(created)

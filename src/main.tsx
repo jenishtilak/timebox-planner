@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register'
 import './index.css'
 import './redesign.css'
 import './kits.css'
+import './place-tags.css'
 import App from './App.tsx'
 
 registerSW({ immediate: true })

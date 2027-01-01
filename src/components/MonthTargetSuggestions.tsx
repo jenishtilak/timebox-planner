@@ -1,3 +1,5 @@
+import { PlaceChip } from './Places'
+import { resolver } from '../places'
 import { useState } from 'react'
 import { usePlanner } from '../PlannerContext'
 import { monthKey, todayKey, yearKey } from '../time'
@@ -39,6 +41,7 @@ export function MonthTargetSuggestions({ onTimebox, busy }: { onTimebox?: (ids: 
                   />
                 ) : null}
                 <span className="setup-goal-text">{goal.text}</span>
+<PlaceChip data={data} placeId={resolver(data).goalPlace(goal.id)} />
                 <span className={'priority-chip static priority-' + (goal.priority ?? 'medium')}>{goal.priority ?? 'medium'}</span>
                 <span className={overdue ? 'target-chip static overdue' : 'target-chip static'}>
                   {overdue ? 'Overdue · ' : 'Target: '}

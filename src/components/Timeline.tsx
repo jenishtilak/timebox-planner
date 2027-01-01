@@ -1,6 +1,6 @@
 import { tripOn } from '../trips'
-import { PlaceChip } from './Places'
-import { dailyTravelMinutes, formatTravel, plainBlocks, resolver, travelTransitions, travelWarning } from '../places'
+import { BlockPlaceChip, PlaceChip } from './Places'
+import { dailyTravelMinutes, formatTravel, plainBlocks, travelTransitions, travelWarning } from '../places'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
@@ -315,7 +315,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
                   <button type="button" className={'day-box-item color-' + block.color + (block.done ? ' done' : '')} onClick={() => onOpenBlock(block.id)} aria-label={'Edit ' + block.title + ' at ' + formatMinutes(block.startMinutes)}>
                     <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
                     <strong>{block.title}</strong>
-                    <PlaceChip data={data} placeId={resolver(data).blockPlace(block)} />
+                    <BlockPlaceChip data={data} block={block} date={date} />
                     {block.travel ? <small>Travel · {block.durationMinutes} min</small> : null}
                     {outside ? <small>Outside day hours</small> : null}
                     {block.done ? <small>Done</small> : null}
@@ -338,7 +338,8 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
       {tripOn(data, date) ? (
         <div className="day-trip-banner">
           <strong>{tripOn(data, date)!.title}</strong>
-          <span>{tripOn(data, date)!.from} → {tripOn(data, date)!.to} · Only portable habits and goals are planned automatically today.</span>
+          <span>Trip day · Only portable habits and goals are planned automatically today.</span>
+          <span className="card-place-tags"><PlaceChip data={data} name={tripOn(data, date)!.from} /><span aria-hidden="true">→</span><PlaceChip data={data} name={tripOn(data, date)!.to} /></span>
         </div>
       ) : null}
       {visibleBlocks.length === 0 ? (
@@ -393,7 +394,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
                   />
                   <div className="block-body">
                     <strong>{shown.title}</strong>
-                    <PlaceChip data={data} placeId={resolver(data).blockPlace(shown)} />
+                    <BlockPlaceChip data={data} block={shown} date={date} />
                     {shown.travel ? <span>Travel · {shown.durationMinutes} min</span> : null}
                     {shown.durationMinutes > 30 && !shown.travel ? (
                       <span>

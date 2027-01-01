@@ -268,12 +268,21 @@ export function applyTripPlan(data: PlannerData, tripId: string, plan: TripPlan)
         applied.itinerary.push(item)
         continue
       }
+      const matchingHabit = item.kind === 'habit'
+        ? next.habits.find((h) => h.name.trim().toLowerCase() === item.title.trim().toLowerCase())
+        : undefined
+      const bookedHabit = matchingHabit ? existing.find((b) => b.habitId === matchingHabit.id) : undefined
+      if (bookedHabit && (!bookedHabit.autoHabit || bookedHabit.done)) {
+        applied.itinerary.push({ ...item, startMinutes: bookedHabit.startMinutes, durationMinutes: bookedHabit.durationMinutes })
+        continue
+      }
+      const available = bookedHabit ? existing.filter((b) => b.id !== bookedHabit.id) : existing
       const from = item.from || trip.from
       const to = item.to || trip.to
       const travel = item.kind === 'travel'
       const duration = travel ? item.durationMinutes : Math.max(30, item.durationMinutes)
       const loc = travel ? undefined : place(item.place)
-      const start = nearestSlot(plainBlocks(existing), item.startMinutes, duration, next.settings.dayStartMinutes, next.settings.dayEndMinutes)
+      const start = nearestSlot(plainBlocks(available), item.startMinutes, duration, next.settings.dayStartMinutes, next.settings.dayEndMinutes)
       if (start === null) {
         next = withDay(next, date, (d) => ({ ...d, dump: [...d.dump, { id: doneId, text: item.title, done: false, tripId: trip.id }] }))
         dumps++
@@ -284,11 +293,12 @@ export function applyTripPlan(data: PlannerData, tripId: string, plan: TripPlan)
         id: doneId, title: item.title, startMinutes: start, durationMinutes: duration,
         color: travel ? 'ink' : item.kind === 'meal' ? 'ochre' : item.kind === 'free' ? 'teal' : 'sage',
         done: false, priority: false, tripId: trip.id,
+        ...(bookedHabit && matchingHabit ? { habitId: matchingHabit.id } : {}),
         ...(travel ? { categoryId: travelCategory(next), travel: { from: place(from) ?? from, to: place(to) ?? to } } : {}),
         ...(loc ? { placeId: loc } : {}),
         ...(item.goalId ? { goalId: item.goalId } : {}),
       }
-      next = withDay(next, date, (d) => ({ ...d, blocks: [...d.blocks, block] }))
+      next = withDay(next, date, (d) => ({ ...d, blocks: [...d.blocks.filter((b) => b.id !== bookedHabit?.id), block] }))
       boxes++
       applied.itinerary.push({ ...item, startMinutes: start, durationMinutes: duration })
     }

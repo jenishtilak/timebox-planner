@@ -1,3 +1,5 @@
+import { PlaceChip } from './Places'
+import { dumpPlace } from '../places'
 import { useState, type PointerEvent } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
@@ -11,7 +13,7 @@ type Props = {
 }
 
 export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
-  const { day, setPriorityText, togglePriority, clearPriority, placeOnTimeline } = usePlanner()
+  const { data, day, setPriorityText, togglePriority, clearPriority, placeOnTimeline } = usePlanner()
   const [editing, setEditing] = useState<number | null>(null)
   const [draft, setDraft] = useState('')
 
@@ -68,6 +70,11 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
                     {priority.text}
                   </button>
                 )}
+                {(() => {
+                  const source = priority.dumpId ? day.dump.find((item) => item.id === priority.dumpId) : undefined
+                  const place = source ? dumpPlace(data, source) : undefined
+                  return place ? <div className="priority-place"><PlaceChip data={data} placeId={place} /></div> : null
+                })()}
                 <div className="item-actions compact">
                   <button
                     type="button"

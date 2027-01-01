@@ -1,3 +1,4 @@
+import { PlaceChip } from './Places'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { planTrip } from '../aiTripPlan'
 import { allGoals } from '../capacity'
@@ -159,7 +160,7 @@ export function TravelView() {
               {Object.entries(STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
-          <p className="trip-route">{trip.from} → {trip.to}</p>
+          <div className="trip-route trip-places card-place-tags" aria-label={'From ' + trip.from + ' to ' + trip.to}><PlaceChip data={data} name={trip.from} /><span aria-hidden="true">→</span><PlaceChip data={data} name={trip.to} /></div>
           <p className="fine-print">
             {formatDayLabel(trip.startDate)}{trip.endDate !== trip.startDate ? ' – ' + formatDayLabel(trip.endDate) : ''}
             {' · '}{tripDates(trip).length} day{tripDates(trip).length === 1 ? '' : 's'}
@@ -221,7 +222,7 @@ export function TravelView() {
                       <ul className="trip-list">
                         {items.map((i) => (
                           <li key={i.id} className={'trip-item kind-' + i.kind}>
-                            <div><strong>{i.title}</strong><small>{formatMinutes(i.startMinutes)} – {formatMinutes(i.startMinutes + i.durationMinutes)} · {i.kind === 'travel' ? i.from + ' → ' + i.to : i.place || trip.to}</small></div>
+                            <div><strong>{i.title}</strong><small>{formatMinutes(i.startMinutes)} – {formatMinutes(i.startMinutes + i.durationMinutes)} · {KIND[i.kind]}</small><span className="card-place-tags"><PlaceChip data={data} name={i.kind === 'travel' ? (i.from || trip.from) + ' → ' + (i.to || trip.to) : i.place || trip.to} /></span></div>
                           </li>
                         ))}
                       </ul>
@@ -341,7 +342,7 @@ export function TravelView() {
                             <input type="checkbox" aria-label={'Include ' + i.title + ' on ' + d} checked={!excluded.has(i.id)} onChange={() => toggle(i.id)} />
                             <span className="trip-item-body">
                               <strong>{i.title}</strong>
-                              <small>{formatMinutes(i.startMinutes)} – {formatMinutes(i.startMinutes + i.durationMinutes)} · {KIND[i.kind]} · {i.kind === 'travel' ? i.from + ' → ' + i.to : i.place || trip.to}</small>
+                              <small>{formatMinutes(i.startMinutes)} – {formatMinutes(i.startMinutes + i.durationMinutes)} · {KIND[i.kind]}</small><span className="card-place-tags"><PlaceChip data={data} name={i.kind === 'travel' ? (i.from || trip.from) + ' → ' + (i.to || trip.to) : i.place || trip.to} /></span>
                             </span>
                           </label>
                         </li>

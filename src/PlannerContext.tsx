@@ -1,6 +1,7 @@
+import { applyScheduledHabits, reconcileScheduledHabits } from './autoHabits'
 import type { PlannerData as TripPlannerData } from './types'
 import { goalPortable, habitPortable, tripOn } from './trips'
-import { isAutoTravel, plainBlocks, withTravel, TRAVEL_CATEGORY, travelCategory } from './places'
+import { dumpPlace, isAutoTravel, plainBlocks, resolver, withTravel, TRAVEL_CATEGORY, travelCategory } from './places'
 import type { PlaceBook } from './types'
 import { CapacityLedger } from './capacity'
 import type { MonthCapacity } from './types'
@@ -25,7 +26,9 @@ import type { HabitPlanItem } from './aiHabitPlan'
 import { loadNvidiaKey, loadPlanner, saveNvidiaKey, savePlanner, sanitizePlanner } from './storage'
 import {
   SLOT_MINUTES,
+  addDays,
   canPlace,
+  daysInMonth,
   defaultData,
   findFreeStart,
   getDay,
@@ -119,6 +122,7 @@ type PlannerContextValue = {
   applyHabitPlan: (items: HabitPlanItem[]) => void
   addDump: (text: string) => void
   updateDump: (id: string, text: string) => void
+  setDumpPlace: (id: string, placeId: string) => void
   toggleDump: (id: string) => void
   deleteDump: (id: string) => void
   setPriorityText: (index: number, text: string) => void
@@ -165,8 +169,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     dateRef.current = date
   }, [data, date])
 
-  const commit = useCallback((next: PlannerData) => {
-    const synced = withTravel(next, dataRef.current)
+  const commit = useCallback((next: PlannerData, incoming = false) => {
+    const synced = withTravel(incoming ? next : reconcileScheduledHabits(next, dataRef.current), dataRef.current)
     dataRef.current = synced
     setData(synced)
   }, [])
@@ -179,7 +183,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
 
   const undo = useCallback(() => {
     if (!undoRef.current) return
-    commit(undoRef.current)
+    commit(undoRef.current, true)
     undoRef.current = null
     setUndoLabel('')
   }, [commit])
@@ -223,9 +227,17 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ready) return
-    const next = applyRecurring(dataRef.current, date)
+    let next = applyRecurring(dataRef.current, date)
+    const dates = [date]
+    if (view === 'week') {
+      const start = weekStartKey(date)
+      for (let i = 0; i < 7; i++) dates.push(addDays(start, i))
+    } else if (view === 'month') {
+      dates.push(...daysInMonth(monthKey(date)))
+    }
+    next = applyScheduledHabits(next, dates)
     if (next !== dataRef.current) commit(next)
-  }, [ready, date, data.recurring, commit])
+  }, [ready, date, view, data, commit])
 
   const day = useMemo(() => getDay(data, date), [data, date])
 
@@ -362,7 +374,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         weeks: mapPages(current.weeks),
         habits: current.habits.map(clear),
         recurring: current.recurring.map(clear),
-        days: Object.fromEntries(Object.entries(current.days).map(([k, p]) => [k, { ...p, blocks: p.blocks.map(clear) }])),
+        days: Object.fromEntries(Object.entries(current.days).map(([k, p]) => [k, { ...p, blocks: p.blocks.map(clear), dump: p.dump.map(clear) }])),
       }
     }
     commit(next)
@@ -526,6 +538,33 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     )
   }, [commit])
 
+  const setDumpPlace = useCallback((id: string, placeId: string) => {
+    const current = dataRef.current
+    const date = dateRef.current
+    const page = getDay(current, date)
+    const item = page.dump.find((entry) => entry.id === id)
+    if (!item) return
+    const updated = { ...item }
+    if (placeId) updated.placeId = placeId
+    else delete updated.placeId
+    const previous = dumpPlace(current, item)
+    const resolved = dumpPlace(current, updated)
+    const priorityIds = new Set(page.priorities.flatMap((p) => p?.dumpId === id ? [p.id] : []))
+    commit(withDay(current, date, (d) => ({
+      ...d,
+      dump: d.dump.map((entry) => entry.id === id ? updated : entry),
+      blocks: d.blocks.map((block) => {
+        const linked = (block.sourceKind === 'dump' && block.sourceId === id) ||
+          (block.sourceKind === 'priority' && !!block.sourceId && priorityIds.has(block.sourceId))
+        if (!linked || block.done || (block.placeId && block.placeId !== previous)) return block
+        const copy = { ...block }
+        if (resolved) copy.placeId = resolved
+        else delete copy.placeId
+        return copy
+      }),
+    })))
+  }, [commit])
+
   const toggleDump = useCallback((id: string) => {
     commit(
       withDay(dataRef.current, dateRef.current, (page) => ({
@@ -684,8 +723,12 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const hourStart = findFreeStart(current.settings, plainBlocks(page.blocks), 60, preferred)
     const halfStart = hourStart ?? findFreeStart(current.settings, plainBlocks(page.blocks), SLOT_MINUTES, preferred)
     if (halfStart === null) return null
+    const dumpId = payload.kind === 'dump' ? payload.id : page.priorities.find((p) => p?.id === payload.id)?.dumpId
+    const sourceDump = page.dump.find((item) => item.id === dumpId)
+    const sourcePlace = sourceDump ? dumpPlace(current, sourceDump) : undefined
     return addBlock({
       title: payload.text,
+      ...(sourcePlace ? { placeId: sourcePlace } : {}),
       startMinutes: halfStart,
       durationMinutes: hourStart === null ? SLOT_MINUTES : 60,
       priority: payload.priority,
@@ -705,6 +748,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       if (Object.keys(patch).some((k) => k !== 'done')) return false
     }
     const next = { ...existing, ...patch, id: existing.id }
+    if (existing.autoHabit && Object.keys(patch).some((key) => {
+      const k = key as keyof TimeBlock
+      return k !== 'done' && next[k] !== existing[k]
+    })) delete next.autoHabit
     for (const key of Object.keys(next) as Array<keyof TimeBlock>) {
       if (next[key] === undefined) delete next[key]
     }
@@ -738,6 +785,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         if (existing?.recurringId && !skipped.includes(existing.recurringId)) skipped.push(existing.recurringId)
         return {
           ...page,
+          ...(existing?.habitId ? { skippedHabits: [...new Set([...(page.skippedHabits ?? []), existing.habitId])] } : {}),
           blocks: page.blocks.filter((block) => block.id !== id),
           skippedRecurring: skipped,
         }
@@ -756,11 +804,16 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       ...page,
       blocks: page.blocks.map((item) => (item.id === id ? { ...item, done } : item)),
     }))
-    if (done && block.habitId && next.habits.some((habit) => habit.id === block.habitId)) {
+    if (block.habitId && next.habits.some((habit) => habit.id === block.habitId)) {
       const existing = next.habitLog[date] ?? []
-      if (!existing.includes(block.habitId)) {
-        next = { ...next, habitLog: { ...next.habitLog, [date]: [...existing, block.habitId] } }
-      }
+      const logged = done
+        ? (existing.includes(block.habitId) ? existing : [...existing, block.habitId])
+        : existing.filter((id) => id !== block.habitId)
+      next = { ...next, habitLog: { ...next.habitLog, [date]: logged } }
+      next = withDay(next, date, (page) => ({
+        ...page,
+        blocks: page.blocks.map((item) => item.habitId === block.habitId ? { ...item, done } : item),
+      }))
     }
     commit(next)
   }, [commit])
@@ -778,12 +831,12 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const replaceData = useCallback((raw: unknown) => {
     const parsed = sanitizePlanner(raw)
     if (!parsed) return false
-    commit(parsed)
+    commit(parsed, true)
     return true
   }, [commit])
 
   const applySyncedData = useCallback((next: PlannerData) => {
-    commit(next)
+    commit(next, true)
   }, [commit])
 
   const carryOver = useCallback(() => {
@@ -819,8 +872,13 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const toggleHabit = useCallback((habitId: string, date = dateRef.current) => {
     const current = dataRef.current
     const existing = current.habitLog[date] ?? []
-    const next = existing.includes(habitId) ? existing.filter((id) => id !== habitId) : [...existing, habitId]
-    commit({ ...current, habitLog: { ...current.habitLog, [date]: next } })
+    const done = !existing.includes(habitId)
+    const next = done ? [...existing, habitId] : existing.filter((id) => id !== habitId)
+    const page = current.days[date]
+    const days = page && page.blocks.some((b) => b.habitId === habitId && b.done !== done)
+      ? { ...current.days, [date]: { ...page, blocks: page.blocks.map((b) => b.habitId === habitId ? { ...b, done } : b) } }
+      : current.days
+    commit({ ...current, days, habitLog: { ...current.habitLog, [date]: next } })
   }, [commit])
 
   const addCategory = useCallback((name: string, color: BlockColor) => {
@@ -912,12 +970,14 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let next = dataRef.current
     const parent = draft.parent
     let added = 0
+    const itemPlace = (item: BreakdownDraft['items'][number]) =>
+      resolver(next).valid(item.placeId) ?? resolver(next).goalPlace(parent.id) ?? parent.placeId
     const make = (item: BreakdownDraft['items'][number]): GoalItem => ({
       id: uid(),
       text: item.text.trim(),
       done: false,
       parentId: parent.id,
-      ...(parent.placeId ? { placeId: parent.placeId } : {}),
+      ...(itemPlace(item) ? { placeId: itemPlace(item) } : {}),
       ...(parent.categoryId ? { categoryId: parent.categoryId } : {}),
       ...(parent.priority && parent.priority !== 'medium' ? { priority: parent.priority } : {}),
       ...(item.estimatedHours > 0 ? { estimatedHours: item.estimatedHours } : {}),
@@ -950,7 +1010,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       const fresh = items.filter((item) => !page.dump.some((entry) => entry.text.trim().toLowerCase() === item.text.trim().toLowerCase()))
       next = withDay(next, day, (dayPage) => ({
         ...dayPage,
-        dump: [...dayPage.dump, ...fresh.map((item) => ({ id: uid(), text: item.text.trim(), done: false }))],
+        dump: [...dayPage.dump, ...fresh.map((item) => ({ id: uid(), text: item.text.trim(), done: false, parentId: parent.id, ...(resolver(next).valid(item.placeId) ? { placeId: item.placeId } : {}) }))],
       }))
       added = fresh.length
     }
@@ -1134,7 +1194,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
               text: item.text.trim(),
               done: false,
               ...(item.parentId ? { parentId: item.parentId } : {}),
-              ...(item.placeId ? { placeId: item.placeId } : {}),
+              ...((item.placeId ?? resolver(next).goalPlace(item.goalId)) ? { placeId: item.placeId ?? resolver(next).goalPlace(item.goalId) } : {}),
               ...(item.categoryId ? { categoryId: item.categoryId } : {}),
               ...(item.priority !== 'medium' ? { priority: item.priority } : {}),
             },
@@ -1155,7 +1215,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       commit(
         withDay(dataRef.current, dateRef.current, (page) => ({
           ...page,
-          dump: [...page.dump, ...cleaned.map((text) => ({ id: uid(), text, done: false }))],
+          dump: [...page.dump, ...cleaned.map((text) => ({ id: uid(), text, done: false, ...(parentId ? { parentId } : {}) }))],
         })),
       )
       return
@@ -1218,6 +1278,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       applyHabitPlan,
       addDump,
       updateDump,
+      setDumpPlace,
       toggleDump,
       deleteDump,
       setPriorityText,
@@ -1287,6 +1348,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       applyHabitPlan,
       addDump,
       updateDump,
+      setDumpPlace,
       toggleDump,
       deleteDump,
       setPriorityText,

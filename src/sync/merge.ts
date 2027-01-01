@@ -66,6 +66,18 @@ function mergeBlocks(localBlocks: TimeBlock[], remoteBlocks: TimeBlock[], dump: 
   const merged = local.map((block) => ({ ...block }))
   const byId = new Map(merged.map((block) => [block.id, block]))
   for (const block of remote) {
+    if (block.habitId) {
+      const sameHabit = merged.find((entry) => entry.habitId === block.habitId && (entry.autoHabit || block.autoHabit))
+      if (sameHabit && (sameHabit.id !== block.id || stableStringify(sameHabit) !== stableStringify(block))) {
+        const index = merged.indexOf(sameHabit)
+        const preferred = sameHabit.autoHabit && !block.autoHabit ? block : sameHabit
+        const kept = { ...preferred, done: sameHabit.done || block.done }
+        merged[index] = kept
+        byId.delete(sameHabit.id)
+        byId.set(kept.id, kept)
+        continue
+      }
+    }
     const existing = byId.get(block.id)
     if (existing && stableStringify(existing) === stableStringify(block)) continue
     if (existing) {
@@ -100,6 +112,7 @@ export function mergeDay(local: DayPage, remote: DayPage): DayPage {
     priorities,
     blocks: mergeBlocks(local.blocks, remote.blocks, dump),
     skippedRecurring: [...new Set([...(local.skippedRecurring ?? []), ...(remote.skippedRecurring ?? [])])],
+    ...((local.skippedHabits || remote.skippedHabits) ? { skippedHabits: [...new Set([...(local.skippedHabits ?? []), ...(remote.skippedHabits ?? [])])] } : {}),
   }
 }
 

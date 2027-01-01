@@ -37,7 +37,7 @@ export function carryUnfinished(data: PlannerData, fromDate: string): { data: Pl
     if (item.done) continue
     const key = item.text.trim().toLowerCase()
     if (!key || seen.has(key)) continue
-    next.dump.push({ id: uid(), text: item.text, done: false })
+    next.dump.push({ ...item, id: uid(), done: false })
     seen.add(key)
     copied += 1
   }
