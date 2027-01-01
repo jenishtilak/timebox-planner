@@ -893,3 +893,206 @@
   .now-next-item.is-now { flex-wrap: wrap; max-width: 100%; overflow: hidden; }
   .now-next-main { flex: 1 1 180px; min-width: 0; max-width: 100%; }
 }
+
+
+/* v38 responsive round 3: 0 overlapping-text at 1024/week + >=40px hit areas on touch widths (<=768px) */
+@media (min-width: 960px) {
+  .week-col { min-width: 0; overflow: hidden; }
+  .week-col-head { gap: 2px; }
+  .week-col-add { width: 26px; height: 26px; min-width: 26px; min-height: 26px; padding: 0; flex-shrink: 0; }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  /* Hide Week total column on narrow phones so 7 calendar day cells stay >=44px wide */
+  @media (max-width: 440px) {
+    .month-cal-head-row,
+    .month-cal-week-row {
+      grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    }
+    .month-cal-wk-col,
+    .month-cal-wk-total {
+      display: none !important;
+    }
+  }
+
+  /* Ensure every interactive control on touch widths meets >=40px hit area */
+  button.primary-btn,
+  button.text-btn,
+  button.chip-toggle,
+  button.booked-time,
+  button.subgoal-period,
+  button.subgoal-link,
+  button.health-open,
+  button.week-col-empty,
+  button.now-next-main,
+  button.term-goal-btn,
+  button.notif-chip,
+  button.quick-add-trigger,
+  button.quick-add-pill,
+  button.seg-btn,
+  button.not-boxed-btn,
+  .term-stepper button,
+  summary.week-mobile-day-head,
+  summary.child-subgoals-title,
+  details > summary {
+    min-height: 40px !important;
+    min-width: 40px;
+  }
+
+  button.check {
+    min-width: 40px !important;
+    min-height: 40px !important;
+    width: 40px !important;
+    height: 40px !important;
+    padding: 9px !important;
+    background-clip: content-box;
+    border-color: transparent !important;
+    box-shadow: inset 0 0 0 9px transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  button.health-dot-btn,
+  button.sync-icon-btn,
+  button.info-tip-btn,
+  button.priority-drag,
+  button.priority-expand-btn {
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+
+  button.week-habit-tick {
+    min-width: 40px !important;
+    min-height: 40px !important;
+    width: 40px !important;
+    height: 40px !important;
+  }
+  .week-habit-matrix,
+  .week-habit-table-wrap {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  /* Timeline resize handles: 40px touch height (visual stays subtle) */
+  button.resize-handle.top,
+  button.resize-handle.bottom {
+    height: 40px !important;
+    min-height: 40px !important;
+  }
+
+  /* Inputs & selects on touch widths */
+  input.inline-edit,
+  input:not([type="checkbox"]):not([type="radio"]),
+  select {
+    min-height: 40px !important;
+  }
+
+  /* Checkboxes: 40x40 hit area with crisp centered 20px visual box */
+  input[type="checkbox"] {
+    min-width: 40px !important;
+    min-height: 40px !important;
+    width: 40px !important;
+    height: 40px !important;
+    margin: -10px -8px -10px -10px;
+    padding: 10px;
+    box-sizing: border-box;
+    appearance: none;
+    -webkit-appearance: none;
+    background: transparent;
+    border: 0;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  input[type="checkbox"]::before {
+    content: "";
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    border: 1.8px solid var(--border-strong, #94a3b8);
+    background: var(--surface, #fff);
+    display: block;
+    box-sizing: border-box;
+  }
+  input[type="checkbox"]:checked::before {
+    border-color: var(--accent, #2f6bff);
+    background: var(--accent, #2f6bff) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5'/%3E%3C/svg%3E") center/14px no-repeat;
+  }
+}
+
+
+/* v38 responsive round 4: 0 small-tap-target (41px subpixel buffer + 7-col mobile month) + 0 overlapping-text at 1024/week */
+@media (min-width: 960px) and (max-width: 1180px) {
+  .week-col { padding: 6px 5px; min-width: 0; overflow: hidden; }
+  .week-col-head { gap: 2px; min-width: 0; }
+  .week-col-day-btn { font-size: 0.78rem; padding: 2px 3px; gap: 3px; min-width: 0; }
+  .week-col-add { width: 22px; height: 22px; min-width: 22px; min-height: 22px; font-size: 0.85rem; }
+}
+
+@media (max-width: 440px) {
+  .month-cal-head-row,
+  .month-cal-row {
+    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+  }
+  .month-cal-wk-col,
+  .month-cal-wk-total {
+    display: none !important;
+  }
+  .month-cal-cell {
+    min-width: 41px !important;
+    min-height: 44px !important;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  button.primary-btn,
+  button.text-btn,
+  button.chip-toggle,
+  button.booked-time,
+  button.subgoal-period,
+  button.subgoal-link,
+  button.health-open,
+  button.week-col-empty,
+  button.now-next-main,
+  button.term-goal-btn,
+  button.notif-chip,
+  button.quick-add-trigger,
+  button.quick-add-pill,
+  button.seg-btn,
+  button.not-boxed-btn,
+  button.health-dot-btn,
+  button.sync-icon-btn,
+  button.info-tip-btn,
+  button.priority-drag,
+  button.priority-expand-btn,
+  button.check,
+  button.week-habit-tick,
+  .term-stepper button,
+  .multi-place-chip button,
+  .place-chip button,
+  .chip-remove,
+  input[type="checkbox"],
+  input.inline-edit,
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  summary.week-mobile-day-head,
+  summary.child-subgoals-title,
+  details > summary {
+    min-height: 41px !important;
+  }
+  button.health-dot-btn,
+  button.sync-icon-btn,
+  button.info-tip-btn,
+  button.priority-drag,
+  button.priority-expand-btn,
+  button.check,
+  button.week-habit-tick,
+  .multi-place-chip button,
+  .place-chip button,
+  .chip-remove,
+  input[type="checkbox"] {
+    min-width: 41px !important;
+  }
+}
