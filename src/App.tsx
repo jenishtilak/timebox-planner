@@ -4,6 +4,12 @@ import { TimeboxWorkspace, type WorkspaceRequest, type WorkspaceAction } from '.
 import type { WorkspaceScope } from './timeboxWorkspace'
 import './v29.css'
 import './v36.css'
+import './v37.css'
+import { QuickAddSheet } from './components/QuickAddSheet'
+import { shouldIgnoreQuickAddShortcut } from './quickAdd'
+import { evaluateSwipe, shouldIgnoreSwipeTarget } from './swipeNav'
+import { SkipDaysPanel } from './components/SkipDays'
+const SKIP_LABELS: Record<'sick' | 'holiday' | 'travel', string> = { sick: 'Sick', holiday: 'Holiday', travel: 'Travel' }
 import { CollapsibleSection } from './components/CollapsibleSection'
 import { NowAndNext } from './components/NowAndNext'
 import { StaleClientGuard } from './components/RecoverySettings'
@@ -15,7 +21,6 @@ import { PriorityLayout } from './components/PriorityQueue'
 import { numberedText } from './goalNumbers'
 import { computeReviewStats, writeWeeklyReview } from './weeklyReview'
 import { collectAiSelection, HeaderNotifications, PlanWithAiMenu, useBannerDismissals, usePlannerClock, type BannerItem, type MenuAction } from './components/PlannerMenu'
-import { DaySkipMenu } from './components/SkipDays'
 import { suggestHabitPlan, type HabitPlanItem } from './aiHabitPlan'
 import { HabitPlanSheet } from './components/HabitPlanSheet'
 import { getMonth, getWeek } from './time'
@@ -107,6 +112,19 @@ function PlannerApp() {
     shiftPeriod,
   } = planner
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const [skipManageOpen, setSkipManageOpen] = useState(false)
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.key.toLowerCase() !== 'n') return
+      if (shouldIgnoreQuickAddShortcut(event.target)) return
+      event.preventDefault()
+      setQuickAddOpen(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const [workspaceRequest, setWorkspaceRequest] = useState<WorkspaceRequest | null>(null)
   const [workspaceMounted, setWorkspaceMounted] = useState(false)
   useEffect(() => {
@@ -403,23 +421,26 @@ function PlannerApp() {
     openTimebox('week', ids, hours ? 'Planned hours for next week: ' + hours + '.' : '', next)
   }
 
-  function swipeBlocked(target: EventTarget | null) {
-    return target instanceof Element && Boolean(target.closest('.timeline-scroll, .time-block, input, textarea, select, button'))
-  }
-
   function beginSwipe(x: number, y: number, target: EventTarget | null) {
-    if (swipeBlocked(target)) return
+    if (dragRef.current) return
+    if (shouldIgnoreSwipeTarget(target)) return
     swipeRef.current = { x, y }
   }
 
   function finishSwipe(x: number, y: number) {
     const start = swipeRef.current
     swipeRef.current = null
-    if (!start || view === 'stats' || view === 'habits' || view === 'travel' || view === 'timebox') return
-    const dx = x - start.x
-    const dy = y - start.y
-    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.4) return
-    shiftPeriod(dx < 0 ? 1 : -1)
+    if (!start) return
+    const hasSelection = !!window.getSelection?.()?.toString().trim()
+    const dir = evaluateSwipe({
+      dx: x - start.x,
+      dy: y - start.y,
+      view,
+      dragging: !!dragRef.current,
+      hasSelection,
+    })
+    if (dir === 0) return
+    shiftPeriod(dir)
     haptic()
   }
 
@@ -486,6 +507,14 @@ function PlannerApp() {
   }
 
   const aiActions: MenuAction[] = []
+  if (view === 'day' && date === todayKey()) {
+    aiActions.push({
+      id: 'plan-ritual',
+      label: 'Plan ritual',
+      hint: new Date().getHours() < 15 ? 'Morning check-in' : 'Evening wrap-up',
+      run: () => setRitual(new Date().getHours() < 15 ? 'morning' : 'evening'),
+    })
+  }
   {
     const planningOff = view === 'day' ? skipDayInfo(data, date) : undefined
     const reviewWeek = view === 'stats' ? (statsWeek ?? weekStartKey(todayKey())) : weekStartKey(date)
@@ -597,6 +626,28 @@ function PlannerApp() {
   if (view !== 'timebox') {
     aiActions.push({ id: 'timebox-workspace', label: 'Timebox', hint: 'Open the AI planning workspace', run: openWorkspace })
   }
+  if (view === 'day') {
+    const manualSkip = data.settings.skipDays?.[date]
+    const setSkip = (reason: 'sick' | 'holiday' | 'travel' | null) => {
+      const next = { ...data.settings.skipDays }
+      if (reason) next[date] = reason
+      else delete next[date]
+      planner.updateSettings({ skipDays: next })
+    }
+    aiActions.push({
+      id: 'day-skip',
+      label: manualSkip ? 'Skip day (' + SKIP_LABELS[manualSkip] + ')' : 'Skip this day',
+      children: [
+        ...(['sick', 'holiday', 'travel'] as const).map((r) => ({
+          id: 'skip-' + r,
+          label: 'Mark as ' + SKIP_LABELS[r] + (manualSkip === r ? ' ✓' : ''),
+          run: () => setSkip(r),
+        })),
+        ...(manualSkip ? [{ id: 'skip-clear', label: 'Remove skip day', run: () => setSkip(null) }] : []),
+        { id: 'skip-manage', label: 'Manage skip days…', run: () => setSkipManageOpen(true) },
+      ],
+    })
+  }
   const banners: BannerItem[] = []
   if (missedRecent.length > 0 && !data.settings.autoRescheduleMissed) {
     banners.push({
@@ -688,16 +739,10 @@ function PlannerApp() {
       <a className="skip-link" href="#main-content">
         Skip to planner
       </a>
-      <Header onOpenSettings={() => setSettingsOpen(true)} addButton={renderAdd("desktop-add")} notifications={<HeaderNotifications items={banners} day={bannerDay} dismissed={bannerDismissals.current} onDismiss={bannerDismissals.dismiss} />} planningActions={<>
+      <Header onOpenSettings={() => setSettingsOpen(true)} addButton={<button type="button" className="primary-btn quick-add-trigger" aria-label="Add" title="Add (N)" onClick={() => setQuickAddOpen(true)}><span aria-hidden="true">+</span><span className="quick-add-label">Add</span></button>} notifications={<HeaderNotifications items={banners} day={bannerDay} dismissed={bannerDismissals.current} onDismiss={bannerDismissals.dismiss} />} planningActions={<>
         <div className="planner-toolbar" aria-label={(view === 'day' ? 'Day' : view.charAt(0).toUpperCase() + view.slice(1)) + ' planning actions'}>
-          {view === 'day' && date === todayKey() ? (
-            <button type="button" className="ghost-btn planner-ritual" onClick={() => setRitual(new Date().getHours() < 15 ? 'morning' : 'evening')}>
-              Plan ritual
-            </button>
-          ) : null}
           <span className="planner-toolbar-spacer" />
           <PlanWithAiMenu key={view + ':' + date} actions={aiActions} busy={busy} />
-          {view === 'day' ? <DaySkipMenu key={'skip:' + date} /> : null}
         </div>
 </>} />
       <div
@@ -824,6 +869,18 @@ function PlannerApp() {
       ) : null}
       {habitPlan ? <HabitPlanSheet items={habitPlan} onClose={() => setHabitPlan(null)} /> : null}
       {settingsOpen ? <SettingsSheet onClose={() => setSettingsOpen(false)} onNotice={setNotice} /> : null}
+      <QuickAddSheet open={quickAddOpen} onClose={() => setQuickAddOpen(false)} onAdded={setNotice} />
+      {skipManageOpen ? (
+        <div className="sheet-backdrop" onClick={() => setSkipManageOpen(false)}>
+          <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="day-skip-manage-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') setSkipManageOpen(false) }}>
+            <div className="sheet-head">
+              <h2 id="day-skip-manage-title">Skip days</h2>
+              <button type="button" className="icon-btn" aria-label="Close skip days" onClick={() => setSkipManageOpen(false)}>×</button>
+            </div>
+            <SkipDaysPanel />
+          </div>
+        </div>
+      ) : null}
       {rescheduleMoves ? (
         <ReschedulePreview
           moves={rescheduleMoves}

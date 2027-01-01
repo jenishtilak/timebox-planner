@@ -1,0 +1,338 @@
+import { rankedPriorities } from './completedPriorities'
+import { blockGoalId } from './goalNumbers'
+import { reserveHabits } from './habitSchedule'
+import { effectiveGoalId } from './priorityHierarchy'
+import { canPlace, getDay, SLOT_MINUTES, todayKey } from './time'
+import type { GoalItem, PeriodPriority, PlannerData, TimeBlock } from './types'
+
+export const DAY_PRIORITY_BOX_PREFIX = 'dpbox:'
+
+export function dayPriorityBoxId(date: string, priorityId: string): string {
+  return DAY_PRIORITY_BOX_PREFIX + date + ':' + priorityId
+}
+
+export function isAutoPriorityBox(block: TimeBlock): boolean {
+  return !!block.autoPriorityBox || block.id.startsWith(DAY_PRIORITY_BOX_PREFIX)
+}
+
+function locateGoal(data: PlannerData, id: string): GoalItem | undefined {
+  for (const y of Object.values(data.years ?? {})) {
+    const g = y.goals.find((x) => x.id === id)
+    if (g) return g
+  }
+  for (const m of Object.values(data.months ?? {})) {
+    const g = m.goals.find((x) => x.id === id)
+    if (g) return g
+  }
+  for (const w of Object.values(data.weeks ?? {})) {
+    const g = w.goals.find((x) => x.id === id)
+    if (g) return g
+  }
+  for (const d of Object.values(data.days ?? {})) {
+    const g = d.dump.find((x) => x.id === id)
+    if (g) return g as unknown as GoalItem
+  }
+  return undefined
+}
+
+export function rootGoalOf(data: PlannerData, goalId?: string): string | undefined {
+  if (!goalId) return undefined
+  const seen = new Set<string>()
+  let cur: string | undefined = goalId
+  while (cur && !seen.has(cur)) {
+    seen.add(cur)
+    const g = locateGoal(data, cur)
+    if (!g?.parentId || seen.has(g.parentId)) return cur
+    cur = g.parentId
+  }
+  return cur
+}
+
+export function priorityLinkedGoalId(data: PlannerData, date: string, item: PeriodPriority, rank: number): string | undefined {
+  if (item.autoGoalId) return item.autoGoalId
+  if (item.goalMode === 'none') return undefined
+  if (item.goalId) return item.goalId
+  return effectiveGoalId(data, { scope: 'day', key: date, item, rank })
+}
+
+export function priorityDurationMinutes(data: PlannerData, goalId?: string): number {
+  if (goalId) {
+    const g = locateGoal(data, goalId)
+    if (g?.estimatedHours && g.estimatedHours > 0) {
+      const mins = Math.round((g.estimatedHours * 60) / SLOT_MINUTES) * SLOT_MINUTES
+      return Math.min(120, Math.max(SLOT_MINUTES, mins))
+    }
+  }
+  return SLOT_MINUTES
+}
+
+/** Find active parent boxes on `date` whose goal or root matches `rootId`. */
+export function parentBoxesForRoot(
+  data: PlannerData,
+  date: string,
+  rootId: string,
+  now = new Date(),
+): TimeBlock[] {
+  const day = data.days[date]
+  if (!day) return []
+  const today = todayKey(now)
+  const nowMin = now.getHours() * 60 + now.getMinutes()
+  return day.blocks
+    .filter((b) => {
+      if (b.travel || b.journey || b.habitId || isAutoPriorityBox(b)) return false
+      if (b.done) return false
+      const missed = date < today || (date === today && b.startMinutes + b.durationMinutes <= nowMin)
+      if (missed) return false
+      const gId = blockGoalId(data, b, date)
+      if (!gId) return false
+      return gId === rootId || rootGoalOf(data, gId) === rootId
+    })
+    .sort((a, b) => a.startMinutes - b.startMinutes)
+}
+
+export type DayPriorityBoxStatus =
+  | { status: 'parent-box'; boxId: string; minutes: number }
+  | { status: 'boxed'; boxId: string; auto: boolean }
+  | { status: 'no-time'; reason: string }
+  | { status: 'done' }
+  | { status: 'skipped' }
+
+function dailyLimitMinutes(data: PlannerData): number {
+  const raw = data.settings.timeboxDailyHours
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw * 60)
+  return Math.max(60, data.settings.dayEndMinutes - data.settings.dayStartMinutes)
+}
+
+function nextSlotStart(data: PlannerData, date: string, now: Date): number {
+  const start = data.settings.dayStartMinutes
+  if (date !== todayKey(now)) return start
+  const nowMin = now.getHours() * 60 + now.getMinutes()
+  const snapped = Math.ceil(nowMin / SLOT_MINUTES) * SLOT_MINUTES
+  return Math.max(start, snapped)
+}
+
+function findNextFreeSlot(
+  occupied: TimeBlock[],
+  fromMinutes: number,
+  dayEndMinutes: number,
+  durationMinutes: number,
+): number | null {
+  for (let m = fromMinutes; m + durationMinutes <= dayEndMinutes; m += SLOT_MINUTES) {
+    if (canPlace(occupied, { startMinutes: m, durationMinutes })) return m
+  }
+  return null
+}
+
+/**
+ * Pure, deterministic, idempotent auto-boxing of Day priorities for the given dates.
+ * - Linked Day priorities whose top-level parent has a box that day allocate inside that parent box (via parentAllocation.ts).
+ * - Unlinked Day priorities (or those whose parent isn't boxed today) auto-place into the next free slot within daily limit (habits counted).
+ * - Manual blocks and user-moved auto boxes are never overwritten.
+ * - Done or removed priorities have their auto boxes removed, freeing capacity.
+ * - Returns the exact same `data` reference when nothing changed (no sync loops).
+ */
+export function syncDayPriorityBoxes(
+  data: PlannerData,
+  dates: string[],
+  now = new Date(),
+): PlannerData {
+  const uniqueDates = [...new Set(dates.filter(Boolean))]
+  if (!uniqueDates.length) return data
+
+  let nextDays: Record<string, typeof data.days[string]> | null = null
+
+  for (const date of uniqueDates) {
+    const existingDay = data.days[date]
+    if (!existingDay) continue
+    if (data.settings.skipDays?.[date]) continue
+
+    const day = getDay(data, date)
+    const items = rankedPriorities(day)
+    const activeIds = new Set(items.filter((i) => !i.done && !i.autoGoalId).map((i) => i.id))
+
+    // Keep all non-auto blocks and any user-moved auto boxes for still-active priorities
+    const kept: TimeBlock[] = []
+    const existingAutoById = new Map<string, TimeBlock>()
+    for (const b of day.blocks) {
+      if (!isAutoPriorityBox(b)) {
+        kept.push(b)
+      } else {
+        existingAutoById.set(b.id, b)
+        if (b.autoPriorityMoved && b.sourceId && activeIds.has(b.sourceId)) {
+          kept.push(b)
+        }
+      }
+    }
+
+    // Reserve habit minutes and track daily budget (counting habits + existing work blocks)
+    const habitRes = reserveHabits({ ...data, days: { ...data.days, [date]: { ...day, blocks: kept } } }, date)
+    const habitReservations = habitRes.blocks
+    const habitMinutes =
+      kept.filter((b) => !!b.habitId).reduce((s, b) => s + b.durationMinutes, 0) +
+      habitReservations.reduce((s, h) => s + h.durationMinutes, 0)
+    const existingWorkMinutes = kept
+      .filter((b) => !b.habitId && !b.travel && !b.journey)
+      .reduce((s, b) => s + b.durationMinutes, 0)
+    const limitMin = dailyLimitMinutes(data)
+    let budgetLeft = Math.max(0, limitMin - habitMinutes - existingWorkMinutes)
+
+    // Track remaining capacity inside each parent box on this date
+    const parentRemaining = new Map<string, number>()
+    for (const b of kept) {
+      if (!b.travel && !b.journey && !b.habitId && !b.done) {
+        parentRemaining.set(b.id, b.durationMinutes)
+      }
+    }
+
+    // Occupied intervals = kept plain blocks + habit reservations
+    const occupied: TimeBlock[] = [
+      ...kept.filter((b) => !b.travel),
+      ...habitReservations,
+    ]
+
+    const fromMin = nextSlotStart(data, date, now)
+    const placed: TimeBlock[] = [...kept]
+
+    for (let idx = 0; idx < items.length; idx++) {
+      const item = items[idx]!
+      if (item.done || item.autoGoalId) continue
+
+      // Already manually boxed or user-moved auto box? Leave it untouched.
+      if (placed.some((b) => b.sourceKind === 'priority' && b.sourceId === item.id)) continue
+
+      const goalId = priorityLinkedGoalId(data, date, item, idx + 1)
+      const rootId = rootGoalOf(data, goalId)
+      const dur = priorityDurationMinutes(data, goalId)
+
+      // (a) Check if top-level parent has a box today with capacity
+      if (rootId) {
+        const pBoxes = parentBoxesForRoot(data, date, rootId, now)
+        let fitInParent = false
+        for (const pb of pBoxes) {
+          const left = parentRemaining.get(pb.id) ?? 0
+          if (left >= SLOT_MINUTES) {
+            parentRemaining.set(pb.id, Math.max(0, left - Math.min(dur, left)))
+            fitInParent = true
+            break
+          }
+        }
+        if (fitInParent) continue
+      }
+
+      // (b) No parent box today (or parent box full): auto-place into next free slot within daily limit
+      if (budgetLeft < dur) continue
+      const slot = findNextFreeSlot(occupied, fromMin, data.settings.dayEndMinutes, dur)
+      if (slot === null) continue
+
+      const id = dayPriorityBoxId(date, item.id)
+      const prev = existingAutoById.get(id)
+      const linkedGoal = goalId ? locateGoal(data, goalId) : undefined
+      const cat = linkedGoal?.categoryId ? data.categories.find((c) => c.id === linkedGoal.categoryId) : undefined
+      const block: TimeBlock = {
+        id,
+        title: item.text,
+        startMinutes: slot,
+        durationMinutes: dur,
+        color: cat?.color ?? prev?.color ?? 'blue',
+        done: false,
+        priority: true,
+        sourceKind: 'priority',
+        sourceId: item.id,
+        ...(goalId ? { goalId } : {}),
+        ...(linkedGoal?.categoryId ? { categoryId: linkedGoal.categoryId } : {}),
+        autoPriorityBox: true,
+      }
+      placed.push(block)
+      occupied.push(block)
+      budgetLeft -= dur
+    }
+
+    placed.sort((a, b) => a.startMinutes - b.startMinutes || a.id.localeCompare(b.id))
+
+    // Idempotency check: only allocate new objects if blocks actually changed
+    const same =
+      placed.length === day.blocks.length &&
+      placed.every((b, i) => {
+        const o = day.blocks[i]!
+        return (
+          b.id === o.id &&
+          b.title === o.title &&
+          b.startMinutes === o.startMinutes &&
+          b.durationMinutes === o.durationMinutes &&
+          b.done === o.done &&
+          b.goalId === o.goalId &&
+          b.autoPriorityBox === o.autoPriorityBox
+        )
+      })
+
+    if (!same) {
+      if (!nextDays) nextDays = { ...data.days }
+      nextDays[date] = { ...day, blocks: placed }
+    }
+  }
+
+  return nextDays ? { ...data, days: nextDays } : data
+}
+
+/** Pure selector returning boxing status for every Day priority on `date`. */
+export function dayPriorityStatuses(
+  data: PlannerData,
+  date: string,
+  now = new Date(),
+): Map<string, DayPriorityBoxStatus> {
+  const result = new Map<string, DayPriorityBoxStatus>()
+  const day = data.days[date]
+  if (!day) return result
+  if (data.settings.skipDays?.[date]) {
+    for (const item of rankedPriorities(day)) result.set(item.id, { status: 'skipped' })
+    return result
+  }
+
+  const items = rankedPriorities(day)
+  const parentRemaining = new Map<string, number>()
+  for (const b of day.blocks) {
+    if (!b.travel && !b.journey && !b.habitId && !b.done && !isAutoPriorityBox(b)) {
+      parentRemaining.set(b.id, b.durationMinutes)
+    }
+  }
+
+  for (let idx = 0; idx < items.length; idx++) {
+    const item = items[idx]!
+    if (item.done) {
+      result.set(item.id, { status: 'done' })
+      continue
+    }
+    if (item.autoGoalId) continue
+
+    const directBox = day.blocks.find((b) => b.sourceKind === 'priority' && b.sourceId === item.id)
+    if (directBox) {
+      result.set(item.id, { status: 'boxed', boxId: directBox.id, auto: isAutoPriorityBox(directBox) })
+      continue
+    }
+
+    const goalId = priorityLinkedGoalId(data, date, item, idx + 1)
+    const rootId = rootGoalOf(data, goalId)
+    const dur = priorityDurationMinutes(data, goalId)
+    if (rootId) {
+      const pBoxes = parentBoxesForRoot(data, date, rootId, now)
+      let matchedBox: TimeBlock | null = null
+      let allocMin = 0
+      for (const pb of pBoxes) {
+        const left = parentRemaining.get(pb.id) ?? 0
+        if (left >= SLOT_MINUTES) {
+          allocMin = Math.min(dur, left)
+          parentRemaining.set(pb.id, Math.max(0, left - allocMin))
+          matchedBox = pb
+          break
+        }
+      }
+      if (matchedBox) {
+        result.set(item.id, { status: 'parent-box', boxId: matchedBox.id, minutes: allocMin })
+        continue
+      }
+    }
+
+    result.set(item.id, { status: 'no-time', reason: 'Not boxed: no time left' })
+  }
+  return result
+}

@@ -119,8 +119,8 @@ export function PlanWithAiMenu({ actions, busy }: { actions: MenuAction[]; busy:
   const current = actions.find((a) => a.id === group)
 
   return (
-    <Popover label="Plan with AI" open={open} setOpen={setMenuOpen} className="plan-ai-trigger"
-      trigger={<>{busy ? 'Asking Nemotron…' : 'Plan with AI'} <span aria-hidden="true">▾</span></>}>
+    <Popover label="Plan" open={open} setOpen={setMenuOpen} className="plan-ai-trigger"
+      trigger={<>{busy ? 'Planning…' : 'Plan'} <span aria-hidden="true">▾</span></>}>
       {current ? (
         <>
           <button type="button" role="menuitem" onClick={() => setGroup(null)}>← Back</button>

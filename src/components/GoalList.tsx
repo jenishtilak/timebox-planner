@@ -1,5 +1,6 @@
 import { TermChip } from './GoalTerms'
 import { InfoTip } from './InfoTip'
+import { resolveCategoryColor } from '../categoryColors'
 import { TERMS, TERM_LABEL, TERM_RANGE, termOf } from '../goalTerms'
 import type { GoalTerm } from '../types'
 import { BookedTimes } from './BookedPeriods'
@@ -182,10 +183,11 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
           const goalTime = hours.get(goal.id)
           const linked = parents?.find((parent) => parent.id === goal.parentId)
           const category = data.categories.find((item) => item.id === goal.categoryId)
+          const catColor = resolveCategoryColor(data, { categoryId: goal.categoryId, goalId: goal.id })
           return (
             <Fragment key={goal.id}>
             {showGroup ? <li className="goal-group-head">{groupLabel}</li> : null}
-            <li className={`goal-item${goal.done ? ' done' : ''}${category ? ` cat-${category.color}` : ''}${planning.get(planningKey.goal(goal.id)) ? ' unplanned-card' : ''}`} data-goal-id={goal.id}>
+            <li className={`goal-item${goal.done ? ' done' : ''}${category ? ` cat-${category.color}` : ''}${planning.get(planningKey.goal(goal.id)) ? ' unplanned-card' : ''}`} data-goal-id={goal.id} style={catColor && (scope === 'year' || scope === 'month') ? { borderLeft: '3px solid ' + catColor.spec.accent } : undefined}>
               {onTimebox ? (
                 <label className={goal.done ? 'goal-select disabled' : 'goal-select'}>
                   <input
@@ -234,7 +236,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                         setEditingText(goal.text)
                       }}
                     >
-                      <GoalNumber id={goal.id} />{goal.text}
+                      {catColor ? <span className="cat-dot-inline" style={{ backgroundColor: catColor.spec.accent }} title={catColor.name} aria-hidden="true" /> : null}<GoalNumber id={goal.id} />{goal.text}
                     </button>
                   )}
                   <GoalHealthBadge goalId={goal.id} />

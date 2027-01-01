@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { JourneyBadge } from './JourneyBadge'
 import { ParentAllocations } from './ParentAllocations'
 import { BookedPeriodGoals } from './BookedPeriods'
@@ -18,8 +19,7 @@ import {
   getMonth,
   monthKey,
   todayKey,
-  weekStartKey,
-} from '../time'
+  weekStartKey, nowMinutes} from '../time'
 import { GoalList } from './GoalList'
 import { HabitStrip } from './HabitStrip'
 import type { GoalItem } from '../types'
@@ -28,7 +28,12 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
   const { data, date, weekPage, openDay } = usePlanner()
   const now = useCapacityClock()
   const weekStart = weekStartKey(date)
-  const today = todayKey()
+  const [clock, setClock] = useState(() => new Date())
+  useEffect(() => {
+    const id = window.setInterval(() => setClock(new Date()), 60000)
+    return () => window.clearInterval(id)
+  }, [])
+  const today = todayKey(clock)
   const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index))
   const parentGoals = [...new Set(days.map((day) => monthKey(day)))].flatMap((month) =>
     getMonth(data, month).goals.map((goal) => ({ id: goal.id, text: goal.text })),
@@ -90,6 +95,13 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
                   })}
                 </ol>
               </button>
+              {day === today ? (
+                <div className="week-now-line" aria-label={'Current time ' + formatMinutes(nowMinutes(clock))}>
+                  <span className="now-dot" aria-hidden="true" />
+                  <span className="week-now-rule" aria-hidden="true" />
+                  <span className="week-now-time">{formatMinutes(nowMinutes(clock))}</span>
+                </div>
+              ) : null}
               {(data.days[day]?.blocks.length ?? 0) > 0 ? (
                 <ul className="week-box-list" aria-label={'Time boxes for ' + formatDayLabel(day)}>
                   {[...data.days[day]!.blocks].sort((x, y) => x.startMinutes - y.startMinutes).map((block) => (

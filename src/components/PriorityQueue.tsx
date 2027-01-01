@@ -12,6 +12,9 @@ import { CollapsibleSection } from './CollapsibleSection'
 import { DonePriorities } from './DonePriorities'
 import { InfoTip } from './InfoTip'
 import { GoalNumber } from './GoalNumber'
+import { resolveCategoryColor } from '../categoryColors'
+import { dayPriorityStatuses } from '../dayPriorityBoxer'
+import { addDays } from '../time'
 import { priorityKey, priorityPage, rankedPriorities, type PriorityScopeAll } from '../completedPriorities'
 import { ownPlaces, placeFields, resolver } from '../places'
 import { usePlanner } from '../PlannerContext'
@@ -163,6 +166,7 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
   const all = rankedPriorities(page)
   const limit = topPriorityCount(data, scope)
   const goals = goalCatalog(data)
+  const dayStatuses = scope === 'day' ? dayPriorityStatuses(data, date) : null
   const drag = usePriorityDrag(scope, date)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [text, setText] = useState('')
@@ -211,6 +215,8 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
     const links = queuePriorityLinks(data, scope, date, item)
     const isExpanded = expandedId === item.id
     const goalNumId = item.dumpId || links.goalId
+    const catColor = resolveCategoryColor(data, { goalId: links.goalId })
+    const boxStatus = dayStatuses?.get(item.id)
     if (draft?.original?.id === item.id) {
       return <li key={item.id} className="priority-one-line" data-priority-rank={index}>{editor}</li>
     }
@@ -228,8 +234,9 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
           <PriorityRank index={index} />
           <button type="button" className="check" aria-label={'Complete priority: ' + item.text}
             onClick={() => updatePriorityQueue(scope, date, { type: 'complete', id: item.id })} />
-          <button type="button" className="item-text" onClick={() => setExpandedId(isExpanded ? null : item.id)}>
-            {item.text}
+          <button type="button" className="item-text priority-title-wrap" title={item.text} onClick={() => setExpandedId(isExpanded ? null : item.id)}>
+            {catColor ? <span className="cat-dot-inline" style={{ backgroundColor: catColor.spec.accent }} title={catColor.name} aria-hidden="true" /> : null}
+            <span className="priority-title-clamp">{item.text}</span>
           </button>
           {goalNumId ? <GoalNumber id={goalNumId} /> : null}
           <button
@@ -242,6 +249,31 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
             {isExpanded ? '▴' : '▾'}
           </button>
         </div>
+        {scope === 'day' && boxStatus?.status === 'no-time' ? (
+          <div className="priority-not-boxed" role="status" data-not-boxed={item.id}>
+            <span className="not-boxed-label">{boxStatus.reason}</span>
+            <button
+              type="button"
+              className="text-btn not-boxed-btn"
+              onClick={() => {
+                const tomorrow = addDays(date, 1)
+                updatePriorityQueue('day', tomorrow, { type: 'save', item: { ...item, id: uid(), done: false } })
+                updatePriorityQueue('day', date, { type: 'remove', id: item.id })
+              }}
+            >
+              Box tomorrow
+            </button>
+            <button
+              type="button"
+              className="text-btn not-boxed-btn"
+              onClick={() => {
+                updatePriorityQueue('day', date, { type: 'move', id: item.id, rank: all.length - 1 })
+              }}
+            >
+              Move to Queue
+            </button>
+          </div>
+        ) : null}
         {isExpanded ? (
           <div className="priority-one-line-details">
             {scope !== 'day' && <UnplannedPriority scope={scope} date={date} id={item.id} />}

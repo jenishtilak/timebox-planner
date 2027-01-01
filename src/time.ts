@@ -17,7 +17,7 @@ export const DEFAULT_HABITS: Habit[] = [
 ]
 
 export const SLOT_MINUTES = 30
-export const BLOCK_COLORS: BlockColor[] = ['sage', 'clay', 'ink', 'ochre', 'rose', 'teal']
+export const BLOCK_COLORS: BlockColor[] = ['blue', 'purple', 'green', 'amber', 'rose', 'teal', 'sage', 'clay', 'ink', 'ochre']
 
 export function uid(): string {
   return crypto.randomUUID()

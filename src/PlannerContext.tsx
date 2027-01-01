@@ -5,6 +5,7 @@ import { autoReallocateTerms } from './termPlan'
 import { syncBookedPeriods } from './bookedPeriods'
 import { applyWorkspacePlan as buildAppliedWorkspace, revalidateWorkspacePlan, type WorkspacePlan } from './timeboxWorkspace'
 import { syncAutoPriorities } from './autoPriorities'
+import { isAutoPriorityBox, syncDayPriorityBoxes } from './dayPriorityBoxer'
 import { trackAutoPriorityChanges } from './recovery'
 import { mergeById } from './recovery'
 import { collectItems, enforceTombstones, isGenerated, mergeRecovery, trackLocalChanges, restoreEntries, type ItemEntry } from './recovery'
@@ -125,6 +126,7 @@ type PlannerContextValue = {
   deleteHabit: (id: string) => void
   toggleHabit: (habitId: string, date?: string) => void
   addCategory: (name: string, color: BlockColor) => void
+  updateCategoryColor: (id: string, color: BlockColor) => void
   deleteCategory: (id: string) => void
   addRecurring: (box: Omit<RecurringBox, 'id'>) => void
   deleteRecurring: (id: string) => void
@@ -263,6 +265,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           dates: [dateRef.current],
           trackManual: reason !== 'import',
         }))
+        synced = syncDayPriorityBoxes(synced, [dateRef.current, todayKey()])
       }
     }
 
@@ -373,7 +376,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     void loadPlanner().then((loaded) => {
       if (cancelled) return
-      const withRecurring = syncAutoPriorities(assignGoalNumbers(migrateSubgoalTimeboxes(withTravel(applyRecurring(loaded, todayKey())))), { dates: [dateRef.current] })
+      const withRecurring = syncDayPriorityBoxes(syncAutoPriorities(assignGoalNumbers(migrateSubgoalTimeboxes(withTravel(applyRecurring(loaded, todayKey())))), { dates: [dateRef.current] }), [dateRef.current, todayKey()])
       dataRef.current = withRecurring
       setData(withRecurring)
       setNvidiaKeyState(loadNvidiaKey())
@@ -1044,6 +1047,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     next.title = next.title.trim() || existing.title
     next.durationMinutes = existing.travel ? Math.max(1, next.durationMinutes) : Math.max(SLOT_MINUTES, next.durationMinutes)
     const sameTime = next.startMinutes === existing.startMinutes && next.durationMinutes === existing.durationMinutes
+    if (!sameTime && isAutoPriorityBox(existing)) {
+      next.autoPriorityMoved = true
+    }
     // Renaming or recategorising an existing box must work even if day hours changed later.
     if (
       !sameTime && (
@@ -1200,6 +1206,17 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const category: Category = { id: uid(), name: trimmed, color }
     commit({ ...current, categories: [...current.categories, category] })
   }, [commit])
+
+  const updateCategoryColor = useCallback((id: string, color: BlockColor) => {
+    const current = dataRef.current
+    commitUndoable(
+      {
+        ...current,
+        categories: current.categories.map((c) => (c.id === id ? { ...c, color } : c)),
+      },
+      'Category colour updated',
+    )
+  }, [commitUndoable])
 
   const deleteCategory = useCallback((id: string) => {
     const current = dataRef.current
@@ -1711,6 +1728,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       deleteHabit,
       toggleHabit,
       addCategory,
+      updateCategoryColor,
       deleteCategory,
       addRecurring,
       deleteRecurring,
@@ -1797,6 +1815,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       deleteHabit,
       toggleHabit,
       addCategory,
+      updateCategoryColor,
       deleteCategory,
       addRecurring,
       deleteRecurring,

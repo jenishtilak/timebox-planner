@@ -24,9 +24,9 @@ export function AllocationList({ data, date, boxId, now, numbers }: {
     <span className="parent-allocations" aria-label="Sub-goals allocated by priority">
       {segments.map((s) => {
         const code = goalNumber(data, s.goalId) ?? numbers?.[s.goalId]
-        const title = (code ? code + ' ' : '') + (catalog.get(s.goalId)?.text ?? 'Sub-goal')
+        const title = (code ? code + ' ' : '') + (s.label ?? catalog.get(s.goalId)?.text ?? 'Sub-goal')
         return (
-          <span className="parent-allocation" key={s.goalId + ':' + s.startMinutes} data-allocated-goal={s.goalId}
+          <span className="parent-allocation" key={(s.priorityId ?? s.goalId) + ':' + s.startMinutes} data-allocated-goal={s.goalId}
             title={formatMinutes(s.startMinutes) + '–' + formatMinutes(s.startMinutes + s.durationMinutes) + ' · ' + title}>
             <span className="allocation-rank">{s.queued ? '#' + s.rank : '–'}</span>
             {title} <span className="allocation-hours">({fmtHours(s.durationMinutes)}h)</span>

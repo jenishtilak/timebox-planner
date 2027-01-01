@@ -13,6 +13,7 @@ import { AccountPanel } from './AccountPanel'
 import { DEFAULT_NVIDIA_PROXY_URL } from '../nvidia'
 import { DEFAULT_NVIDIA_MODEL, formatHourChoice, formatMinutes, hourOptions } from '../time'
 import type { BlockColor, ThemePreference } from '../types'
+import { CATEGORY_PALETTE, categoryColorSpec } from '../categoryColors'
 
 type Props = {
   onClose: () => void
@@ -20,7 +21,7 @@ type Props = {
 }
 
 export function SettingsSheet({ onClose, onNotice }: Props) {
-  const { data, nvidiaKey, setNvidiaKey, updateSettings, replaceData, addCategory, deleteCategory } = usePlanner()
+  const { data, nvidiaKey, setNvidiaKey, updateSettings, replaceData, addCategory, updateCategoryColor, deleteCategory } = usePlanner()
   const fileRef = useRef<HTMLInputElement>(null)
   const [importError, setImportError] = useState('')
   const [keyDraft, setKeyDraft] = useState(nvidiaKey)
@@ -250,15 +251,27 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
           <h2>Categories</h2>
         </div>
         <ul className="stat-list">
-          {data.categories.map((category) => (
-            <li key={category.id}>
-              <span className={`category-dot color-${category.color}`} />
-              <span>{category.name}</span>
-              <button type="button" className="text-btn" onClick={() => deleteCategory(category.id)}>
-                Remove
-              </button>
-            </li>
-          ))}
+          {data.categories.map((category) => {
+            const spec = categoryColorSpec(category.color, category.name)
+            return (
+              <li key={category.id} className="settings-category-row">
+                <span className="category-dot" style={{ backgroundColor: spec.accent }} />
+                <span className="settings-category-name">{category.name}</span>
+                <select
+                  aria-label={'Colour for ' + category.name}
+                  value={spec.key}
+                  onChange={(e) => updateCategoryColor(category.id, e.target.value as BlockColor)}
+                >
+                  {CATEGORY_PALETTE.map((c) => (
+                    <option key={c.key} value={c.key}>{c.label}</option>
+                  ))}
+                </select>
+                <button type="button" className="text-btn" onClick={() => deleteCategory(category.id)}>
+                  Remove
+                </button>
+              </li>
+            )
+          })}
         </ul>
         <form
           className="composer"
@@ -270,12 +283,9 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
         >
           <input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder="Add a category" aria-label="Add a category" />
           <select value={categoryColor} aria-label="Category color" onChange={(event) => setCategoryColor(event.target.value as BlockColor)}>
-            <option value="sage">Sage</option>
-            <option value="clay">Clay</option>
-            <option value="ink">Ink</option>
-            <option value="ochre">Ochre</option>
-            <option value="rose">Rose</option>
-            <option value="teal">Teal</option>
+            {CATEGORY_PALETTE.map((c) => (
+              <option key={c.key} value={c.key}>{c.label}</option>
+            ))}
           </select>
           <button type="submit" className="primary-btn">
             Add

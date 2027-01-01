@@ -1,3 +1,4 @@
+import { resolveCategoryColor } from '../categoryColors'
 import { JourneyBadge } from './JourneyBadge'
 import { transitAt } from '../tripLocation'
 import { tripRouteLabel } from '../tripLocation'
@@ -56,6 +57,8 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
   const settings = data.settings
   const slots = slotCount(settings)
   const timelineRef = useRef<HTMLDivElement>(null)
+  const timelineScrollRef = useRef<HTMLDivElement>(null)
+  const lastScrolledDateRef = useRef<string>('')
   const gestureRef = useRef<Gesture>({ kind: 'idle' })
   const previewRef = useRef<TimeBlock | null>(null)
   const longPressTimer = useRef<number | null>(null)
@@ -297,6 +300,16 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
       ? ((nowMinutes(now) - settings.dayStartMinutes) / SLOT_MINUTES) * SLOT_HEIGHT
       : null
 
+  useEffect(() => {
+    if (!isSameDay(date, now) || nowTop === null) return
+    if (lastScrolledDateRef.current === date) return
+    const scroller = timelineScrollRef.current
+    if (!scroller) return
+    lastScrolledDateRef.current = date
+    const oneHourPx = (60 / SLOT_MINUTES) * SLOT_HEIGHT
+    scroller.scrollTop = Math.max(0, nowTop - oneHourPx)
+  }, [date, now, nowTop])
+
   const dropTop =
     dropMinutes !== null && dropMinutes >= settings.dayStartMinutes && dropMinutes < settings.dayEndMinutes
       ? minutesToSlot(settings, dropMinutes) * SLOT_HEIGHT
@@ -319,29 +332,18 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
         Tap a slot for 30 minutes, or press and drag to box a longer stretch. Drag a block to move it, and use the
         handles to resize.
       </p>
-      {day.blocks.length > 0 ? (
-        <details className="day-box-list" open>
-          <summary>Existing time boxes ({day.blocks.length})</summary>
-          <ul>
-            {[...day.blocks].sort((a, b) => a.startMinutes - b.startMinutes).map((block) => {
-              const outside = block.startMinutes < settings.dayStartMinutes || block.startMinutes + block.durationMinutes > settings.dayEndMinutes
-              return (
-                <li key={block.id}>
-                  <button type="button" className={'day-box-item color-' + block.color + (block.done ? ' done' : '')} onClick={() => onOpenBlock(block.id)} aria-label={'Edit ' + block.title + ' at ' + formatMinutes(block.startMinutes)}>
-                    <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
-                    <strong><BlockGoalNumber block={block} date={date} />{block.title}</strong>
-                    <BlockPlaceChip data={data} block={block} date={date} />
-                    <ParentAllocations date={date} boxId={block.id} />
-                    {block.journey ? <JourneyBadge block={block} /> : block.travel ? <small>Travel · {block.durationMinutes} min</small> : null}
-                    {outside ? <small>Outside day hours</small> : null}
-                    {block.done ? <small>Done</small> : null}
-                    <span className="day-box-edit">Edit</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </details>
+      {day.blocks.some((b) => b.startMinutes < settings.dayStartMinutes || b.startMinutes + b.durationMinutes > settings.dayEndMinutes) ? (
+        <div className="outside-hours-strip" role="region" aria-label="Boxes outside day hours">
+          <span className="fine-print">Outside day hours:</span>
+          {day.blocks
+            .filter((b) => b.startMinutes < settings.dayStartMinutes || b.startMinutes + b.durationMinutes > settings.dayEndMinutes)
+            .sort((a, b) => a.startMinutes - b.startMinutes)
+            .map((b) => (
+              <button key={b.id} type="button" className="ghost-btn outside-box-pill" onClick={() => onOpenBlock(b.id)}>
+                {formatMinutes(b.startMinutes)} {b.title}
+              </button>
+            ))}
+        </div>
       ) : null}
       {data.places?.items.length ? (
         <div className="day-travel-summary">
@@ -368,7 +370,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
           <span>Tap a time to place a 30-minute box, or drag a priority onto the schedule.</span>
         </div>
       ) : null}
-      <div className="timeline-scroll">
+      <div className="timeline-scroll" ref={timelineScrollRef}>
         <div
           ref={timelineRef}
           className={`timeline${active ? ' gesturing' : ''}`}
@@ -401,12 +403,32 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
               const shownEnd = shown.journey ? Math.min(shown.startMinutes + shown.durationMinutes, settings.dayEndMinutes) : shown.startMinutes + shown.durationMinutes
               const top = ((shownStart - settings.dayStartMinutes) / SLOT_MINUTES) * SLOT_HEIGHT
               const height = ((shownEnd - shownStart) / SLOT_MINUTES) * SLOT_HEIGHT
+              const catColor = resolveCategoryColor(data, {
+                categoryId: shown.categoryId,
+                goalId: shown.goalId ?? shown.termGoalId,
+                habitId: shown.habitId,
+                travel: !!shown.travel,
+                journey: !!shown.journey,
+              })
               return (
                 <div
                   key={block.id}
-                  className={`time-block color-${shown.color}${shown.priority ? ' priority' : ''}${shown.done ? ' done' : ''}${isMissed(block) ? ' missed' : ''}${preview?.id === block.id ? ' lifting' : ''}${shown.habitId ? ' habit-box' : ''}${shown.travel ? ' travel-box' : ''}`}
-                  style={{ top, height: Math.max(height - 4, 28) }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Edit ${shown.title}, ${formatMinutes(shown.startMinutes)} to ${formatMinutes(shown.startMinutes + shown.durationMinutes)}`}
+                  className={`time-block color-${shown.color}${shown.priority ? ' priority' : ''}${shown.done ? ' done' : ''}${isMissed(block) ? ' missed' : ''}${preview?.id === block.id ? ' lifting' : ''}${shown.habitId ? ' habit-box' : ''}${shown.travel ? ' travel-box' : ''}${shown.autoPriorityBox ? ' auto-priority-box' : ''}`}
+                  style={{
+                    top,
+                    height: Math.max(height - 4, 28),
+                    ...(catColor ? { borderLeftColor: catColor.spec.accent, backgroundColor: catColor.spec.soft } : {}),
+                  }}
                   onPointerDown={(event) => onBlockPointerDown(event, block)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      onOpenBlock(block.id)
+                    }
+                  }}
                 >
                   {!block.journey ? (<button
                     type="button"
@@ -462,8 +484,9 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
           </div>
           {dropTop !== null ? <div className="drop-slot" style={{ top: dropTop, height: SLOT_HEIGHT }} /> : null}
           {nowTop !== null ? (
-            <div className="now-line" style={{ top: nowTop }}>
-              <span>Now</span>
+            <div className="now-line now-line-red" style={{ top: nowTop }} aria-label={'Current time ' + formatMinutes(nowMinutes(now))}>
+              <span className="now-dot" aria-hidden="true" />
+              <span className="now-time-label">{formatMinutes(nowMinutes(now))}</span>
             </div>
           ) : null}
         </div>

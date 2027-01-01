@@ -1,4 +1,5 @@
 import { effectiveGoalId } from './priorityHierarchy'
+import { isAutoPriorityBox, priorityDurationMinutes, priorityLinkedGoalId } from './dayPriorityBoxer'
 import { blockGoalId, goalNumber } from './goalNumbers'
 import { rankedPriorities } from './completedPriorities'
 import { addDays, daysInMonth, monthKey, todayKey, weekStartKey } from './time'
@@ -17,6 +18,9 @@ export type AllocationSegment = {
   toMinutes: number
   totalMinutes: number
   done: boolean
+  /** Custom Day priority title when allocated directly from a Day priority. */
+  label?: string
+  priorityId?: string
 }
 
 export type AllocationStatus = {
@@ -134,13 +138,25 @@ export function parentAllocations(data: PlannerData, now = new Date()): ParentAl
   type Box = { date: string; block: TimeBlock; goal: string }
   const boxes: Box[] = []
   for (const [date, day] of Object.entries(data.days)) for (const block of day.blocks) {
-    if (block.travel || block.habitId) continue
+    if (block.travel || block.habitId || isAutoPriorityBox(block)) continue
     const goal = blockGoalId(data, block, date) ?? (block.sourceKind === 'dump' ? block.sourceId : undefined)
     if (goal && goals.has(goal)) boxes.push({ date, block, goal })
   }
   boxes.sort((a, b) => a.date.localeCompare(b.date) || a.block.startMinutes - b.block.startMinutes)
 
-  const parentBoxes = boxes.filter((b) => (children.get(b.goal)?.length ?? 0) > 0)
+  const dayPriorityRootsByDate = new Map<string, Set<string>>()
+  for (const [dKey, day] of Object.entries(data.days)) {
+    const items = rankedPriorities(day)
+    items.forEach((item, idx) => {
+      if (item.done || item.autoGoalId) return
+      const gid = priorityLinkedGoalId(data, dKey, item, idx + 1)
+      if (!gid || !goals.has(gid)) return
+      const r = rootOf(gid)
+      if (!dayPriorityRootsByDate.has(dKey)) dayPriorityRootsByDate.set(dKey, new Set())
+      dayPriorityRootsByDate.get(dKey)!.add(r)
+    })
+  }
+  const parentBoxes = boxes.filter((b) => (children.get(b.goal)?.length ?? 0) > 0 || !!dayPriorityRootsByDate.get(b.date)?.has(rootOf(b.goal)))
   const activeRoots = new Set(parentBoxes.map((b) => rootOf(b.goal)))
 
   type Work = {
@@ -183,6 +199,7 @@ export function parentAllocations(data: PlannerData, now = new Date()): ParentAl
     }
 
     const own = parentBoxes.filter((b) => rootOf(b.goal) === root)
+    const allocatedDayPriorities = new Set<string>()
     // Historical completed boxes retain progress; unfinished past boxes are skipped.
     for (const b of own) {
       const key = allocationKey(b.date, b.block.id)
@@ -194,6 +211,46 @@ export function parentAllocations(data: PlannerData, now = new Date()): ParentAl
       if (missed || (!b.block.done && skipped)) continue
       let left = b.block.durationMinutes
       let cursor = b.block.startMinutes
+      // Allocate Day priorities linked to this root (or its sub-goals) in Day priority order
+      const dayPage = data.days[b.date]
+      if (dayPage && !b.block.done) {
+        const dayItems = rankedPriorities(dayPage)
+        for (let di = 0; di < dayItems.length && left > 0; di++) {
+          const item = dayItems[di]!
+          if (item.done || item.autoGoalId) continue
+          const dpKey = b.date + '|' + item.id
+          if (allocatedDayPriorities.has(dpKey)) continue
+          // Skip if already directly boxed as its own block on this day
+          if (dayPage.blocks.some((blk) => blk.sourceKind === 'priority' && blk.sourceId === item.id)) continue
+          const gid = priorityLinkedGoalId(data, b.date, item, di + 1)
+          if (!gid || !goals.has(gid)) continue
+          if (rootOf(gid) !== root) continue
+          if (b.goal !== root && gid !== b.goal && !isBelow(gid, b.goal)) continue
+          const want = priorityDurationMinutes(data, gid)
+          const take = Math.min(left, want)
+          if (take <= 0) continue
+          const seg: AllocationSegment = {
+            goalId: gid,
+            parentId: b.goal,
+            boxId: b.block.id,
+            date: b.date,
+            startMinutes: cursor,
+            durationMinutes: take,
+            rank: di + 1,
+            queued: true,
+            fromMinutes: 0,
+            toMinutes: take,
+            totalMinutes: want,
+            done: false,
+            label: item.text,
+            priorityId: item.id,
+          }
+          segments.push(seg)
+          allocatedDayPriorities.add(dpKey)
+          left -= take
+          cursor += take
+        }
+      }
       // Each box uses one relevant queue, preferring a queue the user has reordered.
       const candidates = ordered.filter((id) => isBelow(id, b.goal) &&
         (!work.get(id)!.done || b.block.done) && work.get(id)!.used < work.get(id)!.total)

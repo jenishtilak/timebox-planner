@@ -1,0 +1,316 @@
+/* v37 UX/UI polish (items 1-9 + Day priority boxing) */
+
+/* 1. Compact Quick Add button & sheet */
+.quick-add-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 12px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+.quick-add-sheet { max-width: 440px; }
+.quick-add-form { display: flex; flex-direction: column; gap: 12px; }
+.quick-add-kinds { display: flex; gap: 6px; }
+.quick-add-pill {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #dbe2ee);
+  background: var(--surface, #fff);
+  color: var(--ink, #0f172a);
+  font-weight: 600;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.quick-add-pill.active {
+  background: var(--accent, #2f6bff);
+  border-color: var(--accent, #2f6bff);
+  color: #fff;
+}
+.quick-add-scope { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.quick-add-scope-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #dbe2ee);
+  background: transparent;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.quick-add-scope-btn.active {
+  background: rgba(47, 107, 255, 0.12);
+  border-color: var(--accent, #2f6bff);
+  color: var(--accent, #2f6bff);
+  font-weight: 600;
+}
+.quick-add-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #cbd5e1);
+  font-size: 0.95rem;
+}
+.quick-add-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* 2. Timeline boxes: focusable + truncated metadata inside box + outside-hours strip */
+.outside-hours-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.outside-box-pill { font-size: 0.78rem; padding: 3px 8px; min-height: 28px; }
+.time-block:focus-visible {
+  outline: 2px solid var(--accent, #2f6bff);
+  outline-offset: 2px;
+}
+.time-block .parent-allocations {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  font-size: 0.75rem;
+}
+.time-block.auto-priority-box {
+  border-style: dashed;
+  border-left-style: solid;
+}
+
+/* 3. Focus from Now controls */
+.now-next-item.is-now {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+}
+.now-next-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.now-focus-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.now-focus-btn {
+  padding: 4px 10px;
+  min-height: 30px;
+  font-size: 0.8rem;
+  border-radius: 999px;
+}
+
+/* 5. Compact Sync Icon button */
+.sync-icon-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border, #dbe2ee);
+  background: var(--surface, #fff);
+  color: var(--ink-muted, #475569);
+}
+.sync-dot-badge {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1.5px solid #fff;
+  background: #94a3b8;
+}
+.sync-dot-badge.status-synced { background: #16a34a; }
+.sync-dot-badge.status-syncing { background: #2f6bff; }
+.sync-dot-badge.status-offline { background: #f59e0b; }
+.sync-dot-badge.status-error { background: #ef4444; }
+.sync-spin { animation: v37-spin 1.1s linear infinite; }
+@keyframes v37-spin { to { transform: rotate(360deg); } }
+
+/* 6. Simplified single-line Hours bar */
+.blocked-hours-v37 {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-subtle, #f4f6fa);
+}
+.blocked-hours-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+}
+.blocked-hours-of {
+  color: var(--muted, #64748b);
+  font-size: 0.8rem;
+}
+.hours-bar-single {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+.hours-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent, #2f6bff);
+  transition: width 180ms ease;
+}
+
+/* 7. Priority titles: 2-line wrap (no single-line ellipsis), generous desktop column */
+@media (min-width: 961px) {
+  .day-focus-main {
+    grid-template-columns: minmax(380px, 470px) minmax(0, 1fr);
+  }
+}
+.priority-one-line-row .item-text.priority-title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.32;
+}
+.priority-title-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.priority-not-boxed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(217, 119, 6, 0.10);
+  font-size: 0.78rem;
+}
+.not-boxed-label {
+  color: #b45309;
+  font-weight: 600;
+}
+.not-boxed-btn {
+  font-size: 0.78rem;
+  padding: 2px 6px;
+  min-height: 26px;
+}
+
+/* 8. Current-time thin red line with dot (Day & Week) */
+.now-line.now-line-red {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #ef4444;
+  z-index: 6;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+}
+.now-line.now-line-red .now-dot,
+.week-now-line .now-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #ef4444;
+  flex-shrink: 0;
+  margin-left: -4px;
+}
+.now-line.now-line-red .now-time-label {
+  margin-left: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #ef4444;
+  background: var(--surface, #fff);
+  padding: 0 4px;
+  border-radius: 4px;
+  line-height: 1.2;
+}
+.week-now-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 0 2px;
+}
+.week-now-rule {
+  flex: 1;
+  height: 2px;
+  background: #ef4444;
+  border-radius: 2px;
+}
+.week-now-time {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #ef4444;
+  white-space: nowrap;
+}
+
+/* 9. Category colour dots & Settings row */
+.cat-dot-inline {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  margin-top: 4px;
+  margin-right: 4px;
+}
+.goal-text .cat-dot-inline {
+  margin-top: 0;
+  vertical-align: middle;
+}
+.settings-category-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-category-name {
+  flex: 1;
+}
+
+@media (max-width: 640px) {
+  .quick-add-trigger {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .quick-add-label { display: none; }
+  .sync-icon-btn { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
+  .now-next-item.is-now { flex-wrap: wrap; }
+  .now-focus-btn { min-height: 40px; padding: 6px 12px; }
+  .not-boxed-btn { min-height: 36px; }
+}

@@ -1,6 +1,6 @@
 export type ThemePreference = 'light' | 'dark' | 'system'
 
-export type BlockColor = 'sage' | 'clay' | 'ink' | 'ochre' | 'rose' | 'teal'
+export type BlockColor = 'blue' | 'purple' | 'green' | 'amber' | 'rose' | 'teal' | 'sage' | 'clay' | 'ink' | 'ochre'
 
 export type Recurrence = 'daily' | 'weekdays' | 'weekly'
 
@@ -187,6 +187,10 @@ export type TimeBlock = {
   goalId?: string
   /** Goal whose entire-term plan created this box. */
   termGoalId?: string
+  /** Auto-placed from a Day priority when no parent box exists today. */
+  autoPriorityBox?: boolean
+  /** User moved/resized an auto-placed priority box; preserve their slot. */
+  autoPriorityMoved?: boolean
   /** Habit this box is reserved for. */
   habitId?: string
 }
