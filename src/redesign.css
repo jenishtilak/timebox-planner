@@ -1035,3 +1035,14 @@ input, select, textarea { border-radius: 14px; }
   .stats-end-of-day { grid-column: 1 / -1; }
   .analytics-layout > .weekly-review { grid-column: 1 / -1; }
 }
+
+/* FAB: hidden on Stats; keep the end of every view scrollable clear of it */
+.fab[hidden] { display: none; }
+@media (max-width: 959px) {
+  .app-shell { padding-bottom: calc(var(--nav-h) + 108px + env(safe-area-inset-bottom)); }
+}
+/* Phones: reserve a right gutter beside the content so the FAB never covers controls */
+@media (max-width: 959px) {
+  .app-shell:not(.view-stats) .swipe-surface { padding-right: 66px; }
+  .app-shell:not(.view-stats) .fab { right: 8px; width: 52px; height: 52px; }
+}

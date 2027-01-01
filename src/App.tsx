@@ -386,7 +386,7 @@ function PlannerApp() {
   const focusBlock = focusId ? day.blocks.find((block) => block.id === focusId) : null
 
   return (
-    <div className={`app-shell theme-${theme}`}>
+    <div className={`app-shell theme-${theme}${view === 'stats' ? ' view-stats' : ''}`}>
       <a className="skip-link" href="#main-content">
         Skip to planner
       </a>
@@ -484,6 +484,7 @@ function PlannerApp() {
       <button
         type="button"
         className="fab"
+        hidden={view === 'stats'}
         aria-label={view === 'habits' ? 'Add a habit' : view === 'year' || view === 'month' || view === 'week' ? 'Add a goal' : 'Add a brain dump item'}
         onClick={() => {
           if (view === 'stats') planner.setView('day')
