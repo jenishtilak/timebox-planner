@@ -18,7 +18,7 @@ type Props = {
 }
 
 export function MonthView({ onOpenBlock }: Props) {
-  const { data, date, openDay, updateSettings } = usePlanner()
+  const { data, date, openDay, toggleBlockOnDate, updateSettings } = usePlanner()
   const month = monthKey(date)
   const now = useMemo(() => new Date(), [])
   const weeks = useMemo(() => buildMonthCalendar(data, date, now), [data, date, now])
@@ -131,7 +131,16 @@ export function MonthView({ onOpenBlock }: Props) {
               {selectedBlocks.length > 0 ? (
                 <ul className="month-day-pop-list">
                   {selectedBlocks.slice(0, 5).map((b) => (
-                    <li key={b.id}>
+                    <li key={b.id} className={'month-pop-block' + (b.done ? ' done' : '')}>
+                      <button
+                        type="button"
+                        className={'month-block-done' + (b.done ? ' is-done' : '')}
+                        aria-label={b.done ? 'Mark ' + b.title + ' not done' : 'Mark ' + b.title + ' done'}
+                        aria-pressed={b.done}
+                        onClick={() => toggleBlockOnDate(selectedCell.date, b.id)}
+                      >
+                        {b.done ? '✓' : ''}
+                      </button>
                       <button
                         type="button"
                         className="text-btn"

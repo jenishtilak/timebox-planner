@@ -186,10 +186,14 @@ type PlannerContextValue = {
     categoryId?: string
     recurringId?: string
     placeId?: string
+    allowOverlap?: boolean
+    done?: boolean
+    date?: string
   }) => TimeBlock | null
   updateBlock: (id: string, patch: Partial<TimeBlock>) => boolean
   deleteBlock: (id: string) => void
   toggleBlock: (id: string) => void
+  toggleBlockOnDate: (targetDate: string, id: string) => void
   moveBlockToDay: (fromDate: string, blockId: string, toDate: string) => boolean
   enqueueDayPriorityItem: (date: string, item: PeriodPriority) => void
   removeQueuedDayPriorityItem: (id: string) => void
@@ -343,6 +347,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     } else if (reason === 'clear' || reason === 'import' || ownTermChange) {
       pendingTermBasis.current = null
     }
+    if (reason === 'auto' && synced === previous) return
     dataRef.current = synced
     setData(synced)
   }, [])
@@ -966,12 +971,18 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     categoryId?: string
     recurringId?: string
     placeId?: string
+    allowOverlap?: boolean
+    done?: boolean
+    date?: string
   }) => {
     const current = dataRef.current
-    const page = getDay(current, dateRef.current)
+    const targetDate = input.date ?? dateRef.current
+    const page = getDay(current, targetDate)
     const durationMinutes = Math.max(SLOT_MINUTES, input.durationMinutes)
     const candidate = { startMinutes: input.startMinutes, durationMinutes }
-    if (
+    if (input.allowOverlap) {
+      if (input.startMinutes < 0 || input.startMinutes + durationMinutes > 1440) return null
+    } else if (
       input.startMinutes < current.settings.dayStartMinutes ||
       input.startMinutes + durationMinutes > current.settings.dayEndMinutes ||
       !canPlace(plainBlocks(page.blocks), candidate)
@@ -984,7 +995,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       startMinutes: input.startMinutes,
       durationMinutes,
       color: input.color ?? nextColor(page.blocks),
-      done: false,
+      done: Boolean(input.done),
       priority: Boolean(input.priority),
       sourceKind: input.sourceKind,
       sourceId: input.sourceId,
@@ -993,7 +1004,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       ...(input.placeId ? { placeId: input.placeId } : {}),
     }
     commit(
-      withDay(current, dateRef.current, (dayPage) => ({
+      withDay(current, targetDate, (dayPage) => ({
         ...dayPage,
         blocks: [...dayPage.blocks, created],
       })),
@@ -1096,9 +1107,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     )
   }, [commitUndoable])
 
-  const setBlockDone = useCallback((id: string, onlyDone: boolean) => {
+  const setBlockDoneOnDate = useCallback((targetDate: string, id: string, onlyDone: boolean) => {
     const current = dataRef.current
-    const date = dateRef.current
+    const date = targetDate
     const block = getDay(current, date).blocks.find((item) => item.id === id)
     if (!block) return
     const done = onlyDone ? true : !block.done
@@ -1124,8 +1135,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     commit(next)
   }, [commit])
 
-  const markBlockDone = useCallback((id: string) => setBlockDone(id, true), [setBlockDone])
-  const toggleBlock = useCallback((id: string) => setBlockDone(id, false), [setBlockDone])
+  const markBlockDone = useCallback((id: string) => setBlockDoneOnDate(dateRef.current, id, true), [setBlockDoneOnDate])
+  const toggleBlock = useCallback((id: string) => setBlockDoneOnDate(dateRef.current, id, false), [setBlockDoneOnDate])
+  const toggleBlockOnDate = useCallback((targetDate: string, id: string) => setBlockDoneOnDate(targetDate, id, false), [setBlockDoneOnDate])
 
   const moveBlockToDay = useCallback((fromDate: string, blockId: string, toDate: string): boolean => {
     if (!fromDate || !toDate || fromDate === toDate) return false
@@ -1757,6 +1769,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       updateBlock,
       deleteBlock,
       toggleBlock,
+      toggleBlockOnDate,
       moveBlockToDay,
       enqueueDayPriorityItem,
       removeQueuedDayPriorityItem,

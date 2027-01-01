@@ -14,7 +14,7 @@ type Props = {
 }
 
 export function WeekView({ onOpenBlock }: Props) {
-  const { data, date, openDay, moveBlockToDay, toggleHabit } = usePlanner()
+  const { data, date, openDay, moveBlockToDay, toggleHabit , toggleBlockOnDate } = usePlanner()
   const [clock, setClock] = useState(() => new Date())
   const [dragOverDate, setDragOverDate] = useState<string | null>(null)
   const [dragging, setDragging] = useState<{ fromDate: string; blockId: string } | null>(null)
@@ -78,9 +78,8 @@ export function WeekView({ onOpenBlock }: Props) {
           </button>
         ) : (
           col.blocks.map(({ block, colorSpec, goalCode }) => (
-            <button
+            <div
               key={block.id}
-              type="button"
               draggable={!block.travel && !block.journey}
               onDragStart={(e) => handleDragStart(e, col.date, block.id)}
               onDragEnd={() => { setDragging(null); setDragOverDate(null) }}
@@ -90,17 +89,35 @@ export function WeekView({ onOpenBlock }: Props) {
                   ? { borderLeftColor: colorSpec.accent, backgroundColor: colorSpec.soft }
                   : undefined
               }
-              aria-label={'Edit ' + block.title + ' on ' + formatDayLabel(col.date)}
-              onClick={() => (onOpenBlock ? onOpenBlock(col.date, block.id) : openDay(col.date))}
             >
-              <span className="week-block-time">
-                {formatMinutes(block.startMinutes)}–{formatMinutes(block.startMinutes + block.durationMinutes)}
-              </span>
-              <span className="week-block-title">
-                {goalCode ? <span className="week-block-code">{goalCode}</span> : null}
-                {block.title}
-              </span>
-            </button>
+              <button
+                type="button"
+                className="week-block-main"
+                aria-label={'Edit ' + block.title + ' on ' + formatDayLabel(col.date)}
+                onClick={() => (onOpenBlock ? onOpenBlock(col.date, block.id) : openDay(col.date))}
+              >
+                <span className="week-block-time">
+                  {formatMinutes(block.startMinutes)}–{formatMinutes(block.startMinutes + block.durationMinutes)}
+                </span>
+                <span className="week-block-title">
+                  {goalCode ? <span className="week-block-code">{goalCode}</span> : null}
+                  {block.title}
+                </span>
+              </button>
+              <button
+                type="button"
+                className={'week-block-done' + (block.done ? ' is-done' : '')}
+                aria-label={block.done ? 'Mark ' + block.title + ' not done' : 'Mark ' + block.title + ' done'}
+                aria-pressed={block.done}
+                title={block.done ? 'Mark not done' : 'Mark done'}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  toggleBlockOnDate(col.date, block.id)
+                }}
+              >
+                {block.done ? '✓' : ''}
+              </button>
+            </div>
           ))
         )}
       </div>

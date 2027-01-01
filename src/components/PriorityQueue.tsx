@@ -13,12 +13,11 @@ import { DonePriorities } from './DonePriorities'
 import { InfoTip } from './InfoTip'
 import { GoalNumber } from './GoalNumber'
 import { resolveCategoryColor } from '../categoryColors'
-import { dayPriorityStatuses } from '../dayPriorityBoxer'
-import { addDays } from '../time'
+import { dayPriorityStatuses, manualPrioritySlotWarnings } from '../dayPriorityBoxer'
+import { addDays, formatMinutes, nowMinutes, SLOT_MINUTES, todayKey, uid } from '../time'
 import { priorityKey, priorityPage, rankedPriorities, type PriorityScopeAll } from '../completedPriorities'
 import { ownPlaces, placeFields, resolver } from '../places'
 import { usePlanner } from '../PlannerContext'
-import { uid } from '../time'
 import type { PeriodPriority, PlannerData } from '../types'
 import '../priority-queue.css'
 import { CloseIcon, GripIcon } from './Icons'
@@ -159,7 +158,7 @@ export function PriorityToQueue({ scope, date, item, index }: { scope: PriorityS
 type Draft = { links: LinkDraft; original?: PeriodPriority; text: string; goalId?: string; placeIds: string[] }
 
 export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: string }) {
-  const { data, updatePriorityQueue, enqueueDayPriorityItem, removeQueuedDayPriorityItem } = usePlanner()
+  const { data, addBlock, updatePriorityQueue, enqueueDayPriorityItem, removeQueuedDayPriorityItem } = usePlanner()
   const onlyUnplanned = useUnplannedFilter() && (scope === 'month' || scope === 'week')
   const heading = useId()
   const page = priorityPage(data, scope, date)
@@ -171,6 +170,10 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
   const [draft, setDraft] = useState<Draft | null>(null)
   const [text, setText] = useState('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [pickForId, setPickForId] = useState<string | null>(null)
+  const [pickStart, setPickStart] = useState<number>(() => Math.max(0, Math.floor((nowMinutes() - 30) / SLOT_MINUTES) * SLOT_MINUTES))
+  const [pickDur, setPickDur] = useState<number>(30)
+  const [pickDone, setPickDone] = useState<boolean>(false)
 
   const add = () => {
     if (!text.trim()) return
@@ -256,6 +259,33 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
               type="button"
               className="text-btn not-boxed-btn"
               onClick={() => {
+                if (pickForId === item.id) {
+                  setPickForId(null)
+                } else {
+                  const defaultStart =
+                    date === todayKey()
+                      ? Math.max(0, Math.min(1410, Math.floor((nowMinutes() - 30) / SLOT_MINUTES) * SLOT_MINUTES))
+                      : data.settings.dayStartMinutes
+                  setPickStart(defaultStart)
+                  setPickDur(30)
+                  setPickDone(false)
+                  setPickForId(item.id)
+                }
+              }}
+            >
+              Pick a time
+            </button>
+            <button
+              type="button"
+              className="text-btn not-boxed-btn"
+              onClick={() => updatePriorityQueue('day', date, { type: 'complete', id: item.id })}
+            >
+              Mark done
+            </button>
+            <button
+              type="button"
+              className="text-btn not-boxed-btn"
+              onClick={() => {
                 const tomorrow = addDays(date, 1)
                 updatePriorityQueue('day', tomorrow, { type: 'save', item: { ...item, id: uid(), done: false } })
                 updatePriorityQueue('day', date, { type: 'remove', id: item.id })
@@ -272,6 +302,69 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
             >
               Move to Queue
             </button>
+            {pickForId === item.id ? (() => {
+              const warnings = manualPrioritySlotWarnings(data, date, pickStart, pickDur)
+              return (
+                <form
+                  className="pick-time-form"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    addBlock({
+                      title: item.text,
+                      startMinutes: pickStart,
+                      durationMinutes: pickDur,
+                      priority: true,
+                      sourceKind: 'priority',
+                      sourceId: item.id,
+                      allowOverlap: true,
+                      done: pickDone,
+                      date,
+                    })
+                    if (pickDone) {
+                      updatePriorityQueue('day', date, { type: 'complete', id: item.id })
+                    }
+                    setPickForId(null)
+                  }}
+                >
+                  <label className="pick-time-field">
+                    <span>Start</span>
+                    <select
+                      aria-label={'Start time for ' + item.text}
+                      value={pickStart}
+                      onChange={(e) => setPickStart(Number(e.target.value))}
+                    >
+                      {Array.from({ length: 48 }, (_, i) => i * 30).map((m) => (
+                        <option key={m} value={m}>{formatMinutes(m)}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="pick-time-field">
+                    <span>Duration</span>
+                    <select
+                      aria-label={'Duration for ' + item.text}
+                      value={pickDur}
+                      onChange={(e) => setPickDur(Number(e.target.value))}
+                    >
+                      <option value={30}>30 min</option>
+                      <option value={60}>1 hour</option>
+                      <option value={90}>1.5 hours</option>
+                      <option value={120}>2 hours</option>
+                    </select>
+                  </label>
+                  <label className="pick-time-done-opt">
+                    <input type="checkbox" checked={pickDone} onChange={(e) => setPickDone(e.target.checked)} />
+                    <span>Already completed</span>
+                  </label>
+                  {warnings.length > 0 ? (
+                    <p className="pick-time-warning" role="alert">{warnings.join(' · ')}</p>
+                  ) : null}
+                  <div className="pick-time-actions">
+                    <button type="submit" className="primary-btn">Place box</button>
+                    <button type="button" className="text-btn" onClick={() => setPickForId(null)}>Cancel</button>
+                  </div>
+                </form>
+              )
+            })() : null}
           </div>
         ) : null}
         {isExpanded ? (

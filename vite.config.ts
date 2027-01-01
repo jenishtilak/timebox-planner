@@ -11,7 +11,7 @@ export default defineConfig({
     VitePWA({
       base,
       scope: base,
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['favicon.svg', 'favicon-32.png', 'apple-touch-icon.png', 'pwa-192.png', 'pwa-512.png'],
       manifest: {
         id: base,
@@ -44,8 +44,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: 'timebox-planner-v38',
-        skipWaiting: true,
+        cacheId: 'timebox-planner-v39',
+        skipWaiting: false,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],

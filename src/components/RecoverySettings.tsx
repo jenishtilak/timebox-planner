@@ -161,7 +161,14 @@ export function StaleClientGuard() {
         <h2 id="stale-client-title">Reload to continue</h2>
         <p>A newer version of Timebox Planner is open. This tab has stopped saving changes to protect your plans.</p>
         <button type="button" className="primary-btn" onClick={() => {
-          void takeSnapshot(data, 'Before reloading an outdated tab').finally(() => window.location.reload())
+          void takeSnapshot(data, 'Before reloading an outdated tab').finally(async () => {
+            try {
+              const regs = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistrations() : []
+              for (const r of regs) r.waiting?.postMessage({ type: 'SKIP_WAITING' })
+              await new Promise((res) => window.setTimeout(res, 250))
+            } catch { /* ignore */ }
+            window.location.reload()
+          })
         }}>Reload</button>
       </div>
     </div>,

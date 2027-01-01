@@ -55,6 +55,7 @@ export function payloadsFromData(data: PlannerData): Record<string, unknown> {
   if (data.places) payloads.places = data.places
   if (data.trips) payloads.trips = data.trips
   if (data.recovery) payloads.recovery = data.recovery
+  if (data.queuedDayPriorities?.length) payloads.queuedDayPriorities = data.queuedDayPriorities
   for (const [date, page] of Object.entries(data.days)) payloads[`day:${date}`] = page
   for (const [year, page] of Object.entries(data.years)) payloads[`year:${year}`] = page
   for (const [month, page] of Object.entries(data.months)) payloads[`month:${month}`] = page
@@ -167,6 +168,10 @@ export function applyRecord(data: PlannerData, record: SyncRecord): PlannerData 
   if (record.key === 'recurring') {
     const parsed = sanitized({ recurring: record.payload as PlannerData['recurring'] })
     return parsed ? { ...data, recurring: parsed.recurring } : data
+  }
+  if (record.key === 'queuedDayPriorities') {
+    const items = Array.isArray(record.payload) ? (record.payload as PlannerData['queuedDayPriorities']) : []
+    return { ...data, queuedDayPriorities: items }
   }
   if (record.key.startsWith('day:')) {
     const date = record.key.slice(4)

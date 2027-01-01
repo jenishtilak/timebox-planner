@@ -1,11 +1,47 @@
 import { registerSW } from 'virtual:pwa-register'
 
+const RELOAD_GUARD_KEY = 'timebox-planner-last-reload'
+const RELOAD_COOLDOWN_MS = 15_000
+const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000
+
+function canSafelyReload(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) ?? 0)
+    if (last && Date.now() - last < RELOAD_COOLDOWN_MS) return false
+    sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now()))
+    return true
+  } catch {
+    return true
+  }
+}
+
 export function startAppUpdates() {
   if (!('serviceWorker' in navigator)) return
   const container = navigator.serviceWorker
-  let hadController = !!container.controller
   let toast: HTMLDivElement | null = null
   let dismissed = false
+  let reloading = false
+  let registration: ServiceWorkerRegistration | undefined
+
+  const triggerUserReload = () => {
+    if (reloading) return
+    if (!canSafelyReload()) return
+    reloading = true
+    const waiting = registration?.waiting
+    if (waiting) {
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        window.location.reload()
+      }
+      container.addEventListener('controllerchange', finish, { once: true })
+      waiting.postMessage({ type: 'SKIP_WAITING' })
+      window.setTimeout(finish, 2000)
+      return
+    }
+    window.location.reload()
+  }
 
   const showUpdate = () => {
     if (toast || dismissed) return
@@ -18,11 +54,7 @@ export function startAppUpdates() {
     const reload = document.createElement('button')
     reload.type = 'button'
     reload.textContent = 'Reload'
-    reload.addEventListener('click', () => {
-      const waiting = registration?.waiting
-      if (waiting) waiting.postMessage({ type: 'SKIP_WAITING' })
-      window.location.reload()
-    })
+    reload.addEventListener('click', triggerUserReload)
     const later = document.createElement('button')
     later.type = 'button'
     later.className = 'app-update-later'
@@ -36,22 +68,15 @@ export function startAppUpdates() {
     document.body.appendChild(toast)
   }
 
-  let registration: ServiceWorkerRegistration | undefined
-  container.addEventListener('controllerchange', () => {
-    const isUpdate = hadController
-    hadController = !!container.controller
-    if (isUpdate) showUpdate()
-  })
-
   let lastCheck = 0
   const check = (force = false) => {
     if (!registration) return
-    if (registration.waiting) {
-      if (container.controller) showUpdate()
-      registration.waiting.postMessage({ type: 'SKIP_WAITING' })
+    if (registration.waiting && container.controller) {
+      showUpdate()
+      return
     }
     const now = Date.now()
-    if (!force && now - lastCheck < 15000) return
+    if (!force && now - lastCheck < UPDATE_CHECK_INTERVAL_MS) return
     lastCheck = now
     void registration.update().catch(() => {
       // Offline or temporarily unavailable; retry on the next check.
@@ -67,16 +92,13 @@ export function startAppUpdates() {
       registration = registered
       if (registered.waiting && container.controller) {
         showUpdate()
-        registered.waiting.postMessage({ type: 'SKIP_WAITING' })
       }
       lastCheck = Date.now()
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') check()
       })
-      window.addEventListener('focus', () => check())
       window.addEventListener('online', () => check(true))
-      window.addEventListener('pageshow', () => check())
-      window.setInterval(() => check(), 60 * 1000)
+      window.setInterval(() => check(), UPDATE_CHECK_INTERVAL_MS)
     },
     onRegisterError(error) {
       console.warn('Planner updates could not be registered.', error)

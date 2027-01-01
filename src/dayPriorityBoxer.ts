@@ -219,13 +219,20 @@ export function syncDayPriorityBoxes(
         if (fitInParent) continue
       }
 
-      // (b) No parent box today (or parent box full): auto-place into next free slot within daily limit
-      if (budgetLeft < dur) continue
-      const slot = findNextFreeSlot(occupied, fromMin, data.settings.dayEndMinutes, dur)
-      if (slot === null) continue
-
+      // (b) No parent box today (or parent box full): keep existing valid auto box slot (clock-stable), else place into next free slot within daily limit
       const id = dayPriorityBoxId(date, item.id)
       const prev = existingAutoById.get(id)
+      const prevValid =
+        prev &&
+        prev.durationMinutes === dur &&
+        prev.startMinutes >= data.settings.dayStartMinutes &&
+        prev.startMinutes + dur <= data.settings.dayEndMinutes &&
+        canPlace(occupied, { startMinutes: prev.startMinutes, durationMinutes: dur })
+      if (!prevValid && budgetLeft < dur) continue
+      const slot = prevValid
+        ? prev!.startMinutes
+        : findNextFreeSlot(occupied, fromMin, data.settings.dayEndMinutes, dur)
+      if (slot === null) continue
       const linkedGoal = goalId ? locateGoal(data, goalId) : undefined
       const cat = linkedGoal?.categoryId ? data.categories.find((c) => c.id === linkedGoal.categoryId) : undefined
       const block: TimeBlock = {
@@ -247,15 +254,14 @@ export function syncDayPriorityBoxes(
       budgetLeft -= dur
     }
 
-    placed.sort((a, b) => a.startMinutes - b.startMinutes || a.id.localeCompare(b.id))
-
-    // Idempotency check: only allocate new objects if blocks actually changed
+    // Idempotency check: compare by id so existing manual block ordering never triggers a spurious commit
+    const oldById = new Map(day.blocks.map((b) => [b.id, b]))
     const same =
       placed.length === day.blocks.length &&
-      placed.every((b, i) => {
-        const o = day.blocks[i]!
+      placed.every((b) => {
+        const o = oldById.get(b.id)
         return (
-          b.id === o.id &&
+          !!o &&
           b.title === o.title &&
           b.startMinutes === o.startMinutes &&
           b.durationMinutes === o.durationMinutes &&
@@ -335,4 +341,43 @@ export function dayPriorityStatuses(
     result.set(item.id, { status: 'no-time', reason: 'Not boxed: no time left' })
   }
   return result
+}
+
+
+export function manualPrioritySlotWarnings(
+  data: PlannerData,
+  date: string,
+  startMinutes: number,
+  durationMinutes: number,
+): string[] {
+  const warnings: string[] = []
+  const day = getDay(data, date)
+  const endMinutes = startMinutes + durationMinutes
+
+  // 1. Check overlaps with existing non-travel blocks
+  const overlapping = day.blocks.filter((b) => {
+    if (b.travel) return false
+    const bEnd = b.startMinutes + b.durationMinutes
+    return startMinutes < bEnd && endMinutes > b.startMinutes
+  })
+  if (overlapping.length > 0) {
+    const names = overlapping.slice(0, 2).map((b) => b.title).join(', ')
+    warnings.push(`Overlaps ${names}${overlapping.length > 2 ? ` (+${overlapping.length - 2} more)` : ''}`)
+  }
+
+  // 2. Check daily limit (habits + work + this manual block)
+  const limitMin = dailyLimitMinutes(data)
+  const habitRes = reserveHabits(data, date)
+  const habitMinutes =
+    day.blocks.filter((b) => !!b.habitId).reduce((s, b) => s + b.durationMinutes, 0) +
+    habitRes.blocks.reduce((s, h) => s + h.durationMinutes, 0)
+  const workMinutes = day.blocks
+    .filter((b) => !b.habitId && !b.travel && !b.journey)
+    .reduce((s, b) => s + b.durationMinutes, 0)
+  const overMin = habitMinutes + workMinutes + durationMinutes - limitMin
+  if (overMin > 0) {
+    const h = Math.round((overMin / 60) * 10) / 10
+    warnings.push(`Over daily limit by ${h}h`)
+  }
+  return warnings
 }

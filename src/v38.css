@@ -940,17 +940,33 @@
   }
 
   button.check {
-    min-width: 40px !important;
-    min-height: 40px !important;
-    width: 40px !important;
-    height: 40px !important;
-    padding: 9px !important;
-    background-clip: content-box;
-    border-color: transparent !important;
-    box-shadow: inset 0 0 0 9px transparent;
+    min-width: 41px !important;
+    min-height: 41px !important;
+    width: 41px !important;
+    height: 41px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    margin: -9px -6px;
+  }
+  button.check::before {
+    content: "";
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid var(--border-strong, #64748b);
+    background: var(--surface, #fff);
+    display: block;
+    box-sizing: border-box;
+  }
+  button.check.done::before,
+  button.check[aria-pressed="true"]::before {
+    border-color: var(--accent, #2f6bff);
+    background: var(--accent, #2f6bff);
   }
 
   button.health-dot-btn,
@@ -974,11 +990,12 @@
     max-width: 100%;
   }
 
-  /* Timeline resize handles: 40px touch height (visual stays subtle) */
+  /* Keep timeline resize handles thin so they never cover .block-done on 30-min blocks */
   button.resize-handle.top,
   button.resize-handle.bottom {
-    height: 40px !important;
-    min-height: 40px !important;
+    height: 10px !important;
+    min-height: 10px !important;
+    z-index: 1;
   }
 
   /* Inputs & selects on touch widths */
@@ -1095,4 +1112,188 @@
   input[type="checkbox"] {
     min-width: 41px !important;
   }
+}
+
+
+/* v39: Always-visible, clickable mark-complete checkboxes + Pick-a-time manual priority form */
+.time-block .block-done {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 50%;
+  border: 2px solid rgba(15, 23, 42, 0.35);
+  background: rgba(255, 255, 255, 0.9);
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.time-block.done .block-done {
+  background: var(--accent, #2f6bff);
+  border-color: var(--accent, #2f6bff);
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .time-block .block-done {
+    width: 41px;
+    height: 41px;
+    min-width: 41px;
+    min-height: 41px;
+    border: 0;
+    background: transparent;
+  }
+  .time-block .block-done::before {
+    content: "";
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid rgba(15, 23, 42, 0.45);
+    background: rgba(255, 255, 255, 0.95);
+    position: absolute;
+    pointer-events: none;
+  }
+  .time-block.done .block-done::before {
+    background: var(--accent, #2f6bff);
+    border-color: var(--accent, #2f6bff);
+  }
+  .time-block.done .block-done {
+    color: #fff;
+    z-index: 4;
+  }
+}
+
+/* Week block card with direct done button */
+.week-block-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px;
+}
+.week-block-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+.week-block-done,
+.month-block-done {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  border-radius: 50%;
+  border: 2px solid rgba(15, 23, 42, 0.35);
+  background: rgba(255, 255, 255, 0.92);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.week-block-done.is-done,
+.month-block-done.is-done {
+  background: var(--accent, #2f6bff);
+  border-color: var(--accent, #2f6bff);
+}
+.month-pop-block {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.month-pop-block.done .text-btn {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .week-block-done,
+  .month-block-done {
+    min-width: 41px !important;
+    min-height: 41px !important;
+    width: 41px;
+    height: 41px;
+    border: 0;
+    background: transparent;
+    position: relative;
+  }
+  .week-block-done::before,
+  .month-block-done::before {
+    content: "";
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid rgba(15, 23, 42, 0.45);
+    background: rgba(255, 255, 255, 0.95);
+    position: absolute;
+    pointer-events: none;
+  }
+  .week-block-done.is-done::before,
+  .month-block-done.is-done::before {
+    background: var(--accent, #2f6bff);
+    border-color: var(--accent, #2f6bff);
+  }
+  .week-block-main {
+    min-height: 41px;
+    justify-content: center;
+  }
+}
+
+/* Pick a time inline form on Not boxed: no time left Day priorities */
+.pick-time-form {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #dbe2ee);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pick-time-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.pick-time-done-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.pick-time-warning {
+  width: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.pick-time-actions {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
