@@ -1,3 +1,4 @@
+import { reservedMinutes } from '../termPlan'
 import { TimeCapacityBar, useCapacityClock } from './TimeCapacity'
 import { WeekCapacityStats } from './WeekCapacityPanel'
 import { BlockedHoursSummary } from './BlockedHoursSummary'
@@ -32,6 +33,7 @@ export function MonthCapacityPanel({ month }: { month: string }) {
   const now = useCapacityClock()
   const s = useMemo(() => capacitySummary(data, month, now), [data, month, now])
   const own = data.months[month]?.capacity
+  const reserved = reservedMinutes(data, { month })
 
   const warnings: string[] = []
   if (s.available !== undefined) {
@@ -55,6 +57,16 @@ export function MonthCapacityPanel({ month }: { month: string }) {
         ) : null}
       </div>
       {editing ? <CapacityEditor key={month} month={month} initial={own && !own.useDefault ? own : effectiveCapacity(data, month).capacity} onDone={() => setEditing(false)} /> : null}
+      {reserved > 0 ? (
+        <div className="term-reservation" data-reserved-month={month}>
+          <p><strong>{fmtHours(reserved)}h reserved</strong> for entire-term plans in {formatMonthLabel(month)}
+            {s.remaining !== undefined ? ' · ' + fmtHours(Math.max(0, s.remaining - reserved)) + 'h left after reservations' : ''}</p>
+          <div className="term-capacity-track" role="img" aria-label={fmtHours(s.planned) + ' hours planned, ' + fmtHours(reserved) + ' hours reserved'}>
+            <span className="term-capacity-planned" style={{ width: percent(s.planned, Math.max(s.available ?? 0, s.planned + reserved)) + '%' }} />
+            <span className="month-reserved" style={{ width: percent(reserved, Math.max(s.available ?? 0, s.planned + reserved)) + '%' }} />
+          </div>
+        </div>
+      ) : null}
       {s.available === undefined ? (
         <>
         <BlockedHoursSummary dates={daysInMonth(month)} period="month" />

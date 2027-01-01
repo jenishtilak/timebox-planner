@@ -1,6 +1,6 @@
 import { AiError, chatNemotronJson } from './nvidia'
 import { recentChat } from './chatContext'
-import { childPeriods, childrenOf, effectiveGoalId, findPriority, goalCatalog, goalDescendants, parentOf, addChildPriority, type HierarchyNode } from './priorityHierarchy'
+import { childScope, childPeriods, childrenOf, effectiveGoalId, findPriority, goalCatalog, goalDescendants, parentOf, addChildPriority, type HierarchyNode } from './priorityHierarchy'
 import { nowMinutes, todayKey } from './time'
 import { isSkipDay } from './skipDays'
 import type { GoalItem, PlannerData } from './types'
@@ -10,6 +10,7 @@ export type ChildProposal = { key: string; text: string; period: string; include
 export function availableChildPeriods(data: PlannerData, parent: HierarchyNode, now = new Date()): string[] {
   const today = todayKey(now)
   return childPeriods(parent).filter((period) => {
+    if (parent.scope === 'year') return period >= today.slice(0, 7)
     if (parent.scope === 'week') {
       return period >= today && !isSkipDay(data, period) && !(period === today && nowMinutes(now) >= data.settings.dayEndMinutes)
     }
@@ -45,7 +46,7 @@ export function childSuggestionContext(data: PlannerData, parent: HierarchyNode,
   return {
     parent: { text: parent.item.text, level: parent.scope, period: parent.key },
     higherPriority: grand?.item.text,
-    childLevel: parent.scope === 'month' ? 'week' : 'day',
+    childLevel: childScope(parent.scope),
     allowedPeriods: availableChildPeriods(data, parent, now),
     existingChildren: childrenOf(data, parent).map((c) => ({ text: c.item.text, period: c.key, done: c.item.done })),
     ...hierarchyGoalContext(data, parent),
@@ -65,7 +66,7 @@ export async function suggestChildPriorities(data: PlannerData, parent: Hierarch
     ] }
   } else {
     raw = await chatNemotronJson(data.settings, apiKey, [
-      { role: 'system', content: 'Suggest 3 to 6 concrete child priorities for the given parent priority. Each child belongs to the next lower level: a Month priority gets Week children, and a Week priority gets Day children. Use the goal brief, sub-goals and goal chat. Prefer the user\'s most recent chat statements if they conflict with the brief. Do not duplicate existing children. Choose only periods listed in allowedPeriods. Reply with JSON only: {"children":[{"text":"","period":"YYYY-MM-DD","goalId":""}]}. goalId is optional and must be one of the listed sub-goals; omit it to inherit the parent goal.' },
+      { role: 'system', content: 'Suggest 3 to 6 concrete child priorities for the given parent priority. Each child belongs to the next lower level: a Year priority gets Month children (YYYY-MM), a Month priority gets Week children, and a Week priority gets Day children. Use the goal brief, sub-goals and goal chat. Prefer the user\'s most recent chat statements if they conflict with the brief. Do not duplicate existing children. Choose only periods listed in allowedPeriods. Reply with JSON only: {"children":[{"text":"","period":"YYYY-MM-DD","goalId":""}]}. goalId is optional and must be one of the listed sub-goals; omit it to inherit the parent goal.' },
       { role: 'user', content: JSON.stringify(context) },
     ], 1400, data)
   }

@@ -1,3 +1,5 @@
+import { migrateTrips } from './tripLocation'
+import { sanitizeTermPlan } from './termPlan'
 import { sanitizeAutoPriorityFields, sanitizeAutoPriorityMeta } from './autoPriorities'
 import { takeSnapshot, flushSnapshots, hasPendingSnapshots } from './snapshots'
 import { assertClientWritable, checkClientVersion, readLocalRevision, registerClientVersion, writeLocalRevision, CLIENT_VERSION } from './clientGuard'
@@ -322,9 +324,11 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   if (typeof row.categoryId === 'string' && row.categoryId) block.categoryId = row.categoryId
   if (typeof row.recurringId === 'string' && row.recurringId) block.recurringId = row.recurringId
   if (typeof row.goalId === 'string' && row.goalId) block.goalId = row.goalId
+  if (typeof row.termGoalId === 'string' && row.termGoalId) block.termGoalId = row.termGoalId
   if (typeof row.habitId === 'string' && row.habitId) block.habitId = row.habitId
   if (typeof row.placeId === 'string' && row.placeId) block.placeId = row.placeId
   if (typeof row.tripId === 'string' && row.tripId) block.tripId = row.tripId
+  if (row.tripLeg === 'outbound' || row.tripLeg === 'return') block.tripLeg = row.tripLeg
   if (row.portable === true) block.portable = true
   if (row.autoHabit === true) block.autoHabit = true
   if (validTravel && travel) block.travel = { from: travel.from as string, to: travel.to as string, ...(travel.auto === true ? { auto: true } : {}) }
@@ -350,6 +354,9 @@ function sanitizeGoals(value: unknown): GoalItem[] {
     if (typeof row.categoryId === 'string' && row.categoryId) goal.categoryId = row.categoryId
     if (row.priority === 'high' || row.priority === 'low') goal.priority = row.priority
     if (typeof row.targetMonth === 'string' && /^\d{4}-\d{2}$/.test(row.targetMonth)) goal.targetMonth = row.targetMonth
+    if (row.term === 'short' || row.term === 'medium' || row.term === 'long') goal.term = row.term
+    const termPlan = sanitizeTermPlan(row.termPlan)
+    if (termPlan) goal.termPlan = termPlan
     if (typeof row.estimatedHours === 'number' && Number.isFinite(row.estimatedHours) && row.estimatedHours > 0) goal.estimatedHours = Math.round(row.estimatedHours * 2) / 2
     if (typeof row.brief === 'string' && row.brief.trim()) goal.brief = row.brief.trim().slice(0, 1200)
     if (Array.isArray(row.chat)) {
@@ -371,6 +378,11 @@ function sanitizeYears(value: unknown): Record<string, YearPage> {
     if (!/^\d{4}$/.test(year)) continue
     const row = page && typeof page === 'object' ? (page as Record<string, unknown>) : {}
     years[year] = { year, goals: sanitizeGoals(row.goals) }
+    if (Array.isArray(row.priorities)) years[year].priorities = sanitizePeriodPriorities(row.priorities)
+    if (Array.isArray(row.donePriorities)) years[year].donePriorities = sanitizeDonePeriodPriorities(row.donePriorities)
+    if (Array.isArray(row.priorityQueue)) years[year].priorityQueue = sanitizeStoredPriorities(row.priorityQueue)
+    if (Array.isArray(row.priorityBacklog)) years[year].priorityBacklog = sanitizeStoredPriorities(row.priorityBacklog).map((p) => ({ ...p, done: false }))
+    if (years[year].priorities || years[year].priorityQueue) years[year] = archiveCompletedPriorities(years[year]!)
   }
   return years
 }
@@ -622,7 +634,7 @@ export function sanitizePlanner(value: unknown, migrateHierarchy = true): Planne
     ...(sanitizePlaces(row.places) ? { places: sanitizePlaces(row.places) } : {}),
     ...(sanitizeTrips(row.trips) ? { trips: sanitizeTrips(row.trips) } : {}),
   })
-  const withAuto = sanitizeAutoPriorityMeta(result, row)
+  const withAuto = migrateTrips(sanitizeAutoPriorityMeta(result, row))
   return migrateHierarchy ? migratePriorityHierarchy(withAuto) : withAuto
 }
 

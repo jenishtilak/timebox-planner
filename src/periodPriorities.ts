@@ -1,10 +1,10 @@
 import { sanitizeAutoPriorityFields } from './autoPriorities'
 import { sanitizeHierarchyFields as hierarchyFields } from './priorityHierarchy'
 import { ownPlaces, placeFields, resolver, type MultiPlaceItem } from './places'
-import { addDays, getMonth, getWeek, monthKey, parseDateKey, uid, weekStartKey } from './time'
+import { addDays, getMonth, getWeek, getYear, monthKey, parseDateKey, uid, weekStartKey } from './time'
 import type { DonePriority, PeriodPriority, PeriodPrioritySlots, PlannerData } from './types'
 
-export type PriorityScope = 'week' | 'month'
+export type PriorityScope = 'week' | 'month' | 'year'
 
 export function isoWeekKey(date: string): string {
   const thursday = parseDateKey(addDays(weekStartKey(date), 3))
@@ -17,6 +17,7 @@ export function isoWeekKey(date: string): string {
 
 /** Existing synced week records use the Monday of the ISO week; month records use YYYY-MM. */
 export function periodPriorityStorageKey(scope: PriorityScope, date: string): string {
+  if (scope === 'year') return 'year:' + date.slice(0, 4)
   if (scope === 'month') return 'month:' + monthKey(date)
   const iso = isoWeekKey(date)
   const [year, week] = iso.split('-W').map(Number)
@@ -51,7 +52,7 @@ function pageKey(scope: PriorityScope, date: string): string {
 
 export function getPeriodPriorities(data: PlannerData, scope: PriorityScope, date: string): PeriodPrioritySlots {
   const key = pageKey(scope, date)
-  const slots = scope === 'week' ? data.weeks[key]?.priorities : data.months[key]?.priorities
+  const slots = scope === 'year' ? data.years[key]?.priorities : scope === 'week' ? data.weeks[key]?.priorities : data.months[key]?.priorities
   return [slots?.[0] ?? null, slots?.[1] ?? null, slots?.[2] ?? null]
 }
 
@@ -60,6 +61,7 @@ export function setPeriodPriorities(data: PlannerData, scope: PriorityScope, dat
   if (scope === 'week') {
     return { ...data, weeks: { ...data.weeks, [key]: { ...getWeek(data, key), priorities } } }
   }
+  if (scope === 'year') return { ...data, years: { ...data.years, [key]: { ...getYear(data, key), priorities } } }
   return { ...data, months: { ...data.months, [key]: { ...getMonth(data, key), priorities } } }
 }
 

@@ -90,6 +90,7 @@ export type Place = { id: string; name: string }
 export type TravelRoute = { from: string; to: string; minutes: number }
 export type PlaceBook = {
   items: Place[]
+  defaultPlaceId?: string
   /** Manual, two-way travel times between pairs of places. */
   routes: TravelRoute[]
   defaultMinutes: number
@@ -108,6 +109,7 @@ export type TripItem = {
   durationMinutes: number
   title: string
   kind: TripItemKind
+  tripLeg?: 'outbound' | 'return'
   place?: string
   from?: string
   to?: string
@@ -142,11 +144,17 @@ export type Trip = {
   status: TripStatus
   updatedAt: number
   plan?: TripPlan
+  /** This trip creates its own outbound and optional return travel boxes. */
+  journeys?: boolean
+  departureMinutes?: number
+  journeyMinutes?: number
+  returnTrip?: { date: string; startMinutes: number; to?: string; minutes?: number }
 }
 
 export type TripBook = { items: Trip[]; deleted?: string[] }
 
 export type TimeBlock = {
+  tripLeg?: 'outbound' | 'return'
   autoHabit?: boolean
   tripId?: string
   /** Can be done anywhere, such as a portable activity during a trip. */
@@ -166,6 +174,8 @@ export type TimeBlock = {
   recurringId?: string
   /** Goal this box was planned for (AI timeboxing). */
   goalId?: string
+  /** Goal whose entire-term plan created this box. */
+  termGoalId?: string
   /** Habit this box is reserved for. */
   habitId?: string
 }
@@ -209,6 +219,10 @@ export type GoalItem = {
   parentId?: string
   /** Optional; missing means medium. */
   priority?: GoalPriority
+  /** Manual term. Missing means suggested automatically from the target month. */
+  term?: GoalTerm
+  /** Saved allocation across the goal's whole term. */
+  termPlan?: TermPlan
   /** Optional target month, 'YYYY-MM'. */
   targetMonth?: string
   /** Optional estimated hours of work (from AI breakdown). */
@@ -220,7 +234,26 @@ export type GoalItem = {
   categoryId?: string
 }
 
+export type GoalTerm = 'short' | 'medium' | 'long'
+
+export type TermNear = 'today' | 'week' | 'month'
+export type TermReservation = { month: string; week: string; date: string; minutes: number }
+export type TermPlan = {
+  totalMinutes: number
+  targetMonth: string
+  near: TermNear
+  reservations: TermReservation[]
+  queuedMinutes: number
+  reason?: string
+  earliestStart?: string
+}
+
 export type YearPage = {
+  autoPriorities?: import('./autoPriorities').AutoPriorityMeta
+  priorities?: PeriodPrioritySlots
+  priorityQueue?: PeriodPriority[]
+  priorityBacklog?: PeriodPriority[]
+  donePriorities?: DonePriority<PeriodPriority>[]
   year: string
   goals: GoalItem[]
 }

@@ -1,6 +1,7 @@
+import { reservationRows } from './termReservations'
 import { futureBlockMinutes, periodTime } from './capacityTime'
 import { applyRecurring } from './follow'
-import { daysInMonth, getDay, getMonth } from './time'
+import { daysInMonth, getDay, getMonth, todayKey } from './time'
 import type { GoalItem, MonthCapacity, PlannerData, TimeBlock } from './types'
 
 const valid = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 744
@@ -121,9 +122,11 @@ export class CapacityLedger {
   private data: PlannerData
   private now: Date
 
-  constructor(data: PlannerData, now = new Date()) {
+  private respectReservations: boolean
+  constructor(data: PlannerData, now = new Date(), respectReservations = true) {
     this.data = data
     this.now = now
+    this.respectReservations = respectReservations
   }
 
   private get(month: string) {
@@ -131,6 +134,14 @@ export class CapacityLedger {
     if (!item) {
       item = capacitySummary(this.data, month, this.now)
       this.months.set(month, item)
+      if (this.respectReservations) {
+        for (const r of reservationRows(this.data)) {
+          if (r.month !== month || r.month < todayKey(this.now)) continue
+          const id = r.categoryId && this.data.categories.some((c) => c.id === r.categoryId) ? r.categoryId : ''
+          item.futurePlanned += r.minutes
+          item.futureByCategory[id] = (item.futureByCategory[id] ?? 0) + r.minutes
+        }
+      }
     }
     return item
   }

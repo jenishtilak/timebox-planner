@@ -1,3 +1,7 @@
+import { TermQueue } from './TermPlanning'
+import { BeyondYear } from './GoalTerms'
+import { PriorityLayout } from './PriorityQueue'
+import { PeriodPriorities } from './PeriodPriorities'
 import { usePlanner } from '../PlannerContext'
 import { dayCompletion, daysInMonth, getMonth, monthKey, todayKey, yearKey } from '../time'
 import { GoalList } from './GoalList'
@@ -32,6 +36,7 @@ export function YearView({ onBreakDown, onChat }: { onBreakDown: (goal: GoalItem
 
   return (
     <div className="horizon-stack year-layout">
+      <PriorityLayout scope="year" date={date} top={<PeriodPriorities scope="year" />} />
       <section className="panel year-months" aria-labelledby="year-months-heading">
         <h2 id="year-months-heading">Months in {year}</h2>
         <div className="year-month-grid">
@@ -70,6 +75,8 @@ export function YearView({ onBreakDown, onChat }: { onBreakDown: (goal: GoalItem
           onChat={onChat}
         />
       </div>
+      <TermQueue compact />
+      <BeyondYear year={year} />
     </div>
   )
 }

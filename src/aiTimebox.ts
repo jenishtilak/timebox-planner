@@ -1,3 +1,4 @@
+import { withGoalTermPrompt } from './goalTerms'
 import { childrenOf as hierarchyChildren, effectiveGoalId, findPriority as findHierarchyPriority, goalCatalog, hierarchy, parentOf as hierarchyParent, priorityRankLabel, type HierarchyNode } from './priorityHierarchy'
 import { isPastTime, minFutureStart } from './capacityTime'
 import { WeekCapacityLedger, weekCapacitySummary } from './weekCapacity'
@@ -1650,7 +1651,7 @@ async function buildTimeboxProposalWithoutClock(input: BuildInput): Promise<Time
   }
   const proposal = await buildScheduledTimeboxProposal({
     ...input,
-    chat: (messages, maxTokens, goals) => input.chat(withGoalNumberPrompt(input.data, messages, goals), maxTokens, goals),
+    chat: (messages, maxTokens, goals) => input.chat(withGoalTermPrompt(input.data, withGoalNumberPrompt(input.data, messages, goals), goals), maxTokens, goals),
   })
   if (!off.length) return proposal
   return {

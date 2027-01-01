@@ -16,18 +16,20 @@ type Page = QueuePage<PriorityItem> & {
 }
 type Period = { scope: PriorityScopeAll; key: string }
 type Located = { scope: PriorityScopeAll | 'year'; key: string; goal: GoalItem }
-const SCOPES: PriorityScopeAll[] = ['month', 'week', 'day']
-const collection = (scope: PriorityScopeAll) => scope === 'month' ? 'months' : scope === 'week' ? 'weeks' : 'days'
+const SCOPES: PriorityScopeAll[] = ['year', 'month', 'week', 'day']
+const collection = (scope: PriorityScopeAll) => scope === 'year' ? 'years' : scope === 'month' ? 'months' : scope === 'week' ? 'weeks' : 'days'
 
 function getPage(data: PlannerData, p: Period): Page | undefined {
   return (data[collection(p.scope)] as Record<string, Page | DayPage | WeekPage | MonthPage>)[p.key] as Page | undefined
 }
 function putPage(data: PlannerData, p: Period, page: Page): PlannerData {
+  if (p.scope === 'year') return { ...data, years: { ...data.years, [p.key]: { ...page, year: p.key, goals: page.goals ?? [] } } }
   if (p.scope === 'day') return { ...data, days: { ...data.days, [p.key]: page as DayPage } }
   if (p.scope === 'week') return { ...data, weeks: { ...data.weeks, [p.key]: page as WeekPage } }
   return { ...data, months: { ...data.months, [p.key]: page as MonthPage } }
 }
 function blank(p: Period): Page {
+  if (p.scope === 'year') return { year: p.key, goals: [] } as Page
   if (p.scope === 'day') return emptyDay(p.key)
   if (p.scope === 'week') return { weekStart: p.key, goals: [], reviewWell: '', reviewImprove: '' } as WeekPage
   return { month: p.key, goals: [] } as MonthPage
@@ -182,6 +184,7 @@ function comparator(data: PlannerData, index: Index) {
 }
 
 function higherPeriods(p: Period): Period[] {
+  if (p.scope === 'month') return [{ scope: 'year', key: p.key.slice(0, 4) }]
   if (p.scope === 'week') {
     const months = weekMonths(p.key)
     return months.map((key) => ({ scope: 'month', key }))
@@ -237,6 +240,16 @@ function candidates(data: PlannerData, index: Index, p: Period, today: string): 
   if (p.scope === 'month' || p.scope === 'week') {
     const booked = bookedIndex(data)
     for (const id of booked.get(p.scope + '|' + p.key) ?? []) add(id)
+  }
+
+  if (p.scope === 'year') {
+    for (const [year, page] of Object.entries(data.years)) {
+      for (const g of page.goals) {
+        if (year === p.key) add(g.id)
+        else if (year < p.key && !g.done && g.targetMonth && g.targetMonth >= p.key + '-01') add(g.id)
+      }
+    }
+    return out
   }
 
   if (p.scope === 'month') {
@@ -325,9 +338,15 @@ function candidates(data: PlannerData, index: Index, p: Period, today: string): 
 }
 
 function findParent(data: PlannerData, index: Index, p: Period, goalId: string, preferredMonth?: string): PriorityRef | undefined {
-  if (p.scope === 'month') return undefined
+  if (p.scope === 'year') return undefined
   const parents: Array<{ p: Period; item: PriorityItem; goal?: string }> = []
   const periods = higherPeriods(p)
+  if (p.scope === 'month') {
+    // A long-term goal may have started in an earlier year.
+    for (const year of Object.keys(data.years).sort().reverse()) {
+      if (year < p.key.slice(0, 4)) periods.push({ scope: 'year', key: year })
+    }
+  }
   if (preferredMonth) periods.sort((a, b) => Number(b.key === preferredMonth) - Number(a.key === preferredMonth))
   for (const h of periods) {
     for (const item of allItems(getPage(data, h))) parents.push({ p: h, item, goal: linkedGoal(data, h, item) })
@@ -335,7 +354,7 @@ function findParent(data: PlannerData, index: Index, p: Period, goalId: string, 
   for (const ancestor of chain(index.goals, goalId)) {
     const matches = parents.filter((x) => x.goal === ancestor)
     const found = matches.find((x) => !x.item.done) ?? matches[0]
-    if (found) return { scope: found.p.scope === 'month' ? 'month' : 'week', key: found.p.key, id: found.item.id }
+    if (found) return { scope: found.p.scope === 'year' ? 'year' : found.p.scope === 'month' ? 'month' : 'week', key: found.p.key, id: found.item.id }
   }
   return undefined
 }
@@ -517,6 +536,10 @@ export function syncAutoPriorities(data: PlannerData, options: AutoPriorityOptio
   for (const date of [today, ...(options.dates ?? [])]) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
     include({ scope: 'day', key: date })
+    include({ scope: 'year', key: date.slice(0, 4) })
+  }
+  for (const year of Object.keys(next.years)) {
+    if (year >= today.slice(0, 4)) include({ scope: 'year', key: year })
   }
 
   // Add newly created or moved goals to their own periods immediately.
@@ -697,10 +720,11 @@ export function syncAutoPriorities(data: PlannerData, options: AutoPriorityOptio
         ? (weekMonths(p.key).includes(monthKey(today)) ? monthKey(today) : monthKey(addDays(p.key, 3)))
         : undefined
       const link = <T extends PriorityItem>(item: T): T => {
-        if (scope === 'month' || item.autoParentLocked) return item
+        if (scope === 'year' || item.autoParentLocked) return item
         const id = directGoal(item)
         if (!id || !index.goals.has(id)) return item
         if (!item.autoGoalId && item.parent) return item
+        if (scope === 'month' && !item.autoGoalId && !directGoal(item)) return item
         const goalLocation = index.goals.get(id)!
         const preferred = goalLocation.scope === 'month' && weekMonths(scope === 'week' ? p.key : weekStartKey(p.key)).includes(goalLocation.key)
           ? goalLocation.key : locationMonth

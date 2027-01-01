@@ -89,7 +89,7 @@ function Panel({ scope, date }: {
       </div>
       <p className="panel-lead">
         {limit === 3 ? 'Choose the three things' : 'Choose the ' + limit + (limit === 1 ? ' thing' : ' things')} that would make this {scope} feel finished.
-        {' '}<span className="period-priority-date">{scope === 'week' ? formatDayLabel(week) + ' – ' + formatDayLabel(addDays(week, 6)) : formatMonthLabel(month)}</span>
+        {' '}<span className="period-priority-date">{scope === 'week' ? formatDayLabel(week) + ' – ' + formatDayLabel(addDays(week, 6)) : scope === 'year' ? date.slice(0, 4) : formatMonthLabel(month)}</span>
       </p>
       <ol className="priority-list">
         {slots.map((priority, index) => {

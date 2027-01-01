@@ -1,7 +1,8 @@
+import { reservationRows } from './termReservations'
 import { applyRecurring } from './follow'
 import { effectiveCapacity } from './capacity'
 import { futureBlockMinutes, periodTime } from './capacityTime'
-import { addDays, getDay, weekStartKey } from './time'
+import { addDays, getDay, todayKey, weekStartKey } from './time'
 import type { MonthCapacity, PlannerData } from './types'
 
 export function effectiveWeekCapacity(data: PlannerData, date: string): { capacity?: MonthCapacity; source: 'week' | 'default' | 'none' } {
@@ -62,9 +63,11 @@ export class WeekCapacityLedger {
   private weeks = new Map<string, ReturnType<typeof weekCapacitySummary>>()
   private data: PlannerData
   private now: Date
-  constructor(data: PlannerData, now = new Date()) {
+  private respectReservations: boolean
+  constructor(data: PlannerData, now = new Date(), respectReservations = true) {
     this.data = data
     this.now = now
+    this.respectReservations = respectReservations
   }
   get(date: string) {
     const key = weekStartKey(date)
@@ -72,6 +75,14 @@ export class WeekCapacityLedger {
     if (!s) {
       s = weekCapacitySummary(this.data, key, this.now)
       this.weeks.set(key, s)
+      if (this.respectReservations) {
+        for (const r of reservationRows(this.data)) {
+          if (r.week !== key || r.month < todayKey(this.now)) continue
+          const id = r.categoryId && this.data.categories.some((c) => c.id === r.categoryId) ? r.categoryId : ''
+          s.futurePlanned += r.minutes
+          s.futureByCategory[id] = (s.futureByCategory[id] ?? 0) + r.minutes
+        }
+      }
     }
     return s
   }

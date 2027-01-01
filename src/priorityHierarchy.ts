@@ -4,7 +4,7 @@ import { goalNumber } from './goalNumbers'
 import { isDateKey } from './skipDays'
 import type { DayPage, DonePriority, GoalItem, PlannerData, PriorityItem } from './types'
 
-export type PriorityRef = { scope: 'month' | 'week'; key: string; id: string }
+export type PriorityRef = { scope: 'year' | 'month' | 'week'; key: string; id: string }
 export type HierarchyNode = {
   scope: PriorityScopeAll
   key: string
@@ -17,7 +17,7 @@ export const nodeKey = (n: Pick<HierarchyNode, 'scope' | 'key'> & { id?: string;
 export const refKey = (r?: PriorityRef) => r ? r.scope + '|' + r.key + '|' + r.id : ''
 
 export function parentRef(n: HierarchyNode): PriorityRef {
-  return { scope: n.scope === 'month' ? 'month' : 'week', key: n.key, id: n.item.id }
+  return { scope: n.scope === 'year' ? 'year' : n.scope === 'month' ? 'month' : 'week', key: n.key, id: n.item.id }
 }
 
 export function sanitizeHierarchyFields(value: unknown): Pick<PriorityItem, 'parent' | 'goalMode' | 'hierarchyMigrated'> {
@@ -27,7 +27,7 @@ export function sanitizeHierarchyFields(value: unknown): Pick<PriorityItem, 'par
   if (row.parent && typeof row.parent === 'object') {
     const p = row.parent as Record<string, unknown>
     if (typeof p.id === 'string' && p.id && typeof p.key === 'string' &&
-      ((p.scope === 'month' && /^\d{4}-(0[1-9]|1[0-2])$/.test(p.key)) || (p.scope === 'week' && isDateKey(p.key)))) {
+      ((p.scope === 'year' && /^\d{4}$/.test(p.key)) || (p.scope === 'month' && /^\d{4}-(0[1-9]|1[0-2])$/.test(p.key)) || (p.scope === 'week' && isDateKey(p.key)))) {
       out.parent = { scope: p.scope, key: p.key, id: p.id }
     }
   }
@@ -43,9 +43,9 @@ export function hierarchy(data: PlannerData) {
   const nodes: HierarchyNode[] = []
   const map = new Map<string, HierarchyNode>()
   const children = new Map<string, HierarchyNode[]>()
-  for (const scope of ['month', 'week', 'day'] as const) {
+  for (const scope of ['year', 'month', 'week', 'day'] as const) {
     const pages: Record<string, { priorities?: Array<PriorityItem | null>; priorityQueue?: PriorityItem[]; priorityBacklog?: PriorityItem[]; donePriorities?: DonePriority[] }> =
-      scope === 'month' ? data.months : scope === 'week' ? data.weeks : data.days
+      scope === 'year' ? data.years : scope === 'month' ? data.months : scope === 'week' ? data.weeks : data.days
     for (const key of Object.keys(pages ?? {}).sort()) {
       const page = pages[key]!
       const active = rankedPriorities(page as Parameters<typeof rankedPriorities>[0])
@@ -117,7 +117,7 @@ export function goalCatalog(data: PlannerData): Map<string, GoalItem> {
 
 /** Explicit links win. Missing explicit links inherit through the priority chain. */
 export function effectiveGoalId(data: PlannerData, n: HierarchyNode, depth = 0): string | undefined {
-  if (depth > 4) return undefined
+  if (depth > 5) return undefined
   const p = n.item
   if (p.goalMode === 'none') return undefined
   if (p.goalMode !== 'inherit') {
@@ -144,20 +144,22 @@ export function weekMonths(week: string): string[] {
 export function validParent(scope: PriorityScopeAll, date: string, parent: PriorityRef): boolean {
   if (scope === 'day') return parent.scope === 'week' && parent.key === weekStartKey(date)
   if (scope === 'week') return parent.scope === 'month' && weekMonths(date).includes(parent.key)
+  if (scope === 'month') return parent.scope === 'year' && parent.key <= date.slice(0, 4)
   return false
 }
 
 export function parentOptions(data: PlannerData, scope: PriorityScopeAll, date: string, showAll = false): HierarchyNode[] {
-  if (scope === 'month') return []
-  const parentScope = scope === 'day' ? 'week' : 'month'
+  if (scope === 'year') return []
+  const parentScope = scope === 'day' ? 'week' : scope === 'week' ? 'month' : 'year'
   return hierarchy(data).nodes.filter((n) => n.scope === parentScope && (showAll || validParent(scope, date, parentRef(n))))
 }
 
-export function childScope(scope: PriorityScopeAll): 'week' | 'day' {
-  return scope === 'month' ? 'week' : 'day'
+export function childScope(scope: PriorityScopeAll): 'month' | 'week' | 'day' {
+  return scope === 'year' ? 'month' : scope === 'month' ? 'week' : 'day'
 }
 
 export function childPeriods(parent: HierarchyNode): string[] {
+  if (parent.scope === 'year') return Array.from({ length: 12 }, (_, i) => parent.key + '-' + String(i + 1).padStart(2, '0'))
   if (parent.scope === 'month') {
     return [...new Set(daysInMonth(parent.key).map(weekStartKey))]
   }
@@ -167,9 +169,9 @@ export function childPeriods(parent: HierarchyNode): string[] {
 
 export function defaultChildPeriod(parent: HierarchyNode, selected: string, today: string): string {
   const periods = childPeriods(parent)
-  const chosen = parent.scope === 'month' ? weekStartKey(selected) : selected
+  const chosen = parent.scope === 'year' ? monthKey(selected) : parent.scope === 'month' ? weekStartKey(selected) : selected
   if (periods.includes(chosen)) return chosen
-  const now = parent.scope === 'month' ? weekStartKey(today) : today
+  const now = parent.scope === 'year' ? monthKey(today) : parent.scope === 'month' ? weekStartKey(today) : today
   if (periods.includes(now)) return now
   return periods[0] ?? selected
 }
@@ -199,6 +201,7 @@ export function priorityBreadcrumb(data: PlannerData, n: HierarchyNode): string 
 }
 
 function writePage(data: PlannerData, scope: PriorityScopeAll, key: string, page: unknown): PlannerData {
+  if (scope === 'year') return { ...data, years: { ...data.years, [key]: page as PlannerData['years'][string] } }
   if (scope === 'day') return { ...data, days: { ...data.days, [key]: page as PlannerData['days'][string] } }
   if (scope === 'week') return { ...data, weeks: { ...data.weeks, [key]: page as PlannerData['weeks'][string] } }
   return { ...data, months: { ...data.months, [key]: page as PlannerData['months'][string] } }
@@ -231,7 +234,7 @@ export function setPriorityLinks(data: PlannerData, scope: PriorityScopeAll, dat
     const next = { ...p, hierarchyMigrated: true }
     delete next.parent
     delete next.goalId
-    if (links.parent && scope !== 'month') next.parent = links.parent
+    if (links.parent && scope !== 'year') next.parent = links.parent
     if (links.mode === 'inherit' && links.parent) next.goalMode = 'inherit'
     else if (links.goalId) { next.goalId = links.goalId; next.goalMode = 'own' }
     else next.goalMode = 'none'
@@ -337,7 +340,7 @@ export function migratePriorityHierarchy(data: PlannerData): PlannerData {
     const n = findPriority(next, original.scope, original.key, original.item.id)
     if (!n || n.item.hierarchyMigrated) continue
     let parent: HierarchyNode | undefined
-    if (!n.item.parent && n.scope !== 'month') {
+    if (!n.item.parent && n.scope !== 'year') {
       const candidates = parentOptions(next, n.scope, n.key)
       const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
       const exact = candidates.filter((c) => norm(c.item.text) === norm(n.item.text))
@@ -370,9 +373,9 @@ export function migratePriorityHierarchy(data: PlannerData): PlannerData {
 /** Mark newly created, unlinked priorities so later loads never attach them automatically. */
 export function stampNewPriorities(data: PlannerData, previous: PlannerData): PlannerData {
   let next = data
-  for (const scope of ['month', 'week', 'day'] as const) {
-    const pages = scope === 'month' ? data.months : scope === 'week' ? data.weeks : data.days
-    const before = scope === 'month' ? previous.months : scope === 'week' ? previous.weeks : previous.days
+  for (const scope of ['year', 'month', 'week', 'day'] as const) {
+    const pages = scope === 'year' ? data.years : scope === 'month' ? data.months : scope === 'week' ? data.weeks : data.days
+    const before = scope === 'year' ? previous.years : scope === 'month' ? previous.months : scope === 'week' ? previous.weeks : previous.days
     for (const [key, page] of Object.entries(pages)) {
       if ((before as Record<string, unknown>)[key] === page) continue
       const p = page as PlannerData['weeks'][string]
@@ -477,6 +480,7 @@ export function scopedGoalOptions(data: PlannerData, scope: PriorityScopeAll, da
     const g = p ? effectiveGoalId(data, p) : undefined
     if (g) return goalDescendants(data, g)
   }
+  if (scope === 'year') return [...(data.years[date.slice(0, 4)]?.goals ?? [])]
   const week = weekStartKey(scope === 'month' ? date.slice(0, 7) + '-01' : date)
   const month = monthKey(date)
   const weekItems = (w: string): GoalItem[] => [

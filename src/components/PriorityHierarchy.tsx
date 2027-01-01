@@ -5,7 +5,7 @@ import { applyQueueAction } from '../completedPriorities'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { usePlanner } from '../PlannerContext'
-import {
+import { childScope,
   addChildPriority, childPeriods, goalDescendants, childProgress, childrenOf, completeHierarchyPriority, defaultChildPeriod,
   effectiveGoalId, findPriority, goalCatalog, goalPriorities, hierarchy, linkedGoalProgress,
   parentOf, priorityBreadcrumb, priorityRankLabel, setPriorityLinks, type HierarchyNode,
@@ -35,7 +35,7 @@ export function HierarchyDialog({ title, onClose, children, footer }: { title: s
 
 export function ChildEditor({ parent, onClose }: { parent: HierarchyNode; onClose: () => void }) {
   const { data, date, updateTravelData } = usePlanner()
-  const scope = parent.scope === 'month' ? 'week' : 'day'
+  const scope = childScope(parent.scope)
   const [period, setPeriod] = useState(() => defaultChildPeriod(parent, date, todayKey()))
   const [text, setText] = useState('')
   const [links, setLinks] = useState<import('./HierarchyPickers').LinkDraft>(() => ({
@@ -63,7 +63,7 @@ export function ChildEditor({ parent, onClose }: { parent: HierarchyNode; onClos
         onClose()
       }}>
         <label>Priority<input className="inline-edit" autoFocus required maxLength={500} aria-label="Child priority text" value={text} onChange={(e) => setText(e.target.value)} /></label>
-        <label>{scope === 'week' ? 'Week' : 'Day'}
+        <label>{scope === 'month' ? 'Month' : scope === 'week' ? 'Week' : 'Day'}
           <select aria-label="Child priority date" value={period} onChange={(e) => setPeriod(e.target.value)}>
             {childPeriods(parent).map((p) => <option key={p} value={p}>{periodLabel(scope, p)}</option>)}
           </select>
@@ -116,7 +116,7 @@ export function ChildSuggestions({ parent, initial, onClose }: { parent: Hierarc
   const [items, setItems] = useState(initial)
   const [error, setError] = useState('')
   const busy = false
-  const scope = parent.scope === 'month' ? 'week' : 'day'
+  const scope = childScope(parent.scope)
   const allowed = availableChildPeriods(data, parent)
   const update = (key: string, patch: Partial<ChildProposal>) => setItems((list) => list.map((x) => x.key === key ? { ...x, ...patch } : x))
   const count = items.filter((x) => x.include && x.text.trim()).length
@@ -195,7 +195,7 @@ export function PriorityHierarchyInfo({ scope, date, item, compact = false }: { 
   const goal = goalId ? goalCatalog(data).get(goalId) : undefined
 
   const navigate = (target: HierarchyNode) => {
-    setDate(target.scope === 'month' ? target.key + '-01' : target.key)
+    setDate(target.scope === 'year' ? target.key + '-01-01' : target.scope === 'month' ? target.key + '-01' : target.key)
     setView(target.scope)
   }
   const suggest = async () => {
@@ -259,7 +259,7 @@ export function PriorityHierarchyInfo({ scope, date, item, compact = false }: { 
           {scope === 'day' && <button type="button" className="text-btn" onClick={() => setDialog('links')} aria-label={'Edit parent and goal for ' + item.text}>Parent &amp; goal</button>}
           {scope !== 'day' && !item.done && (
             <>
-              <button type="button" className="text-btn" onClick={() => setDialog('add')}>+ Add to this {scope === 'month' ? 'week' : 'day'}</button>
+              <button type="button" className="text-btn" onClick={() => setDialog('add')}>+ Add to this {childScope(scope)}</button>
               <button type="button" className="text-btn" disabled={busy} onClick={() => void suggest()}>{busy ? 'Suggesting…' : 'Suggest child priorities'}</button>
             </>
           )}
@@ -305,7 +305,7 @@ export function GoalPriorityTree({ goalId }: { goalId: string }) {
         <div className={'hierarchy-tree-item' + (n.item.done ? ' done' : '')}>
           <span className="hierarchy-level">{priorityRankLabel(n)}</span>
           <button type="button" className="hierarchy-child-link" onClick={() => {
-            setDate(n.scope === 'month' ? n.key + '-01' : n.key)
+            setDate(n.scope === 'year' ? n.key + '-01-01' : n.scope === 'month' ? n.key + '-01' : n.key)
             setView(n.scope)
           }}>{n.item.done ? '✓ ' : ''}{n.item.text}</button>
           <GoalNumber id={effectiveGoalId(data, n)} />

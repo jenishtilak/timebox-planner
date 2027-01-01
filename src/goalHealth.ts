@@ -51,6 +51,9 @@ export type GoalHealth = {
   priorities: number
   parentShortfallMinutes?: number
   parentGoalId?: string
+  reservedMinutes?: number
+  queuedMinutes?: number
+  termPlanApplied?: boolean
 }
 
 type Cache = {
@@ -176,7 +179,7 @@ function timeLeft(days: number): string {
   return days + (days === 1 ? ' day left' : ' days left')
 }
 
-export function goalHealth(data: PlannerData, goalId: string, now = new Date()): GoalHealth | null {
+function baseGoalHealth(data: PlannerData, goalId: string, now = new Date()): GoalHealth | null {
   const c = cache(data, now)
   if (c.health.has(goalId)) return c.health.get(goalId)!
   const goal = goalCatalog(data).get(goalId)
@@ -295,6 +298,82 @@ export function goalHealth(data: PlannerData, goalId: string, now = new Date()):
   return result
 }
 
+export function goalHealth(data: PlannerData, goalId: string, now = new Date()): GoalHealth | null {
+  const c = cache(data, now)
+  const base = baseGoalHealth(data, goalId, now)
+  if (!base || base.termPlanApplied) return base
+  const catalog = goalCatalog(data)
+  let owner: GoalItem | undefined = catalog.get(goalId)
+  const seen = new Set<string>()
+  while (owner && !owner.termPlan && !seen.has(owner.id)) {
+    seen.add(owner.id)
+    owner = owner.parentId ? catalog.get(owner.parentId) : undefined
+  }
+  if (!owner?.termPlan) return base
+  const plan = owner.termPlan
+  const today = todayKey(now)
+  const reservedAll = plan.reservations.filter((r) => r.month >= today.slice(0, 7)).reduce((n, r) => n + r.minutes, 0)
+  let reserved = reservedAll
+  let queued = plan.queuedMinutes
+  if (owner.id !== goalId) {
+    // Distribute the parent's reserved hours to unfinished sub-goals by priority.
+    const order = parentAllocations(data, now)
+    const children = orderedTermSubgoals(data, owner.id)
+    let left = reservedAll
+    const assigned = new Map<string, number>()
+    for (const child of children) {
+      const status = order.status.get(child.id)
+      const need = status ? status.remainingMinutes : Math.round((child.estimatedHours ?? 1) * 60)
+      const take = Math.min(left, Math.max(0, need))
+      assigned.set(child.id, take)
+      left -= take
+    }
+    const subtree = new Set([goalId, ...goalDescendants(data, goalId).map((g) => g.id)])
+    reserved = [...assigned].reduce((n, [id, value]) => n + (subtree.has(id) ? value : 0), 0)
+    const allocated = reservedAll + Object.entries(data.days).reduce((n, [date, day]) => n + day.blocks
+      .filter((b) => b.termGoalId === owner!.id && !b.done && date >= today).reduce((x, b) => x + b.durationMinutes, 0), 0)
+    queued = plan.queuedMinutes > 0 ? Math.max(0, Math.round((base.goal.estimatedHours ?? 0) * 60) -
+      base.doneMinutes - base.futureMinutes - reserved) : 0
+    if (!base.goal.estimatedHours && plan.queuedMinutes > 0 && allocated >= 0) queued = 0
+  }
+  const deadline = owner.id === goalId ? daysInMonth(plan.targetMonth).at(-1)! : base.deadline
+  const daysLeft = dayDiff(today, deadline)
+  const futureMinutes = base.futureMinutes + reserved
+  const plannedMinutes = owner.id === goalId ? plan.totalMinutes : base.plannedMinutes
+  const remainingMinutes = owner.id === goalId
+    ? Math.max(0, plan.totalMinutes - base.doneMinutes)
+    : base.remainingMinutes
+  let parentShortfall = base.parentShortfallMinutes ?? 0
+  if (reserved > 0 || plan.totalMinutes > 0) parentShortfall = Math.max(0, parentShortfall - reservedAll)
+  let status = base.status
+  // Reassess time-based health with the saved term allocation.
+  const gap = base.expected - base.progress
+  status = gap >= 0.25 ? 'behind' : gap >= 0.1 ? 'at-risk' : 'on-track'
+  if (daysLeft <= 3 && base.progress < 0.75 && status === 'on-track') status = 'at-risk'
+  if (queued > 0 && status === 'on-track') status = 'at-risk'
+  if (queued > 0 && owner.id === goalId && reservedAll + base.futureMinutes === 0) status = 'behind'
+  if (parentShortfall > 0 && status === 'on-track') status = 'at-risk'
+  if (daysLeft < 0) status = 'behind'
+  const label = status === 'behind' ? 'Behind' : status === 'at-risk' ? 'At risk' : 'On track'
+  const reason = label + ': ' + fmtHours(base.doneMinutes) + ' h done, ' + fmtHours(base.futureMinutes) +
+    ' h booked, ' + fmtHours(reserved) + ' h reserved, ' + fmtHours(queued) + ' h queued, ' + timeLeft(daysLeft)
+  const result: GoalHealth = {
+    ...base, status, reason, deadline, targetMonth: monthKey(deadline), daysLeft,
+    plannedMinutes, futureMinutes, remainingMinutes,
+    unscheduledMinutes: Math.max(0, remainingMinutes - futureMinutes),
+    reservedMinutes: reserved, queuedMinutes: queued, termPlanApplied: true,
+    parentShortfallMinutes: parentShortfall || undefined,
+  }
+  c.health.set(goalId, result)
+  return result
+}
+
+function orderedTermSubgoals(data: PlannerData, root: string): GoalItem[] {
+  const ranks = { high: 0, medium: 1, low: 2 }
+  return goalDescendants(data, root).filter((g) => !g.done && goalDescendants(data, g.id).length === 0)
+    .sort((a, b) => ranks[a.priority ?? 'medium'] - ranks[b.priority ?? 'medium'])
+}
+
 export function goalsNeedingAttention(data: PlannerData, now = new Date()): GoalHealth[] {
   return [...goalPlacements(data).keys()]
     .map((id) => goalHealth(data, id, now))
@@ -353,6 +432,15 @@ export function planningIndex(data: PlannerData): Map<string, boolean> {
       const lowerPriority = linked.some((n) => rank[n.scope] > rank[p.scope])
       const priorityBox = boxes.some(({ date, block }) => block.sourceKind === 'priority' && linked.some((n) => n.scope === 'day' && n.key === date && n.item.id === block.sourceId))
       needs = !lowerGoal && !hasBox && !lowerPriority && !priorityBox
+    }
+    if (needs) {
+      let owner: GoalItem | undefined = g
+      const visited = new Set<string>()
+      while (owner && !visited.has(owner.id)) {
+        visited.add(owner.id)
+        if (owner.termPlan?.reservations.length) { needs = false; break }
+        owner = owner.parentId ? catalog.get(owner.parentId) : undefined
+      }
     }
     out.set(planningKey.goal(id), needs)
   }

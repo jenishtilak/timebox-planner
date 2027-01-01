@@ -1,3 +1,4 @@
+import { journeyDuration, returnPlace } from './tripLocation'
 import { applyRecurring } from './follow'
 import { withDay } from './model'
 import { emptyPlaces, ownPlaces, overlap, plainBlocks, resolver, syntheticPeriodPriority, TRAVEL_CATEGORY, travelCategory, withTravel } from './places'
@@ -49,6 +50,7 @@ export function sanitizeTripPlan(value: unknown, trip: Pick<Trip, 'startDate' | 
     const kind = TRIP_KINDS.includes(i.kind as TripItemKind) ? i.kind as TripItemKind : 'visit'
     return [{
       id: id(i.id), date: i.date, title, kind,
+      ...(i.tripLeg === 'outbound' || i.tripLeg === 'return' ? { tripLeg: i.tripLeg as 'outbound' | 'return' } : {}),
       startMinutes: Math.round(start), durationMinutes: Math.max(1, Math.round(duration)),
       ...(str(i.place, 80) ? { place: str(i.place, 80) } : {}),
       ...(str(i.from, 80) ? { from: str(i.from, 80) } : {}),
@@ -86,9 +88,23 @@ export function sanitizeTrips(value: unknown): TripBook | undefined {
     seen.add(id)
     const dates = { startDate: t.startDate, endDate: t.endDate }
     const plan = sanitizeTripPlan(t.plan, dates)
+    const minute = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 1440
+    const duration = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 1440
+    const back = row(t.returnTrip)
+    const returnTrip = validDate(back.date) && back.date >= t.startDate && back.date <= t.endDate && minute(back.startMinutes)
+      ? {
+          date: back.date, startMinutes: back.startMinutes,
+          ...(str(back.to, 80) ? { to: str(back.to, 80) } : {}),
+          ...(duration(back.minutes) ? { minutes: back.minutes } : {}),
+        }
+      : undefined
     return [{
       id, title, ...dates,
-      from: str(t.from, 80), to: str(t.to, 80),
+      from: str(t.from, 80), to: str(t.to, 80) || str(t.destination, 80),
+      ...(t.journeys === true ? { journeys: true } : {}),
+      ...(minute(t.departureMinutes) ? { departureMinutes: t.departureMinutes } : {}),
+      ...(duration(t.journeyMinutes) ? { journeyMinutes: t.journeyMinutes } : {}),
+      ...(returnTrip ? { returnTrip } : {}),
       purpose: str(t.purpose, 500), notes: str(t.notes, 2000),
       goalIds: [...new Set(list(t.goalIds).filter((g): g is string => typeof g === 'string' && !!g))],
       status: t.status === 'booked' || t.status === 'completed' || t.status === 'cancelled' ? t.status : 'planned' as const,
@@ -247,12 +263,145 @@ export function deleteTrip(data: PlannerData, id: string, removeScheduled: boole
   }
 }
 
+export function tripJourneys(data: PlannerData, trip: Trip): TripItem[] {
+  const start = trip.departureMinutes ?? Math.max(data.settings.dayStartMinutes, 8 * 60)
+  const duration = trip.journeyMinutes ?? journeyDuration(data, trip.from, trip.to)
+  const out: TripItem[] = [{
+    id: 'journey-outbound', date: trip.startDate, startMinutes: start,
+    durationMinutes: Math.max(1, Math.min(duration, 1440 - start)),
+    title: ('Travel: ' + trip.from + ' → ' + trip.to).slice(0, 140),
+    kind: 'travel', from: trip.from, to: trip.to, tripLeg: 'outbound',
+  }]
+  if (trip.returnTrip) {
+    const back = trip.returnTrip
+    const to = returnPlace(trip)
+    out.push({
+      id: 'journey-return', date: back.date, startMinutes: back.startMinutes,
+      durationMinutes: Math.max(1, Math.min(back.minutes ?? journeyDuration(data, trip.to, to), 1440 - back.startMinutes)),
+      title: ('Travel: ' + trip.to + ' → ' + to).slice(0, 140),
+      kind: 'travel', from: trip.to, to, tripLeg: 'return',
+    })
+  }
+  return out
+}
+
+function clearJourneys(data: PlannerData, id: string): PlannerData {
+  let days = data.days
+  for (const [date, day] of Object.entries(data.days)) {
+    const blocks = day.blocks.filter((b) => !(b.tripId === id && b.tripLeg && !b.done))
+    if (blocks.length !== day.blocks.length) {
+      if (days === data.days) days = { ...days }
+      days[date] = { ...day, blocks }
+    }
+  }
+  return days === data.days ? data : { ...data, days }
+}
+
+/** Save a trip and create or replace its outbound and return travel boxes. */
+export function saveTripWithJourneys(data: PlannerData, input: Trip): { data: PlannerData; error?: never } | { error: string; data?: never } {
+  const trip: Trip = { ...input, journeys: true }
+  if (trip.returnTrip) {
+    const back = { ...trip.returnTrip }
+    if (!back.to?.trim() || samePlace(back.to, trip.from)) delete back.to
+    trip.returnTrip = back
+    trip.endDate = back.date
+  }
+  if (!validDate(trip.startDate) || !validDate(trip.endDate) || trip.endDate < trip.startDate) return { error: 'The end date must be on or after the start date.' }
+  if (addDays(trip.startDate, tripDates(trip).length - 1) < trip.endDate) return { error: 'Choose a trip of up to 60 days.' }
+  const legs = tripJourneys(data, trip)
+  if (trip.returnTrip && samePlace(returnPlace(trip), trip.to)) return { error: 'The return destination must be different from the trip destination.' }
+
+  for (const leg of legs) {
+    const requested = leg.tripLeg === 'return'
+      ? trip.returnTrip?.minutes ?? journeyDuration(data, leg.from!, leg.to!)
+      : trip.journeyMinutes ?? journeyDuration(data, leg.from!, leg.to!)
+    if (!Number.isInteger(leg.startMinutes) || leg.startMinutes < 0 || leg.startMinutes >= 1440 ||
+        !Number.isInteger(requested) || requested < 1 || leg.startMinutes + requested > 1440) {
+      return { error: 'Each journey must start and finish on the same day. Check the departure time and duration.' }
+    }
+  }
+  if (legs.length === 2 && legs[0]!.date === legs[1]!.date &&
+      legs[1]!.startMinutes < legs[0]!.startMinutes + legs[0]!.durationMinutes) {
+    return { error: 'The return journey must start after the outbound journey ends.' }
+  }
+
+  let next = clearJourneys(data, trip.id)
+  const legacyTrip = data.trips?.items.find((t) => t.id === trip.id)
+  if (legacyTrip && !legacyTrip.journeys) {
+    const fromId = findPlaceId(data, legacyTrip.from) ?? legacyTrip.from
+    const toId = findPlaceId(data, legacyTrip.to) ?? legacyTrip.to
+    const removed = new Set<string>()
+    const days = { ...next.days }
+    for (const [date, day] of Object.entries(next.days)) {
+      const blocks = day.blocks.filter((b) => {
+        const main = b.tripId === trip.id && !b.done && !!b.travel &&
+          ((b.travel.from === fromId && b.travel.to === toId) || (b.travel.from === toId && b.travel.to === fromId))
+        if (main) removed.add(b.id)
+        return !main
+      })
+      if (blocks.length !== day.blocks.length) days[date] = { ...day, blocks }
+    }
+    next = { ...next, days }
+  }
+  next = ensureTripPlaces(next, [trip.from, trip.to, ...(trip.returnTrip ? [returnPlace(trip)] : [])])
+  if (trip.status !== 'cancelled') {
+    for (const leg of legs) {
+      const id = 'trip-' + trip.id + '-' + leg.id
+      const completed = Object.values(next.days).some((d) => d.blocks.some((b) => b.id === id && b.done))
+      if (completed) continue
+      next = applyRecurring(next, leg.date)
+      const page = getDay(next, leg.date)
+      const conflict = plainBlocks(page.blocks).find((b) => overlap(b, leg))
+      if (conflict) return { error: (leg.tripLeg === 'return' ? 'The return journey' : 'The outbound journey') + ' on ' + leg.date + ' overlaps “' + conflict.title + '”. Choose another time or duration.' }
+      const block: TimeBlock = {
+        id, title: leg.title, startMinutes: leg.startMinutes, durationMinutes: leg.durationMinutes,
+        color: 'ink', done: false, priority: false, tripId: trip.id, tripLeg: leg.tripLeg,
+        categoryId: travelCategory(next),
+        travel: { from: findPlaceId(next, leg.from)!, to: findPlaceId(next, leg.to)! },
+      }
+      next = withDay(next, leg.date, (d) => ({ ...d, blocks: [...d.blocks, block].sort((a, b) => a.startMinutes - b.startMinutes) }))
+    }
+  }
+  const previous = data.trips?.items.find((t) => t.id === trip.id)
+  if (previous?.plan) {
+    const old = sanitizeTripPlan(previous.plan, trip)
+    if (old) trip.plan = {
+      ...old,
+      itinerary: [...old.itinerary.filter((i) => !i.tripLeg && (previous.journeys || !(i.kind === 'travel' &&
+          ((samePlace(i.from, previous.from) && samePlace(i.to, previous.to)) ||
+           (samePlace(i.from, previous.to) && samePlace(i.to, previous.from)))))), ...legs]
+        .sort((a, b) => a.date.localeCompare(b.date) || a.startMinutes - b.startMinutes),
+    }
+  }
+  next = upsertTrip(next, trip)
+  return { data: withTravel(next) }
+}
+
+export function setTripStatus(data: PlannerData, id: string, status: Trip['status']): { data: PlannerData; error?: never } | { error: string; data?: never } {
+  const trip = data.trips?.items.find((t) => t.id === id)
+  if (!trip) return { data }
+  if (trip.journeys && status === 'cancelled') {
+    return { data: withTravel(upsertTrip(clearJourneys(data, id), { ...trip, status })) }
+  }
+  if (trip.journeys && trip.status === 'cancelled') return saveTripWithJourneys(data, { ...trip, status })
+  return { data: upsertTrip(data, { ...trip, status }) }
+}
+
 export function applyTripPlan(data: PlannerData, tripId: string, plan: TripPlan): { data: PlannerData; boxes: number; dumps: number; moved: number } {
   const trip = data.trips?.items.find((t) => t.id === tripId)
   if (!trip) throw new Error('This trip no longer exists.')
-  let next = removeAppliedTrip(data, tripId)
+  let cleaned = removeAppliedTrip(data, tripId)
+  if (trip.journeys) {
+    // Keep the journeys created with the trip; AI applies only the rest of its plan.
+    const keep: Array<{ date: string; block: TimeBlock }> = []
+    for (const [date, day] of Object.entries(data.days)) for (const block of day.blocks) {
+      if (block.tripId === tripId && block.tripLeg && !block.done) keep.push({ date, block })
+    }
+    for (const { date, block } of keep) cleaned = withDay(cleaned, date, (d) => ({ ...d, blocks: [...d.blocks, block] }))
+  }
+  let next = cleaned
   next = ensureTripPlaces(next, [
-    trip.from, trip.to,
+    trip.from, trip.to, ...(trip.returnTrip ? [returnPlace(trip)] : []),
     ...plan.itinerary.flatMap((i) => i.kind === 'travel' ? [i.from || trip.from, i.to || trip.to] : [i.place]),
   ])
   const place = (name?: string) => findPlaceId(next, name)
@@ -260,10 +409,13 @@ export function applyTripPlan(data: PlannerData, tripId: string, plan: TripPlan)
   let dumps = 0
   let moved = 0
   const applied: TripPlan = { packing: plan.packing, itinerary: [], prep: [] }
+  if (trip.journeys) {
+    applied.itinerary.push(...plan.itinerary.filter((i) => i.tripLeg))
+  }
 
   for (const date of [...new Set([...plan.itinerary.map((i) => i.date), ...plan.prep.map((i) => i.date)])].sort()) {
     next = withTravel(applyRecurring(next, date))
-    const items = plan.itinerary.filter((i) => i.date === date).sort((a, b) => a.startMinutes - b.startMinutes)
+    const items = plan.itinerary.filter((i) => i.date === date && !(trip.journeys && i.tripLeg)).sort((a, b) => a.startMinutes - b.startMinutes)
     for (const item of items) {
       const existing = getDay(next, date).blocks
       const doneId = 'trip-' + trip.id + '-' + item.id
@@ -284,7 +436,7 @@ export function applyTripPlan(data: PlannerData, tripId: string, plan: TripPlan)
       const to = item.to || trip.to
       const travel = item.kind === 'travel'
       const duration = travel ? item.durationMinutes : Math.max(30, item.durationMinutes)
-      const loc = travel ? undefined : place(item.place)
+      const loc = travel ? undefined : place(item.place || (trip.journeys ? trip.to : undefined))
       const start = nearestSlot(plainBlocks(available), item.startMinutes, duration, next.settings.dayStartMinutes, next.settings.dayEndMinutes)
       if (start === null) {
         next = withDay(next, date, (d) => ({ ...d, dump: [...d.dump, { id: doneId, text: item.title, done: false, tripId: trip.id }] }))

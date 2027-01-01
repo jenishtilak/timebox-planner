@@ -1,3 +1,4 @@
+import { withGoalTermPrompt } from './goalTerms'
 import { minFutureStart, isPastTime } from './capacityTime'
 import { rankedPriorities } from './completedPriorities'
 import { withGoalNumberPrompt } from './goalNumberPrompts'
@@ -63,7 +64,7 @@ export async function askNemotron(
   originalMessages: ChatMessage[],
   data?: PlannerData,
 ): Promise<unknown> {
-  const messages = withGoalNumberPrompt(data, originalMessages)
+  const messages = withGoalTermPrompt(data, withGoalNumberPrompt(data, originalMessages))
   const key = apiKey.trim()
   // No key needed: the default relay adds the NVIDIA key itself. A key typed in Settings
   // is only sent when it is set (for a self-hosted relay), or "mock" for previews.
@@ -111,7 +112,7 @@ export async function chatNemotronJson(
   maxTokens = 1800,
   data?: PlannerData,
 ): Promise<unknown> {
-  const messages = withGoalNumberPrompt(data, originalMessages)
+  const messages = withGoalTermPrompt(data, withGoalNumberPrompt(data, originalMessages))
   let response: Response
   try {
     response = await fetch(endpoint(settings), {

@@ -1,3 +1,6 @@
+import { TermChip } from './GoalTerms'
+import { TERMS, TERM_LABEL, TERM_RANGE, termOf } from '../goalTerms'
+import type { GoalTerm } from '../types'
 import { BookedTimes } from './BookedPeriods'
 import { ChildSubgoals, DuplicateNotice } from './SubgoalVisibility'
 import { duplicateWarnings } from '../subgoalVisibility'
@@ -56,16 +59,20 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
   const [sortByPriority, setSortByPriority] = useState(false)
   const [priorityFilter, setPriorityFilter] = useState<'all' | GoalPriority>('all')
   const [groupByTarget, setGroupByTarget] = useState(false)
+  const [termFilter, setTermFilter] = useState<'all' | GoalTerm>('all')
+  const [groupByTerm, setGroupByTerm] = useState(false)
   const onlyUnplanned = useUnplannedFilter()
   const planning = planningIndex(data)
   const goalYear = scope === 'year' ? date.slice(0, 4) : (goals.find((g) => g.targetMonth)?.targetMonth ?? date).slice(0, 4)
   const thisMonth = todayKey().slice(0, 7)
   const hours = goalHours(data)
   const visibleGoals = goals
-    .filter((goal) => (priorityFilter === 'all' || goalPriority(goal) === priorityFilter) && (!onlyUnplanned || planning.get(planningKey.goal(goal.id)) === true))
+    .filter((goal) => (scope !== 'year' || termFilter === 'all' || termOf(data, goal) === termFilter) && (priorityFilter === 'all' || goalPriority(goal) === priorityFilter) && (!onlyUnplanned || planning.get(planningKey.goal(goal.id)) === true))
     .map((goal, index) => ({ goal, index }))
     .sort((a, b) =>
-      groupByTarget
+      groupByTerm
+        ? TERMS.indexOf(termOf(data, a.goal)) - TERMS.indexOf(termOf(data, b.goal)) || a.index - b.index
+        : groupByTarget
         ? (a.goal.targetMonth ?? '9999-99').localeCompare(b.goal.targetMonth ?? '9999-99') || a.index - b.index
         : sortByPriority
           ? PRIORITY_RANK[goalPriority(a.goal)] - PRIORITY_RANK[goalPriority(b.goal)] || a.index - b.index
@@ -111,7 +118,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
           ))}
         </ul>
       ) : null}
-      {goals.length > 1 ? (
+      {goals.length > 1 || (scope === 'year' && goals.length > 0) ? (
         <div className="goal-tools">
           <label className="goal-filter">
             <span>Show</span>
@@ -135,10 +142,23 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
               type="button"
               className={groupByTarget ? 'chip-toggle on' : 'chip-toggle'}
               aria-pressed={groupByTarget}
-              onClick={() => setGroupByTarget((value) => !value)}
+              onClick={() => { setGroupByTerm(false); setGroupByTarget((value) => !value) }}
             >
               Sort by target month
             </button>
+          ) : null}
+          {scope === 'year' ? (
+            <>
+              <label className="goal-filter">
+                <span>Term</span>
+                <select aria-label="Filter goals by term" value={termFilter} onChange={(e) => setTermFilter(e.target.value as 'all' | GoalTerm)}>
+                  <option value="all">All terms</option>
+                  {TERMS.map((t) => <option key={t} value={t}>{TERM_LABEL[t]} ({TERM_RANGE[t]})</option>)}
+                </select>
+              </label>
+              <button type="button" className={groupByTerm ? 'chip-toggle on' : 'chip-toggle'} aria-pressed={groupByTerm}
+                onClick={() => { setGroupByTarget(false); setGroupByTerm((v) => !v) }}>Group by term</button>
+            </>
           ) : null}
         </div>
       ) : null}
@@ -152,8 +172,12 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
         {visibleGoals.map((goal, visibleIndex) => {
           const priority = goalPriority(goal)
           const previous = visibleIndex > 0 ? visibleGoals[visibleIndex - 1] : null
-          const showGroup = groupByTarget && (!previous || (previous.targetMonth ?? '') !== (goal.targetMonth ?? ''))
-          const groupLabel = goal.targetMonth ? 'Target: ' + monthShort(goal.targetMonth) : 'No target month'
+          const showGroup = groupByTerm
+            ? !previous || termOf(data, previous) !== termOf(data, goal)
+            : groupByTarget && (!previous || (previous.targetMonth ?? '') !== (goal.targetMonth ?? ''))
+          const groupLabel = groupByTerm
+            ? TERM_LABEL[termOf(data, goal)] + ' · ' + TERM_RANGE[termOf(data, goal)]
+            : goal.targetMonth ? 'Target: ' + monthShort(goal.targetMonth) : 'No target month'
           const goalTime = hours.get(goal.id)
           const linked = parents?.find((parent) => parent.id === goal.parentId)
           const category = data.categories.find((item) => item.id === goal.categoryId)
@@ -229,22 +253,33 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                     </select>
                   </label>
                   <label className={'target-chip' + (goal.targetMonth ? '' : ' empty') + (goal.targetMonth && !goal.done && goal.targetMonth < thisMonth ? ' overdue' : '')}>
-                    <span>{goal.targetMonth ? 'Target: ' + monthShort(goal.targetMonth) : 'Target month'}</span>
+                    <span>{goal.targetMonth ? 'Target: ' + monthShort(goal.targetMonth) + (goal.targetMonth.slice(0, 4) !== goalYear ? ' ' + goal.targetMonth.slice(0, 4) : '') : 'Target month'}</span>
                     <select
                       value={goal.targetMonth ?? ''}
                       aria-label={'Target month for ' + goal.text}
                       onChange={(event) => setGoalTargetMonth(scope, goal.id, event.target.value)}
                     >
                       <option value="">No target</option>
-                      {MONTH_NAMES.map((name, index) => {
-                        const value = goalYear + '-' + String(index + 1).padStart(2, '0')
-                        return (
-                          <option key={value} value={value}>
-                            {name} {goalYear}
-                          </option>
-                        )
-                      })}
+                      {targetYears(goalYear, goal.targetMonth).map((year) => (
+                        <optgroup key={year} label={year}>
+                          {MONTH_NAMES.map((name, index) => {
+                            const value = year + '-' + String(index + 1).padStart(2, '0')
+                            return (
+                              <option key={value} value={value}>
+                                {name} {year}
+                              </option>
+                            )
+                          })}
+                        </optgroup>
+                      ))}
                     </select>
+                  </label>
+                  <TermChip goal={goal} />
+                  <label className="term-later-year" title="Choose a target in another year">
+                    <input type="month" min={goalYear + '-01'} max="2199-12"
+                      aria-label={'Target year and month for ' + goal.text}
+                      value={goal.targetMonth ?? ''}
+                      onChange={(e) => { if (e.target.value) setGoalTargetMonth(scope, goal.id, e.target.value) }} />
                   </label>
                   <GoalProgressBadge goalId={goal.id} />
                   {resolver(data).goalPlace(goal.id) ? <PlaceChips data={data} placeIds={resolver(data).goalPlaces(goal.id)} /> : null}
@@ -388,6 +423,13 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
       {parentId || scope === 'year' ? <DuplicateNotice parentId={parentId || undefined} text={draft} /> : null}
     </section>
   )
+}
+
+function targetYears(base: string, target?: string): string[] {
+  const first = Number(base)
+  const years = new Set(Array.from({ length: 11 }, (_, i) => String(first + i).padStart(4, '0')))
+  if (target) years.add(target.slice(0, 4))
+  return [...years].sort()
 }
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

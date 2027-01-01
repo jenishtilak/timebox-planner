@@ -1,8 +1,8 @@
 import { sanitizeAutoPriorityFields } from './autoPriorities'
-import { getDay, getMonth, getWeek, weekStartKey, monthKey } from './time'
+import { getDay, getMonth, getWeek, getYear, weekStartKey, monthKey } from './time'
 import type { DayPage, DonePriority, PeriodPriority, PlannerData, PriorityItem } from './types'
 
-export type PriorityScopeAll = 'day' | 'week' | 'month'
+export type PriorityScopeAll = 'day' | 'week' | 'month' | 'year'
 type Slots<T> = [T | null, T | null, T | null]
 export type QueuePage<T extends PriorityItem = PeriodPriority> = {
   priorities?: Slots<T>
@@ -13,12 +13,14 @@ export type QueuePage<T extends PriorityItem = PeriodPriority> = {
 
 export function priorityKey(scope: PriorityScopeAll, date: string): string {
   if (scope === 'day') return date
+  if (scope === 'year') return date.slice(0, 4)
   return scope === 'week' ? weekStartKey(date) : monthKey(date)
 }
 
 export function priorityPage(data: PlannerData, scope: PriorityScopeAll, date: string): QueuePage {
   const key = priorityKey(scope, date)
   if (scope === 'day') return getDay(data, key)
+  if (scope === 'year') return getYear(data, key)
   return scope === 'week' ? getWeek(data, key) : getMonth(data, key)
 }
 
@@ -29,6 +31,7 @@ export function updatePriorityPage(data: PlannerData, scope: PriorityScopeAll, d
   if (next === page) return data
   if (scope === 'day') return { ...data, days: { ...data.days, [key]: next as DayPage } }
   if (scope === 'week') return { ...data, weeks: { ...data.weeks, [key]: next as PlannerData['weeks'][string] } }
+  if (scope === 'year') return { ...data, years: { ...data.years, [key]: next as PlannerData['years'][string] } }
   return { ...data, months: { ...data.months, [key]: next as PlannerData['months'][string] } }
 }
 
@@ -92,7 +95,8 @@ export function normalizePriorityPlanner(data: PlannerData, previous?: PlannerDa
   const days = pages(data.days, previous?.days)
   const weeks = pages(data.weeks, previous?.weeks)
   const months = pages(data.months, previous?.months)
-  return days === data.days && weeks === data.weeks && months === data.months ? data : { ...data, days, weeks, months }
+  const years = pages(data.years, previous?.years)
+  return days === data.days && weeks === data.weeks && months === data.months && years === data.years ? data : { ...data, days, weeks, months, years }
 }
 
 function syncLinked(page: QueuePage, scope: PriorityScopeAll, priority: PeriodPriority, done: boolean): QueuePage {

@@ -1,3 +1,4 @@
+import { locationAt } from './tripLocation'
 import type { DumpItem, GoalItem, Habit, PlaceBook, PlannerData, TimeBlock, TravelInfo, TravelRoute } from './types'
 
 export const TRAVEL_CATEGORY = 'travel'
@@ -64,6 +65,7 @@ export function sanitizePlaces(value: unknown): PlaceBook | undefined {
     items,
     routes,
     defaultMinutes: validMinutes(row.defaultMinutes) ? Math.min(720, Math.round(row.defaultMinutes)) : DEFAULT_TRAVEL_MINUTES,
+    ...(typeof row.defaultPlaceId === 'string' && items.some((p) => p.id === row.defaultPlaceId) ? { defaultPlaceId: row.defaultPlaceId } : {}),
     updatedAt: typeof row.updatedAt === 'number' && Number.isFinite(row.updatedAt) ? row.updatedAt : 0,
     ...(deleted.length ? { deleted } : {}),
   }
@@ -95,6 +97,7 @@ export function mergePlaces(local?: PlaceBook, remote?: PlaceBook): PlaceBook | 
   return sanitizePlaces({
     items: items.filter((p) => !deleted.includes(p.id)),
     routes,
+    ...(newer.defaultPlaceId ? { defaultPlaceId: newer.defaultPlaceId } : {}),
     defaultMinutes: newer.defaultMinutes,
     updatedAt: newer.updatedAt,
     deleted,
@@ -354,16 +357,33 @@ export type TravelTransition = {
 }
 
 /** Only the own/inherited place is needed; the caller may preprocess blocks into explicit places. */
-export function travelTransitions(data: PlannerData, blocks: PlaceBlock[], resolved?: (b: PlaceBlock) => string | undefined): TravelTransition[] {
+export function travelTransitions(data: PlannerData, blocks: PlaceBlock[], resolved?: (b: PlaceBlock) => string | undefined, initialPlace?: string): TravelTransition[] {
   if (!data.places?.items.length) return []
   const dayMap = resolved ? null : dayPlacesMap(data, blocks)
   const resolve = resolved ?? ((b: PlaceBlock) => dayMap?.get(b))
   const base = plainBlocks(blocks).slice().sort((a, b) => a.startMinutes - b.startMinutes || a.durationMinutes - b.durationMinutes)
   const out: TravelTransition[] = []
-  let previous: { block: PlaceBlock; place: string } | null = null
+  let previous: { block: PlaceBlock; place: string } | null = initialPlace
+    ? { block: { id: 'trip-location', startMinutes: data.settings.dayStartMinutes, durationMinutes: 0 }, place: initialPlace }
+    : null
   for (const block of base) {
     // Explicit trip legs already provide their own travel time and end at their destination.
     if (block.travel) {
+      const leg = (block as PlaceBlock & { tripLeg?: string }).tripLeg
+      // A later trip may start somewhere other than the place where an earlier journey ended.
+      if (leg && previous && previous.place !== block.travel.from && block.travel.from) {
+        const minutes = travelMinutes(data, previous.place, block.travel.from)
+        if (minutes > 0) {
+          const start = block.startMinutes - minutes
+          const free = start >= 0 && !base.some((b) => b !== block && overlap(b, { startMinutes: start, durationMinutes: minutes }))
+          out.push({
+            key: (previous.block.id ?? String(previous.block.startMinutes)) + ':' + (block.id ?? String(block.startMinutes)),
+            from: previous.place, to: block.travel.from, minutes,
+            start: free ? start : null,
+            destinationStart: block.startMinutes, destinationEnd: block.startMinutes + block.durationMinutes,
+          })
+        }
+      }
       previous = { block, place: block.travel.to }
       continue
     }
@@ -425,7 +445,7 @@ export function dayTravel(data: PlannerData, date: string, blocks: TimeBlock[]):
   if (!data.places && old.length === 0) return blocks
   const base = plainBlocks(blocks)
   const categoryId = travelCategory(data)
-  const generated: TimeBlock[] = travelTransitions(data, base).flatMap((t) => {
+  const generated: TimeBlock[] = travelTransitions(data, base, undefined, locationAt(data, date)).flatMap((t) => {
     if (t.start === null) return []
     const id = 'travel-' + date + '-' + t.key
     const previous = old.find((b) => b.id === id)
@@ -452,7 +472,7 @@ export function withTravel(next: PlannerData, previous?: PlannerData): PlannerDa
   }
   const sharedChanged = !previous || previous.places !== next.places || previous.years !== next.years ||
     previous.months !== next.months || previous.weeks !== next.weeks || previous.habits !== next.habits ||
-    previous.categories !== next.categories
+    previous.categories !== next.categories || previous.trips !== next.trips
   let days = next.days
   for (const [date, page] of Object.entries(next.days)) {
     if (!sharedChanged && previous?.days[date] === page) continue

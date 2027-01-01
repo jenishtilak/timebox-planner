@@ -1,3 +1,4 @@
+import { defaultTripPlace, journeyDuration, locationAt, returnPlace, tripRouteLabel } from '../tripLocation'
 import { AiTweakChat } from './AiTweakChat'
 import { groupItems, ungroup } from '../aiTweak'
 import { TripSkipWarning } from './SkipDays'
@@ -7,12 +8,17 @@ import { planTrip } from '../aiTripPlan'
 import { allGoals } from '../capacity'
 import { usePlanner } from '../PlannerContext'
 import { addDays, formatDayLabel, formatMinutes, todayKey, uid } from '../time'
-import { applyTripPlan, deleteTrip, ensureTripPlaces, goalPortable, habitPortable, nearestSlot, sanitizeTripPlan, tripDates, tripOn, upsertTrip } from '../trips'
+import { applyTripPlan, deleteTrip, saveTripWithJourneys, setTripStatus, goalPortable, habitPortable, nearestSlot, tripDates, tripOn, upsertTrip } from '../trips'
 import type { Trip, TripItem, TripPlan, TripStatus } from '../types'
 import './travel.css'
 
 const STATUS: Record<TripStatus, string> = { planned: 'Planned', booked: 'Booked', completed: 'Completed', cancelled: 'Cancelled' }
 const KIND: Record<TripItem['kind'], string> = { travel: 'Travel', meeting: 'Meeting', visit: 'Visit', free: 'Free time', meal: 'Meal', habit: 'Habit' }
+const parseInputTime = (value: string): number | undefined => {
+  if (!value) return undefined
+  const [h, m] = value.split(':').map(Number)
+  return h! * 60 + m!
+}
 const time = (m: number) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
 
 export function TravelView() {
@@ -31,8 +37,11 @@ export function TravelView() {
   const newTrip = () => {
     const start = date > today ? date : addDays(today, 3)
     setError('')
+    const carriedId = locationAt(data, start)
+    const carried = carriedId ? data.places?.items.find((p) => p.id === carriedId)?.name : undefined
     setEditing({
-      id: uid(), title: '', from: data.places?.items.find((p) => p.name.toLowerCase() === 'home')?.name ?? '',
+      id: uid(), title: '', journeys: true, departureMinutes: Math.min(Math.max(data.settings.dayStartMinutes, 8 * 60), 23 * 60),
+      from: carried || defaultTripPlace(data),
       to: '', startDate: start, endDate: addDays(start, 1), purpose: '', goalIds: [], notes: '', status: 'planned', updatedAt: Date.now(),
     })
   }
@@ -76,6 +85,24 @@ export function TravelView() {
     return () => window.removeEventListener('timebox-plan-trip', handler)
   }, [data.trips])
 
+  function editTrip(trip: Trip) {
+    setError('')
+    const legacy = trip.journeys ? [] : (trip.plan?.itinerary ?? [])
+    const legacyOut = legacy.find((i) => i.kind === 'travel' && i.date === trip.startDate &&
+      i.from?.toLowerCase() === trip.from.toLowerCase() && i.to?.toLowerCase() === trip.to.toLowerCase())
+    const legacyReturn = legacy.find((i) => i.kind === 'travel' &&
+      i.from?.toLowerCase() === trip.to.toLowerCase() && i.to?.toLowerCase() === trip.from.toLowerCase())
+    setEditing({
+      ...trip, goalIds: [...trip.goalIds],
+      departureMinutes: trip.departureMinutes ?? legacyOut?.startMinutes ?? Math.max(data.settings.dayStartMinutes, 8 * 60),
+      ...(legacyOut ? { journeyMinutes: legacyOut.durationMinutes } : {}),
+      ...(legacyReturn ? { returnTrip: {
+        date: legacyReturn.date > trip.startDate || legacyReturn.date === trip.endDate ? legacyReturn.date : trip.endDate,
+        startMinutes: legacyReturn.startMinutes, minutes: legacyReturn.durationMinutes,
+      } } : {}),
+    })
+  }
+
   function saveTrip(event: FormEvent) {
     event.preventDefault()
     if (!editing) return
@@ -84,13 +111,13 @@ export function TravelView() {
     if (trip.from.toLowerCase() === trip.to.toLowerCase()) { setError('The starting place and destination must be different.'); return }
     if (!trip.startDate || !trip.endDate || trip.endDate < trip.startDate) { setError('The end date must be on or after the start date.'); return }
     if (tripDates(trip).length === 0 || addDays(trip.startDate, tripDates(trip).length - 1) < trip.endDate) { setError('Choose a trip of up to 60 days.'); return }
+    if (trip.departureMinutes === undefined || !Number.isInteger(trip.departureMinutes)) { setError('Enter a departure time.'); return }
+    const result = saveTripWithJourneys(data, trip)
+    if (result.error !== undefined || !result.data) { setError(result.error ?? 'Could not save this trip.'); return }
     updateTravelData((current) => {
-      const previous = current.trips?.items.find((t) => t.id === trip.id)
-      const nextTrip: Trip = { ...trip }
-      const plan = previous?.plan ? sanitizeTripPlan(previous.plan, trip) : undefined
-      if (plan) nextTrip.plan = plan
-      return ensureTripPlaces(upsertTrip(current, nextTrip), [trip.from, trip.to])
-    })
+      const saved = saveTripWithJourneys(current, trip)
+      return saved.data ?? current
+    }, 'Trip saved')
     setEditing(null)
     setError('')
   }
@@ -167,15 +194,24 @@ export function TravelView() {
             <select aria-label={'Status of ' + trip.title} className={'trip-status status-' + trip.status} value={trip.status}
               onChange={(e) => {
                 const status = e.target.value as TripStatus
-                updateTravelData((current) => {
-                  const t = current.trips?.items.find((x) => x.id === trip.id)
-                  return t ? upsertTrip(current, { ...t, status }) : current
-                })
+                const result = setTripStatus(data, trip.id, status)
+                if (result.error !== undefined) { setError(result.error); return }
+                updateTravelData((current) => setTripStatus(current, trip.id, status).data ?? current)
               }}>
               {Object.entries(STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
-          <div className="trip-route trip-places card-place-tags" aria-label={'From ' + trip.from + ' to ' + trip.to}><PlaceChip data={data} name={trip.from} /><span aria-hidden="true">→</span><PlaceChip data={data} name={trip.to} /></div>
+          <div className="trip-route trip-places card-place-tags" data-trip-route aria-label={tripRouteLabel(trip)}>
+            <PlaceChip data={data} name={trip.from} /><span aria-hidden="true">→</span><PlaceChip data={data} name={trip.to} />
+            {trip.returnTrip ? <><span aria-hidden="true">→</span><PlaceChip data={data} name={returnPlace(trip)} /></> : null}
+            
+          </div>
+          {trip.journeys ? <p className="fine-print">
+            Depart {formatDayLabel(trip.startDate)}, {time(trip.departureMinutes ?? 0)}
+            {trip.returnTrip
+              ? ' · Return ' + formatDayLabel(trip.returnTrip.date) + ', ' + time(trip.returnTrip.startMinutes)
+              : ' · One way; you remain at ' + trip.to}
+          </p> : null}
           <p className="fine-print">
             {formatDayLabel(trip.startDate)}{trip.endDate !== trip.startDate ? ' – ' + formatDayLabel(trip.endDate) : ''}
             {' · '}{tripDates(trip).length} day{tripDates(trip).length === 1 ? '' : 's'}
@@ -190,7 +226,12 @@ export function TravelView() {
           {trip.notes ? <p className="trip-notes">{trip.notes}</p> : null}
           <div className="travel-actions">
             {busy === trip.id ? <span className="fine-print" role="status">Planning trip…</span> : null}
-            <button type="button" className="ghost-btn" disabled={!!busy} onClick={() => { setError(''); setEditing({ ...trip, goalIds: [...trip.goalIds] }) }}>Edit</button>
+            {!trip.journeys && trip.startDate > today && trip.status !== 'cancelled' && trip.status !== 'completed' &&
+              !Object.values(data.days).some((day) => day.blocks.some((b) => b.tripId === trip.id && b.travel)) ? (
+              <button type="button" className="ghost-btn" disabled={!!busy} aria-label={'Add travel boxes for ' + trip.title}
+                onClick={() => editTrip(trip)}>Add travel boxes</button>
+            ) : null}
+            <button type="button" className="ghost-btn" disabled={!!busy} onClick={() => editTrip(trip)}>Edit</button>
             <button type="button" className="text-btn" disabled={!!busy} onClick={() => setDeleting(deleting === trip.id ? '' : trip.id)}>Delete</button>
           </div>
           {deleting === trip.id ? (
@@ -288,15 +329,56 @@ export function TravelView() {
               <button type="button" className="icon-btn" aria-label="Close trip" onClick={() => { setEditing(null); setError('') }}>×</button>
             </div>
             <form className="trip-form" onSubmit={saveTrip}>
+              {!editing.journeys && data.trips?.items.some((t) => t.id === editing.id) ? (
+                <p className="fine-print">Travel boxes will be created only when you save. Check the departure time and choose whether to add a return trip.</p>
+              ) : null}
               <label className="field"><span>Title</span><input autoFocus required maxLength={140} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></label>
               <div className="trip-form-grid">
                 <TravelPlaceField label="Trip from" field="From" value={editing.from} onChange={(name) => setEditing((current) => current ? { ...current, from: name } : current)} />
                 <TravelPlaceField label="Trip to" field="To" value={editing.to} onChange={(name) => setEditing((current) => current ? { ...current, to: name } : current)} />
-                <label className="field"><span>Start date</span><input required type="date" value={editing.startDate} onChange={(e) => {
+                <label className="field"><span>Departure date</span><input required type="date" aria-label="Departure date" value={editing.startDate} onChange={(e) => {
                   const startDate = e.target.value
-                  setEditing({ ...editing, startDate, endDate: startDate && editing.endDate < startDate ? startDate : editing.endDate })
+                  setEditing({
+                    ...editing, startDate,
+                    endDate: startDate && editing.endDate < startDate ? startDate : editing.endDate,
+                    ...(editing.returnTrip && startDate && editing.returnTrip.date < startDate ? { returnTrip: { ...editing.returnTrip, date: startDate } } : {}),
+                  })
                 }} /></label>
-                <label className="field"><span>End date</span><input required type="date" min={editing.startDate} value={editing.endDate} onChange={(e) => setEditing({ ...editing, endDate: e.target.value })} /></label>
+                <label className="field"><span>Departure time</span><input required type="time" aria-label="Departure time"
+                  value={editing.departureMinutes === undefined ? '' : time(editing.departureMinutes)}
+                  onChange={(e) => setEditing({ ...editing, departureMinutes: parseInputTime(e.target.value) })} /></label>
+                <label className="field"><span>Outbound duration (minutes)</span><input required type="number" min={1} max={1440} aria-label="Outbound duration (minutes)"
+                  value={Number.isNaN(editing.journeyMinutes) ? '' : editing.journeyMinutes ?? journeyDuration(data, editing.from, editing.to)}
+                  onChange={(e) => setEditing({ ...editing, journeyMinutes: e.target.value === '' ? NaN : Number(e.target.value) })} /></label>
+                {!editing.returnTrip ? <label className="field"><span>End date</span><input required type="date" min={editing.startDate} value={editing.endDate} onChange={(e) => setEditing({ ...editing, endDate: e.target.value })} /></label> : null}
+                <label className="trip-check trip-return-toggle">
+                  <input type="checkbox" role="switch" aria-label="Return trip" checked={!!editing.returnTrip} onChange={(e) => {
+                    if (e.target.checked) {
+                      const date = editing.endDate >= editing.startDate ? editing.endDate : editing.startDate
+                      setEditing({ ...editing, returnTrip: { date, startMinutes: 16 * 60 } })
+                    } else {
+                      const next = { ...editing }
+                      delete next.returnTrip
+                      setEditing(next)
+                    }
+                  }} />
+                  <span>Return trip (optional)</span>
+                </label>
+                {editing.returnTrip ? (
+                  <>
+                    <label className="field"><span>Return date</span><input required type="date" aria-label="Return date" min={editing.startDate}
+                      value={editing.returnTrip.date}
+                      onChange={(e) => setEditing({ ...editing, endDate: e.target.value, returnTrip: { ...editing.returnTrip!, date: e.target.value } })} /></label>
+                    <label className="field"><span>Return time</span><input required type="time" aria-label="Return time"
+                      value={Number.isNaN(editing.returnTrip.startMinutes) ? '' : time(editing.returnTrip.startMinutes)}
+                      onChange={(e) => setEditing({ ...editing, returnTrip: { ...editing.returnTrip!, startMinutes: parseInputTime(e.target.value) ?? NaN } })} /></label>
+                    <label className="field"><span>Return duration (minutes)</span><input required type="number" min={1} max={1440} aria-label="Return duration (minutes)"
+                      value={Number.isNaN(editing.returnTrip.minutes) ? '' : editing.returnTrip.minutes ?? journeyDuration(data, editing.to, returnPlace(editing))}
+                      onChange={(e) => setEditing({ ...editing, returnTrip: { ...editing.returnTrip!, minutes: e.target.value === '' ? NaN : Number(e.target.value) } })} /></label>
+                    <TravelPlaceField label="Return to" field="Return to (optional)" value={returnPlace(editing)}
+                      onChange={(name) => setEditing((current) => current?.returnTrip ? { ...current, returnTrip: { ...current.returnTrip, to: name } } : current)} />
+                  </>
+                ) : <p className="fine-print">One-way trip: after this trip you remain at the destination for later travel.</p>}
               </div>
               <label className="field"><span>Purpose</span><input maxLength={500} value={editing.purpose} onChange={(e) => setEditing({ ...editing, purpose: e.target.value })} /></label>
               <label className="field"><span>Status</span>
@@ -318,7 +400,7 @@ export function TravelView() {
               </fieldset>
               <label className="field"><span>Notes</span><textarea rows={3} maxLength={2000} placeholder="Transport, dietary needs, one-way trip, priorities…" value={editing.notes} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></label>
               <TripSkipWarning data={data} trip={editing.status === 'cancelled' ? undefined : editing} />
-              {editing.plan ? <p className="fine-print">If you change dates or places, plan the trip again with AI to update its scheduled items.</p> : null}
+              {editing.plan ? <p className="fine-print">Saving updates the outbound and return journeys. If you change dates or places, plan the trip again with AI to update other scheduled items.</p> : null}
               {error ? <p className="form-error" role="alert">{error}</p> : null}
               <div className="sheet-actions">
                 <button type="button" className="ghost-btn" onClick={() => { setEditing(null); setError('') }}>Cancel</button>

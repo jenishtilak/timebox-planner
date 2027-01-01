@@ -3,7 +3,7 @@ import { rankedPriorities, type PriorityScopeAll, type QueuePage } from './compl
 
 export type PrioritySlotSettings = {
   count: 1 | 2 | 3 | 4 | 5
-  overrides?: Partial<Record<'day' | 'week' | 'month', 1 | 2 | 3 | 4 | 5>>
+  overrides?: Partial<Record<'day' | 'week' | 'month' | 'year', 1 | 2 | 3 | 4 | 5>>
   updatedAt?: number
 }
 
@@ -17,7 +17,7 @@ export function sanitizePrioritySlots(value: unknown): PrioritySlotSettings | un
   const overrides: NonNullable<PrioritySlotSettings['overrides']> = {}
   if (row.overrides && typeof row.overrides === 'object') {
     const input = row.overrides as Record<string, unknown>
-    for (const scope of ['day', 'week', 'month'] as const) {
+    for (const scope of ['day', 'week', 'month', 'year'] as const) {
       const v = input[scope]
       if (isPrioritySlotCount(v)) overrides[scope] = v
     }

@@ -1,3 +1,4 @@
+import { tripRouteLabel } from '../tripLocation'
 import { ParentAllocations } from './ParentAllocations'
 import { BlockGoalNumber } from './GoalNumber'
 import { BlockedHoursSummary } from './BlockedHoursSummary'
@@ -351,7 +352,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
       {tripOn(data, date) ? (
         <div className="day-trip-banner">
           <strong>{tripOn(data, date)!.title}</strong>
-          <span>Trip day · Skip day for AI timeboxing and rescheduling.</span>
+          <span>Trip day · Away at {tripOn(data, date)!.to} · Skip day for AI timeboxing and rescheduling. · {tripRouteLabel(tripOn(data, date)!)}</span>
           <span className="card-place-tags"><PlaceChip data={data} name={tripOn(data, date)!.from} /><span aria-hidden="true">→</span><PlaceChip data={data} name={tripOn(data, date)!.to} /></span>
         </div>
       ) : null}

@@ -1,3 +1,5 @@
+import { TermQueue } from './TermPlanning'
+import { TermStats } from './GoalTerms'
 import { GoalHealthStats } from './GoalHealth'
 import { PeriodPriorityStats } from './PeriodPriorities'
 import { dailyTravelMinutes, formatTravel } from '../places'
@@ -61,6 +63,8 @@ export function StatsView({
         <DaySummary onNotice={onNotice} onEveningRitual={onEveningRitual} />
       </section>
       <GoalHealthStats />
+      <TermStats />
+      <TermQueue compact />
       {data.places?.items.length ? (
         <section className="panel travel-stats" aria-labelledby="travel-stats-heading">
           <div className="panel-head"><h2 id="travel-stats-heading">Daily travel time</h2></div>

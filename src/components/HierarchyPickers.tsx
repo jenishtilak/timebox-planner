@@ -38,11 +38,12 @@ function parseRef(value: string): PriorityRef | undefined {
   const i = value.indexOf('|')
   const j = value.indexOf('|', i + 1)
   const scope = value.slice(0, i)
-  if ((scope !== 'month' && scope !== 'week') || j < 0) return undefined
+  if ((scope !== 'year' && scope !== 'month' && scope !== 'week') || j < 0) return undefined
   return { scope, key: value.slice(i + 1, j), id: value.slice(j + 1) }
 }
 
 export function periodLabel(scope: PriorityScopeAll, key: string): string {
+  if (scope === 'year') return key
   if (scope === 'month') return formatMonthLabel(key)
   if (scope === 'week') return 'Week of ' + formatWeekLabelShort(key)
   return formatDayLabel(key)
@@ -70,7 +71,7 @@ export function LinkFields({ scope, date, value, onChange, goalLabel, onGoalText
 
   return (
     <>
-      {scope !== 'month' && (
+      {scope !== 'year' && (
         <div className="hierarchy-field">
           <label>
             <span>Parent (optional)</span>

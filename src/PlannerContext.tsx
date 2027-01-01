@@ -1,3 +1,5 @@
+import { migrateTrips } from './tripLocation'
+import { autoReallocateTerms } from './termPlan'
 import { syncBookedPeriods } from './bookedPeriods'
 import { applyWorkspacePlan as buildAppliedWorkspace, revalidateWorkspacePlan, type WorkspacePlan } from './timeboxWorkspace'
 import { syncAutoPriorities } from './autoPriorities'
@@ -234,7 +236,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const previous = dataRef.current
     const incomingMarked = incoming ? migratePriorityHierarchy(next) : stampNewPriorities(next, previous)
     const normalized = normalizePriorityPlanner(incoming ? incomingMarked : reconcileScheduledHabits(incomingMarked, previous), previous)
-    const placesMigrated = migratePlaces(normalized)
+    const placesMigrated = migrateTrips(migratePlaces(normalized))
     const prepared = withTravel(placesMigrated, previous)
     const booked = incoming || reason === "undo" || reason === "auto" || reason === "import" || reason === "clear" || reason === "chat"
       ? prepared : syncBookedPeriods(previous, prepared)
@@ -257,6 +259,16 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           dates: [dateRef.current],
           trackManual: reason !== 'import',
         }))
+      }
+    }
+
+    let termMessage: string | undefined
+    const ownTermChange = label === 'Term plan applied' || label === 'Term plan removed'
+    if (!incoming && !ownTermChange && (reason === undefined || reason.startsWith('review:'))) {
+      const result = autoReallocateTerms(previous, synced)
+      if (result.data !== synced) {
+        synced = withTravel(result.data, previous)
+        termMessage = result.message
       }
     }
 
@@ -285,7 +297,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       const merge = lastGroup.current === 'event' ||
         (review !== null && lastGroup.current === review) ||
         (review !== null && coalesce.current?.key === review && Date.now() - coalesce.current.at < 1500 && history.past.length > 0)
-      const recorded = history.record(previous, synced, label, merge)
+      const recorded = history.record(previous, synced, termMessage ?? label, merge)
       if (recorded) {
         setUndoLabel(history.past.at(-1)?.label ?? '')
         setUndoVersion((v) => v + 1)
@@ -306,7 +318,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const commitUndoable = useCallback((next: PlannerData, label: string) => {
-    const batch = ['AI breakdown applied', 'AI timebox applied', 'Missed boxes rescheduled', 'Habit plan applied', 'Restored dismissed'].includes(label)
+    const batch = ['Trip saved', 'Term plan applied', 'Term plan removed', 'AI breakdown applied', 'AI timebox applied', 'Missed boxes rescheduled', 'Habit plan applied', 'Restored dismissed'].includes(label)
     commit(next, false, undefined, batch || label.startsWith('Dismissed priorities restored') ? label : undefined)
   }, [commit])
 
@@ -484,7 +496,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     if (!trimmed) return
     mutateGoals(scope, (goals) => [
       ...goals,
-      { id: uid(), text: trimmed, done: false, ...(parentId ? { parentId } : {}), ...(categoryId ? { categoryId } : {}) },
+      { id: uid(), text: trimmed, done: false, createdAt: Date.now(), ...(parentId ? { parentId } : {}), ...(categoryId ? { categoryId } : {}) },
     ])
   }, [mutateGoals])
 

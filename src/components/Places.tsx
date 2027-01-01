@@ -1,3 +1,4 @@
+import { awayPlace, locationAt } from '../tripLocation'
 import { tripOn } from '../trips'
 import { useEffect, useRef, useState } from 'react'
 import { usePlanner } from '../PlannerContext'
@@ -20,10 +21,22 @@ export function BlockPlaceChip({ data, block, date }: { data: PlannerData; block
   const places = resolver(data)
   const explicit = places.valid(block.placeId)
   const trip = block.tripId ? data.trips?.items.find((t) => t.id === block.tripId) : date ? tripOn(data, date) : undefined
+  const carriedId = date ? locationAt(data, date, block.startMinutes) : undefined
+  const carried = carriedId ? data.places?.items.find((p) => p.id === carriedId)?.name : undefined
+  const away = date ? awayPlace(data, date) : undefined
   if (block.portable && !explicit) {
-    return <PlaceChip data={data} name={trip ? trip.to + ' · portable' : 'Anywhere · portable'} />
+    const where = away ? (carried || away) : carried || trip?.to
+    return <PlaceChip data={data} name={where ? where + ' · portable' : 'Anywhere · portable'} />
   }
   const id = explicit ?? blockPlaceOnDay(data, block, date)
+  if (!id && date && away && !block.travel) {
+    const where = carried && data.trips?.items.some((t) => t.journeys && t.status !== 'cancelled' && t.startDate <= date && date <= t.endDate) ? carried : away
+    const current = data.trips?.items.find((t) => t.journeys && t.status !== 'cancelled' && t.startDate <= date && date <= t.endDate)
+    if (current) {
+      const before = date === current.startDate && block.startMinutes < (current.departureMinutes ?? 0)
+      return <PlaceChip data={data} name={before ? current.from : where} />
+    }
+  }
   if (id) return <PlaceChip data={data} placeId={id} />
   if (block.tripId && trip) {
     const item = trip.plan?.itinerary.find((i) => block.id === 'trip-' + trip.id + '-' + i.id)
@@ -303,6 +316,22 @@ export function PlacesSettings() {
     <section className="places-settings" aria-labelledby="places-title">
       <h3 id="places-title">Places and travel</h3>
       <p className="fine-print">Save places such as Home, Office, a school or Church. Select several places for a goal, sub-goal or habit; each time box has one physical place. Travel times apply in both directions.</p>
+      <label className="field">
+        <span>Default starting place</span>
+        <select aria-label="Default starting place" value={book.defaultPlaceId ?? ''}
+          onChange={(e) => {
+            const value = e.target.value
+            savePlaces((current) => {
+              const next = { ...current }
+              if (value) next.defaultPlaceId = value
+              else delete next.defaultPlaceId
+              return next
+            })
+          }}>
+          <option value="">Home, if saved</option>
+          {book.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
       <label className="field">
         <span>Default travel time (minutes)</span>
         <input

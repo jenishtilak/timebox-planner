@@ -1,3 +1,5 @@
+import { returnPlace, tripRouteLabel } from './tripLocation'
+import { tripJourneys } from './trips'
 import { allGoals } from './capacity'
 import { promptFits, recentChat } from './chatContext'
 import { applyRecurring } from './follow'
@@ -70,9 +72,9 @@ function mockItems(data: PlannerData, trip: Trip, dates: string[]): unknown[] {
     const habit = data.habits.find((h) => habitPortable(data, h.id, trip))
     if (habit) add('habit', habit.name, habit.durationMinutes ?? 30)
     add('visit', 'Explore ' + trip.to, 90)
-    if (date === trip.endDate && !samePlace(trip.from, trip.to)) {
-      add('travel', 'Return to ' + trip.from, travel, { from: trip.to, to: trip.from })
-      add('meal', 'Dinner', 60, { place: trip.from })
+    if (date === trip.endDate && !samePlace(trip.from, trip.to) && (!trip.journeys || trip.returnTrip)) {
+      add('travel', 'Return to ' + returnPlace(trip), travel, { from: trip.to, to: returnPlace(trip) })
+      add('meal', 'Dinner', 60, { place: returnPlace(trip) })
     } else {
       add('free', 'Free time', 60)
       add('meal', 'Dinner', 60)
@@ -133,7 +135,7 @@ function normalize(data: PlannerData, trip: Trip, dates: string[], rawItems: unk
   return out
 }
 
-export async function planTrip(data: PlannerData, trip: Trip, apiKey: string, today = todayKey()): Promise<TripPlan> {
+async function planTripBase(data: PlannerData, trip: Trip, apiKey: string, today = todayKey()): Promise<TripPlan> {
   const dates = tripDates(trip)
   if (!dates.length) throw new AiError('Check the trip dates.')
   if (addDays(trip.startDate, dates.length - 1) < trip.endDate) throw new AiError('AI trip planning supports trips of up to 60 days.')
@@ -159,7 +161,13 @@ export async function planTrip(data: PlannerData, trip: Trip, apiKey: string, to
       const system =
         'You are a practical travel planner. Draft a realistic day-by-day itinerary for every requested date. ' +
         'Include travel legs with start times and durations, meetings or visits related to the purpose and linked goals, free time, and meals. ' +
-        'The first day MUST begin with a travel item from the exact origin place to the destination, and the last day MUST include the return journey to the origin unless the notes say otherwise. Use the exact trip origin and destination names for these main journeys. ' +
+        (trip.journeys
+          ? 'The saved outbound journey starts at trip.departure. During the trip the traveller is away at the destination. ' +
+            (trip.returnTrip
+              ? 'Plan the return journey at trip.returnTrip to trip.returnTrip.to. Include packing and preparation for both outbound and return journeys, including return tickets. '
+              : 'This is a ONE-WAY trip. Do not plan a return journey. The traveller remains at the destination afterwards. Pack and prepare for settling in at the destination. ') +
+            'Do not schedule destination activities before the outbound journey ends or after the return journey begins. '
+          : 'The first day MUST begin with a travel item from the exact origin place to the destination, and the last day MUST include the return journey to the origin unless the notes say otherwise. Use the exact trip origin and destination names for these main journeys. ') +
         'Only schedule portable habits during the trip. Respect saved travel times and existing boxes. Use 24-hour HH:MM times within the day hours. ' +
         'Do not invent confirmed bookings. Keep titles short. Limit each day to about 8 items. ' +
         (c === 0
@@ -174,6 +182,15 @@ export async function planTrip(data: PlannerData, trip: Trip, apiKey: string, to
         trip: {
           title: trip.title, from: trip.from, to: trip.to, startDate: trip.startDate, endDate: trip.endDate,
           purpose: trip.purpose, notes: trip.notes.slice(0, 1500),
+          ...(trip.journeys ? {
+            route: tripRouteLabel(trip),
+            departure: { date: trip.startDate, time: hhmm(trip.departureMinutes ?? 480), minutes: tripJourneys(data, trip)[0]!.durationMinutes },
+            oneWay: !trip.returnTrip,
+            returnTrip: trip.returnTrip ? {
+              date: trip.returnTrip.date, time: hhmm(trip.returnTrip.startMinutes),
+              from: trip.to, to: returnPlace(trip), minutes: tripJourneys(data, trip)[1]!.durationMinutes,
+            } : null,
+          } : {}),
         },
         dayStart: hhmm(data.settings.dayStartMinutes),
         dayEnd: data.settings.dayEndMinutes === 1440 ? '23:59' : hhmm(data.settings.dayEndMinutes),
@@ -309,6 +326,110 @@ export async function planTrip(data: PlannerData, trip: Trip, apiKey: string, to
     return [{ id: 'k-' + index, text, done: old?.done ?? false }]
   })
   const result = sanitizeTripPlan({ itinerary: uniqueItems, packing: packingItems, prep: prepItems }, trip)
+  if (!result) throw new AiError('The AI returned an unusable trip plan.')
+  return result
+}
+
+/** Keep the journeys saved with a trip and fit the suggested activities around them. */
+export async function planTrip(data: PlannerData, trip: Trip, apiKey: string, today = todayKey()): Promise<TripPlan> {
+  if (!trip.journeys) return planTripBase(data, trip, apiKey, today)
+  const base = await planTripBase(data, trip, apiKey, today)
+  const legs = tripJourneys(data, trip)
+  const outbound = legs[0]!
+  const back = legs[1]
+  const outboundEnd = outbound.startMinutes + outbound.durationMinutes
+  const backEnd = back ? back.startMinutes + back.durationMinutes : 1440
+  const destination = returnPlace(trip)
+
+  const isMain = (i: TripItem): boolean => {
+    if (i.kind !== 'travel') return false
+    const pair = (a?: string, b?: string, x?: string, y?: string) => samePlace(a, x) && samePlace(b, y)
+    if (pair(i.from, i.to, trip.from, trip.to) || pair(i.from, i.to, trip.to, trip.from) ||
+        pair(i.from, i.to, trip.to, destination)) return true
+    return /return|back to|journey home|head home/i.test(i.title) &&
+      (samePlace(i.to, trip.from) || samePlace(i.to, destination) || samePlace(i.from, trip.to))
+  }
+
+  const out: TripItem[] = legs.map((l) => ({ ...l }))
+  for (const date of tripDates(trip)) {
+    const busy: Array<{ startMinutes: number; durationMinutes: number }> = [
+      ...getDay(applyRecurring(data, date), date).blocks.filter((b) => !b.travel?.auto && !(b.tripId === trip.id && !b.done)),
+      ...legs.filter((l) => l.date === date),
+    ]
+    for (const original of base.itinerary.filter((i) => i.date === date)) {
+      if (isMain(original)) continue
+      let item = { ...original }
+      let startWindow = 0
+      let endWindow = 1440
+      const afterReturn = !!back && date === back.date && item.startMinutes >= back.startMinutes
+      if (afterReturn) {
+        startWindow = backEnd
+        // Activities suggested for the destination should not continue after leaving it.
+        if (item.kind === 'travel' && !/return/i.test(item.title)) {
+          continue
+        }
+        item = { ...item, place: destination }
+      } else {
+        if (date === trip.startDate) startWindow = outboundEnd
+        if (back && date === back.date) endWindow = back.startMinutes
+        if (item.kind !== 'travel') {
+          // Trip days are spent at the destination unless a local saved activity place applies.
+          if (!item.place || samePlace(item.place, trip.from)) item = { ...item, place: trip.to }
+        }
+      }
+      item = { ...item, id: original.id }
+      const duration = Math.max(item.kind === 'travel' ? 1 : 30, item.durationMinutes)
+      const available = [{ startMinutes: 0, durationMinutes: startWindow }, { startMinutes: endWindow, durationMinutes: 1440 - endWindow }]
+        .filter((x) => x.durationMinutes > 0)
+      const start = nearestSlot([...busy, ...available], Math.max(item.startMinutes, startWindow), duration, 0, 1440, 5)
+      if (start === null) continue
+      item = { ...item, startMinutes: start, durationMinutes: duration }
+      out.push(item)
+      busy.push(item)
+    }
+  }
+
+  if (back) {
+    const date = back.date
+    const duration = 30
+    const preferred = Math.max(date === trip.startDate ? outboundEnd : 0, back.startMinutes - duration)
+    const busy = [
+      ...getDay(applyRecurring(data, date), date).blocks.filter((b) => !b.travel?.auto && !(b.tripId === trip.id && !b.done)),
+      ...out.filter((i) => i.date === date),
+      { startMinutes: back.startMinutes, durationMinutes: 1440 - back.startMinutes },
+    ]
+    const start = nearestSlot(busy, preferred, duration, 0, back.startMinutes, 5)
+    if (start !== null) out.push({
+      id: 'pack-return', date, startMinutes: start, durationMinutes: duration,
+      title: 'Pack and check return tickets to ' + destination, kind: 'visit', place: trip.to,
+    })
+  }
+
+  out.sort((a, b) => a.date.localeCompare(b.date) || a.startMinutes - b.startMinutes)
+  const prep = [...base.prep]
+  const prepDate = prepDates(trip, today)[0]!
+  const addPrep = (id: string, title: string, date: string) => {
+    if (!prep.some((p) => p.title.toLowerCase() === title.toLowerCase())) prep.push({ id, date, title: title.slice(0, 140), destination: 'dump' })
+  }
+  addPrep('p-outbound-journey', 'Arrange outbound journey from ' + trip.from + ' to ' + trip.to + ' on ' + trip.startDate + ' at ' + hhmm(outbound.startMinutes), prepDate)
+  if (back) {
+    addPrep('p-return-journey', 'Arrange return journey from ' + trip.to + ' to ' + destination + ' on ' + back.date + ' at ' + hhmm(back.startMinutes), prepDate)
+  } else {
+    addPrep('p-one-way', 'Prepare to stay in ' + trip.to + ' after this one-way trip', prepDates(trip, today)[1]!)
+  }
+  prep.sort((a, b) => a.date.localeCompare(b.date))
+
+  const packing = [...base.packing]
+  const pack = (id: string, text: string) => {
+    if (packing.some((p) => p.text.toLowerCase() === text.toLowerCase())) return
+    const old = trip.plan?.packing.find((p) => p.text.toLowerCase() === text.toLowerCase())
+    packing.push({ id, text: text.slice(0, 140), done: old?.done ?? false })
+  }
+  pack('k-outbound', 'Travel ticket and essentials for ' + trip.from + ' → ' + trip.to)
+  if (back) pack('k-return', 'Return ticket for ' + trip.to + ' → ' + destination)
+  else pack('k-one-way', 'Extra clothing and essentials for staying in ' + trip.to)
+
+  const result = sanitizeTripPlan({ itinerary: out, packing, prep }, trip)
   if (!result) throw new AiError('The AI returned an unusable trip plan.')
   return result
 }
