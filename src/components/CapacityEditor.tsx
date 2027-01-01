@@ -2,32 +2,38 @@ import { useState } from 'react'
 import { usePlanner } from '../PlannerContext'
 import type { MonthCapacity } from '../types'
 
-export function CapacityEditor({ month, initial, onDone }: {
+export function CapacityEditor({ month, week, period = 'month', initial, onDone }: {
   /** Month key for a month override; omitted for the Settings default. */
   month?: string
+  week?: string
+  period?: 'month' | 'week'
   initial?: MonthCapacity
   onDone?: () => void
 }) {
-  const { data, setMonthCapacity, updateSettings } = usePlanner()
+  const { data, setMonthCapacity, setWeekCapacity, updateSettings } = usePlanner()
   const [hours, setHours] = useState(initial && !initial.useDefault ? String(initial.hours) : '')
   const [split, setSplit] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.entries(initial && !initial.useDefault ? initial.categories ?? {} : {}).map(([k, v]) => [k, String(v)])),
   )
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
-  const id = month ? 'capacity-' + month : 'capacity-default'
+  const weekly = !!week || period === 'week'
+  const max = weekly ? 168 : 744
+  const unit = weekly ? 'week' : 'month'
+  const id = week ? 'capacity-week-' + week : weekly ? 'capacity-week-default' : month ? 'capacity-' + month : 'capacity-default'
+  const defaults = weekly ? data.settings.weeklyCapacity : data.settings.monthlyCapacity
 
   function save() {
     setError('')
     setSaved(false)
     const categories: Record<string, number> = {}
-    const valid = (n: number) => Number.isFinite(n) && n >= 0 && n <= 744
+    const valid = (n: number) => Number.isFinite(n) && n >= 0 && n <= max
     for (const c of data.categories) {
       const raw = (split[c.id] ?? '').trim()
       if (!raw) continue
       const n = Number(raw)
       if (!valid(n)) {
-        setError('Enter category hours between 0 and 744.')
+        setError('Enter category hours between 0 and ' + max + '.')
         return
       }
       categories[c.id] = n
@@ -37,7 +43,7 @@ export function CapacityEditor({ month, initial, onDone }: {
     if (hours.trim() || Object.keys(categories).length) {
       const total = hours.trim() ? Number(hours) : sum
       if (!valid(total)) {
-        setError('Enter monthly hours between 0 and 744.')
+        setError('Enter ' + (weekly ? 'weekly' : 'monthly') + ' hours between 0 and ' + max + '.')
         return
       }
       if (sum > total + 0.001) {
@@ -46,7 +52,9 @@ export function CapacityEditor({ month, initial, onDone }: {
       }
       next = { hours: total, ...(Object.keys(categories).length ? { categories } : {}), updatedAt: Date.now() }
     }
-    if (month) setMonthCapacity(month, next)
+    if (week) setWeekCapacity(week, next)
+    else if (weekly) updateSettings({ weeklyCapacity: next ?? { hours: 0, useDefault: true, updatedAt: Date.now() } })
+    else if (month) setMonthCapacity(month, next)
     else updateSettings({ monthlyCapacity: next ?? { hours: 0, useDefault: true, updatedAt: Date.now() } })
     setSaved(true)
     onDone?.()
@@ -55,21 +63,21 @@ export function CapacityEditor({ month, initial, onDone }: {
   return (
     <form className="capacity-editor" onSubmit={(e) => { e.preventDefault(); save() }}>
       <label className="field" htmlFor={id}>
-        <span>{month ? 'Hours I can dedicate this month' : 'Hours I can dedicate per month'}</span>
+        <span>{month || week ? 'Hours I can dedicate this ' + unit : 'Hours I can dedicate per ' + unit}</span>
         <input
           id={id}
           type="number"
           inputMode="decimal"
           min={0}
-          max={744}
+          max={max}
           step="any"
           value={hours}
-          placeholder={month && data.settings.monthlyCapacity && !data.settings.monthlyCapacity.useDefault ? 'Default: ' + data.settings.monthlyCapacity.hours + ' h' : 'No limit'}
+          placeholder={(month || week) && defaults && !defaults.useDefault ? 'Default: ' + defaults.hours + ' h' : 'No limit'}
           onChange={(e) => { setHours(e.target.value); setSaved(false) }}
         />
       </label>
       <p className="fine-print">
-        {month ? 'Leave empty to use your default from Settings.' : 'Default for every month without its own setting. Leave empty for no limit.'} Habits do not count against these hours.
+        {month || week ? 'Leave empty to use your default from Settings.' : 'Default for every ' + unit + ' without its own setting. Leave empty for no limit.'} Habits do not count against these hours.
       </p>
       <details open={Object.keys(initial?.categories ?? {}).length > 0 || undefined}>
         <summary>Split by category (optional)</summary>
@@ -81,7 +89,7 @@ export function CapacityEditor({ month, initial, onDone }: {
                 type="number"
                 inputMode="decimal"
                 min={0}
-                max={744}
+                max={max}
                 step="any"
                 value={split[c.id] ?? ''}
                 placeholder="—"
@@ -97,6 +105,9 @@ export function CapacityEditor({ month, initial, onDone }: {
         {onDone ? <button type="button" className="ghost-btn" onClick={onDone}>Cancel</button> : null}
         {month && data.months[month]?.capacity && !data.months[month]?.capacity?.useDefault ? (
           <button type="button" className="text-btn" onClick={() => { setMonthCapacity(month, null); onDone?.() }}>Use default</button>
+        ) : null}
+        {week && data.weeks[week]?.capacity && !data.weeks[week]?.capacity?.useDefault ? (
+          <button type="button" className="text-btn" onClick={() => { setWeekCapacity(week, null); onDone?.() }}>Use default</button>
         ) : null}
         {saved ? <span className="fine-print" role="status">Saved</span> : null}
       </div>

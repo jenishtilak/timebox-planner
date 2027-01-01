@@ -1,3 +1,4 @@
+import { sanitizePrioritySlots } from './prioritySlots'
 import { archiveCompletedPriorities } from './completedPriorities'
 import { completionFields, sanitizeStoredPriorities } from './periodPriorities'
 import { sanitizeGoalNumbers } from './goalNumbers'
@@ -258,6 +259,16 @@ function sanitizeWeeks(value: unknown): Record<string, WeekPage> {
           }
         : {}),
     }
+    const capacity = sanitizeCapacity(row.capacity)
+    if (capacity) {
+      // Weekly capacity is stored under the Monday of its ISO week.
+      const bounded = {
+        ...capacity,
+        hours: Math.min(168, capacity.hours),
+        ...(capacity.categories ? { categories: Object.fromEntries(Object.entries(capacity.categories).map(([id, h]) => [id, Math.min(168, h)])) } : {}),
+      }
+      weeks[weekStart]!.capacity = bounded
+    }
     weeks[weekStart] = archiveCompletedPriorities(weeks[weekStart]!)
   }
   return weeks
@@ -411,6 +422,8 @@ function sanitizeSettings(value: unknown): Settings {
     ...(row.autoRescheduleMissed === true ? { autoRescheduleMissed: true } : {}),
     ...(sanitizeSkipDays(row.skipDays) !== undefined ? { skipDays: sanitizeSkipDays(row.skipDays) } : {}),
     ...(sanitizeCapacity(row.monthlyCapacity) ? { monthlyCapacity: sanitizeCapacity(row.monthlyCapacity) } : {}),
+    ...(sanitizeCapacity(row.weeklyCapacity) ? { weeklyCapacity: sanitizeWeeklyCapacity(sanitizeCapacity(row.weeklyCapacity)!) } : {}),
+    ...(sanitizePrioritySlots(row.topPriorities) ? { topPriorities: sanitizePrioritySlots(row.topPriorities) } : {}),
   }
 }
 
@@ -469,4 +482,12 @@ export function downloadBackup(data: PlannerData): void {
   link.download = `timebox-planner-${stamp}.json`
   link.click()
   URL.revokeObjectURL(url)
+}
+
+function sanitizeWeeklyCapacity(capacity: import('./types').MonthCapacity): import('./types').MonthCapacity {
+  return {
+    ...capacity,
+    hours: Math.min(168, capacity.hours),
+    ...(capacity.categories ? { categories: Object.fromEntries(Object.entries(capacity.categories).map(([id, h]) => [id, Math.min(168, h)])) } : {}),
+  }
 }

@@ -1,3 +1,4 @@
+import { futureBlockMinutes } from './capacityTime'
 import { isSkipDay } from './skipDays'
 import { goalPortable, habitPortable, tripOn } from './trips'
 import { isAutoTravel, plainBlocks, resolver, travelDay } from './places'
@@ -100,7 +101,7 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
   const habitReservations = new Map<string, TimeBlock[]>()
   const usedDays = new Set<string>()
   const moves: RescheduleMove[] = []
-  const ledger = new CapacityLedger(data)
+  const ledger = new CapacityLedger(data, now)
   const locatedByDay = new Map<string, TimeBlock[]>()
   const places = resolver(data)
   const hasPlaces = !!data.places?.items.length
@@ -180,9 +181,10 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
       if (hasPlaces) locatedByDay.set(found.date, [...(locatedByDay.get(found.date) ?? []), { ...item.block, startMinutes: found.start, ...(found.place ? { placeId: found.place } : {}) }])
       placedByDay.set(found.date, [...(placedByDay.get(found.date) ?? []), { start: found.start, end: found.start + duration }])
       usedDays.add(found.date)
-      if (!item.block.habitId && found.date.slice(0, 7) !== item.date.slice(0, 7)) {
+      if (!item.block.habitId) {
+        const previousFuture = futureBlockMinutes(item.block, item.date, now)
         ledger.add(found.date.slice(0, 7), categoryId, duration)
-        ledger.add(item.date.slice(0, 7), categoryId, -duration)
+        if (previousFuture > 0) ledger.add(item.date.slice(0, 7), categoryId, -previousFuture)
       }
     }
     moves.push({

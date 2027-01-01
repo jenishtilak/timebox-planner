@@ -1,3 +1,5 @@
+import { TimeCapacityBar, useCapacityClock } from './TimeCapacity'
+import { WeekCapacityStats } from './WeekCapacityPanel'
 import { BlockedHoursSummary } from './BlockedHoursSummary'
 import { useMemo, useState } from 'react'
 import { applyRecurring } from '../follow'
@@ -27,7 +29,8 @@ export function CapacityBar({ available, planned, estimated }: { available: numb
 export function MonthCapacityPanel({ month }: { month: string }) {
   const { data } = usePlanner()
   const [editing, setEditing] = useState(false)
-  const s = useMemo(() => capacitySummary(data, month), [data, month])
+  const now = useCapacityClock()
+  const s = useMemo(() => capacitySummary(data, month, now), [data, month, now])
   const own = data.months[month]?.capacity
 
   const warnings: string[] = []
@@ -70,13 +73,14 @@ export function MonthCapacityPanel({ month }: { month: string }) {
             <div><strong>{fmtHours(s.available)}h</strong><span>Available</span></div>
             <div><strong>{fmtHours(s.planned)}h</strong><span>Planned time boxes</span></div>
             <div><strong>{fmtHours(s.estimated)}h</strong><span>Estimated goal hours</span></div>
-            <div><strong>{fmtHours(s.remaining ?? 0)}h</strong><span>Remaining</span></div>
+            <div><strong>{fmtHours(s.remaining ?? 0)}h</strong><span>Remaining available</span></div>
           </div>
           <BlockedHoursSummary dates={daysInMonth(month)} period="month" />
-          <CapacityBar available={s.available} planned={s.planned} estimated={s.estimated} />
+          <TimeCapacityBar available={s.available} used={s.planned} remaining={s.remaining ?? 0} elapsed={s.elapsed}
+            period="month" futureCapacity={s.futureCapacity} futureUsed={s.futurePlanned} />
+          {s.skipped.length > 0 ? <p className="fine-print">{s.skipped.length} skip day{s.skipped.length === 1 ? '' : 's'} reduce monthly capacity from {fmtHours(s.base ?? 0)}h to {fmtHours(s.available)}h.</p> : null}
           <div className="capacity-legend">
-            <span><i className="legend-planned" /> Planned</span>
-            <span><i className="legend-estimated" /> Estimated</span>
+            <span>Monthly goal capacity</span>
             <span className="capacity-habits">Habits: {fmtHours(s.habits)}h (separate)</span>
           </div>
           {warnings.length ? <div className="capacity-warning" role="alert">{warnings.map((w) => <p key={w}>{w}</p>)}</div> : null}
@@ -103,7 +107,8 @@ export function MonthCapacityPanel({ month }: { month: string }) {
 
 function OtherCapacity({ month }: { month: string }) {
   const { data } = usePlanner()
-  const s = capacitySummary(data, month)
+  const now = useCapacityClock()
+  const s = capacitySummary(data, month, now)
   const otherPlanned = Object.entries(s.byCategory).filter(([id]) => !(id in s.limits)).reduce((sum, [, v]) => sum + v, 0)
   const split = Object.values(s.limits).reduce((sum, v) => sum + v, 0)
   const available = Math.max(0, (s.available ?? 0) - split)
@@ -117,11 +122,23 @@ function OtherCapacity({ month }: { month: string }) {
 }
 
 export function CapacityAnalytics({ scope, anchor }: { scope: AnalyticsScope; anchor: string }) {
+  return (
+    <>
+      <WeekCapacityStats dates={periodDates(scope, anchor)} anchor={anchor} />
+      <MonthlyCapacityAnalytics scope={scope} anchor={anchor} />
+    </>
+  )
+}
+
+function MonthlyCapacityAnalytics({ scope, anchor }: { scope: AnalyticsScope; anchor: string }) {
   const { data } = usePlanner()
+  const now = useCapacityClock()
   const result = useMemo(() => {
     const dates = periodDates(scope, anchor)
     const months = [...new Set(dates.map((d) => d.slice(0, 7)))]
     let available = 0
+    let remaining = 0
+    let elapsed = 0
     let planned = 0
     let habits = 0
     let done = 0
@@ -129,7 +146,7 @@ export function CapacityAnalytics({ scope, anchor }: { scope: AnalyticsScope; an
     let missing = 0
     const cats: Record<string, { available: number; planned: number }> = {}
     for (const month of months) {
-      const s = capacitySummary(data, month)
+      const s = capacitySummary(data, month, now)
       if (s.available === undefined) {
         missing += 1
         continue
@@ -142,6 +159,13 @@ export function CapacityAnalytics({ scope, anchor }: { scope: AnalyticsScope; an
       for (const [id, limit] of Object.entries(s.limits)) {
         cats[id] ??= { available: 0, planned: 0 }
         cats[id].available += limit * fraction
+      }
+      if (scope !== 'week') {
+        remaining += s.remaining ?? 0
+        elapsed += s.elapsed
+      } else {
+        remaining += (s.remaining ?? 0) * fraction
+        elapsed += s.elapsed * fraction
       }
       if (scope !== 'week') {
         planned += s.planned
@@ -166,8 +190,8 @@ export function CapacityAnalytics({ scope, anchor }: { scope: AnalyticsScope; an
     }
     const goals = goalsForPeriod(data, scope, anchor)
     const estimated = goals.reduce((sum, g) => sum + (g.estimatedHours ?? 0) * 60, 0)
-    return { available, planned, habits, done, enabled, missing, cats, estimated }
-  }, [data, scope, anchor])
+    return { available, planned, habits, done, enabled, missing, cats, estimated, remaining, elapsed }
+  }, [data, scope, anchor, now])
 
   if (!result.enabled) {
     return (
@@ -184,7 +208,8 @@ export function CapacityAnalytics({ scope, anchor }: { scope: AnalyticsScope; an
         <strong>{percent(result.planned, result.available)}</strong>
         <span>capacity used</span>
       </div>
-      <CapacityBar available={result.available} planned={result.planned} estimated={result.estimated} />
+      {scope !== 'year' ? <TimeCapacityBar available={result.available} used={result.planned} remaining={result.remaining} elapsed={result.elapsed} period={scope} />
+        : <CapacityBar available={result.available} planned={result.planned} estimated={result.estimated} />}
       <div className="capacity-figures">
         <div><strong>{fmtHours(result.available)}h</strong><span>Available</span></div>
         <div><strong>{fmtHours(result.planned)}h</strong><span>Planned · {percent(result.planned, result.available)} of capacity</span></div>

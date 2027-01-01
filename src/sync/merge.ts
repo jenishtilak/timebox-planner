@@ -1,3 +1,4 @@
+import { mergePrioritySlots } from '../prioritySlots'
 import { mergePriorityQueues, normalizePriorityPlanner } from '../completedPriorities'
 import { mergePeriodPriorities } from '../periodPriorities'
 import { mergeTrips } from '../trips'
@@ -221,6 +222,7 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
     weeks[weekStart] = current
       ? {
           weekStart,
+          ...(mergeCapacity(current.capacity, page.capacity) ? { capacity: mergeCapacity(current.capacity, page.capacity) } : {}),
           ...(mergePeriodPriorities(current.priorities, page.priorities) ? { priorities: mergePeriodPriorities(current.priorities, page.priorities) } : {}),
           ...(hasPriorityData(current) || hasPriorityData(page) ? mergePriorityQueues(current, page) : {}),
           goals: mergeGoals(current.goals, page.goals),
@@ -240,7 +242,14 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
     ? { ...remote.settings, nvidiaProxyUrl: local.settings.nvidiaProxyUrl }
     : local.settings
   const monthlyCapacity = mergeCapacity(local.settings.monthlyCapacity, remote.settings.monthlyCapacity)
-  const withCapacity = monthlyCapacity ? { ...mergedSettings, monthlyCapacity } : mergedSettings
+  const weeklyCapacity = mergeCapacity(local.settings.weeklyCapacity, remote.settings.weeklyCapacity)
+  const topPriorities = mergePrioritySlots(local.settings.topPriorities, remote.settings.topPriorities)
+  const withCapacity = {
+    ...mergedSettings,
+    ...(monthlyCapacity ? { monthlyCapacity } : {}),
+    ...(weeklyCapacity ? { weeklyCapacity } : {}),
+    ...(topPriorities ? { topPriorities } : {}),
+  }
   const settings = local.settings.skipDays || remote.settings.skipDays
     ? { ...withCapacity, skipDays: { ...remote.settings.skipDays, ...local.settings.skipDays } }
     : withCapacity

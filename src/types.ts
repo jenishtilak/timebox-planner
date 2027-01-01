@@ -27,6 +27,9 @@ export type Settings = {
   skipDays?: SkipDays
   /** Default monthly hours for goals. Missing means no limit. */
   monthlyCapacity?: MonthCapacity
+  /** Default weekly hours for goals. Missing means no limit. */
+  weeklyCapacity?: MonthCapacity
+  topPriorities?: import('./prioritySlots').PrioritySlotSettings
   dayStartMinutes: number
   dayEndMinutes: number
   theme: ThemePreference
@@ -220,6 +223,8 @@ export type MonthPage = {
 }
 
 export type WeekPage = {
+  /** Overrides the Settings default for this week, keyed by its Monday. */
+  capacity?: MonthCapacity
   priorityQueue?: PeriodPriority[]
   donePriorities?: DonePriority<PeriodPriority>[]
   priorityBacklog?: PeriodPriority[]

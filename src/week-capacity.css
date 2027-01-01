@@ -1,0 +1,27 @@
+
+.week-capacity { margin: 12px 0 16px; padding: 12px; border: 1px solid var(--line, var(--rule)); border-radius: 14px; background: var(--card); min-width: 0; }
+.week-capacity-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.week-capacity-head h3 { margin: 0; font-size: 1rem; }
+.week-capacity > .fine-print { margin: 5px 0; }
+.week-capacity-skip { font-size: .82rem; color: var(--ink); margin: 10px 0; }
+.time-capacity { margin: 10px 0; min-width: 0; }
+.time-capacity-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; font-size: .88rem; color: var(--ink); margin-bottom: 7px; }
+.time-capacity-title span { color: var(--muted); font-size: .8rem; }
+.time-capacity-track { display: flex; height: 14px; width: 100%; overflow: hidden; border-radius: 999px; background: var(--rule, #e5e7eb); }
+.time-capacity-track > span { display: block; height: 100%; flex: none; }
+.time-capacity-used { background: #2f6bff; }
+.time-capacity-remaining { background: #35a875; }
+.time-capacity-elapsed { background: repeating-linear-gradient(135deg, #a8a29e 0 4px, #c8c3bf 4px 8px); }
+.time-capacity.over-amber .time-capacity-used { background: #e59b16; }
+.time-capacity.over-red .time-capacity-used { background: #dc3d3d; }
+.time-capacity-legend { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 7px; color: var(--muted); font-size: .75rem; }
+.time-capacity-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.time-capacity-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+.time-capacity-warning { margin: 6px 0 0; font-size: .8rem; font-weight: 600; }
+.over-amber .time-capacity-warning { color: #a96500; }
+.over-red .time-capacity-warning { color: #c82727; }
+.week-capacity-categories { font-size: .8rem; margin-top: 8px; }
+.week-capacity-categories p { margin: 5px 0; }
+.week-capacity-stat-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.week-capacity-stat-list li { display: flex; flex-direction: column; gap: 2px; font-size: .85rem; }
+.week-capacity-stat-list span { color: var(--muted); }

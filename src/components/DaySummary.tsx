@@ -1,3 +1,4 @@
+import { topPrioritySlots, topPriorityCount } from '../prioritySlots'
 import { dailyTravelMinutes, formatTravel } from '../places'
 import { useState } from 'react'
 import { usePlanner } from '../PlannerContext'
@@ -11,7 +12,7 @@ type Props = {
 export function DaySummary({ onNotice, onEveningRitual }: Props) {
   const { data, date, day, setDate, carryOver } = usePlanner()
   const [confirming, setConfirming] = useState(false)
-  const priorities = [...day.priorities.filter(Boolean), ...(day.donePriorities ?? [])]
+  const priorities = [...topPrioritySlots(data, 'day', day).filter(Boolean), ...(day.donePriorities ?? [])]
   const prioritiesDone = priorities.filter((item) => item?.done).length
   const boxed = day.blocks.reduce((sum, block) => sum + block.durationMinutes, 0)
   const boxedDone = day.blocks.filter((block) => block.done).reduce((sum, block) => sum + block.durationMinutes, 0)
@@ -45,7 +46,7 @@ export function DaySummary({ onNotice, onEveningRitual }: Props) {
       <div className="summary-grid">
         <div>
           <strong>
-            {prioritiesDone}/{priorities.length || 3}
+            {prioritiesDone}/{priorities.length || topPriorityCount(data, 'day')}
           </strong>
           <span>Priorities done</span>
         </div>

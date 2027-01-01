@@ -1,7 +1,11 @@
+import { topPriorityCount } from './prioritySlots'
+import { completePriorityById as completeRankedPriority } from './completedPriorities'
+import { isPastTime } from './capacityTime'
+import { WeekCapacityLedger } from './weekCapacity'
 import { PriorityUndo } from './priorityUndo'
 import { applyQueueAction, normalizePriorityPlanner, type QueueAction } from './completedPriorities'
 import type { PeriodPriority } from "./types"
-import { rankedPriorities, priorityPage, completePriority, restorePriority, type PriorityScopeAll } from './completedPriorities'
+import { rankedPriorities, priorityPage, restorePriority, type PriorityScopeAll } from './completedPriorities'
 import { applyCloudGoalNumberBook, assignGoalNumbers } from './goalNumbers'
 import type { GoalNumberBook } from './types'
 import { isSkipDay } from './skipDays'
@@ -66,7 +70,6 @@ import type {
   MonthPage,
   PlannerData,
   PlannerView,
-  PriorityItem,
   RecurringBox,
   Settings,
   TimeBlock,
@@ -128,6 +131,7 @@ type PlannerContextValue = {
   setGoalParent: (scope: 'month' | 'week', id: string, parentId: string) => void
   setWeekReview: (field: 'reviewWell' | 'reviewImprove', text: string, weekStart?: string) => void
   setMonthCapacity: (month: string, capacity: MonthCapacity | null) => void
+  setWeekCapacity: (date: string, capacity: MonthCapacity | null) => void
   setHabitDetails: (id: string, patch: Partial<Pick<Habit, 'name' | 'categoryId' | 'durationMinutes' | 'preferredTime' | 'weekdays' | 'goalId'>>) => void
   applyHabitPlan: (items: HabitPlanItem[]) => void
   addDump: (text: string) => void
@@ -488,6 +492,16 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     commit({ ...current, months: { ...current.months, [month]: { ...page, capacity: nextCapacity } } })
   }, [commit])
 
+  const setWeekCapacity = useCallback((date: string, capacity: MonthCapacity | null) => {
+    const current = dataRef.current
+    const key = weekStartKey(date)
+    const page = getWeek(current, key)
+    const nextCapacity: MonthCapacity = capacity
+      ? { hours: capacity.hours, ...(capacity.categories && Object.keys(capacity.categories).length ? { categories: capacity.categories } : {}), updatedAt: Date.now() }
+      : { hours: 0, useDefault: true, updatedAt: Date.now() }
+    commit({ ...current, weeks: { ...current.weeks, [key]: { ...page, capacity: nextCapacity } } })
+  }, [commit])
+
   const setHabitDetails = useCallback((id: string, patch: Partial<Pick<Habit, 'name' | 'categoryId' | 'durationMinutes' | 'preferredTime' | 'weekdays' | 'goalId'>>) => {
     const current = dataRef.current
     commit({
@@ -627,47 +641,34 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [commitUndoable])
 
   const setPriorityText = useCallback((index: number, text: string) => {
+    const current = dataRef.current
+    const date = dateRef.current
+    const existing = rankedPriorities(getDay(current, date))[index]
     const trimmed = text.trim()
-    commit(
-      withDay(dataRef.current, dateRef.current, (page) => {
-        const priorities = [...page.priorities] as DayPage['priorities']
-        const existing = priorities[index]
-        if (!trimmed) {
-          priorities[index] = null
-          return { ...page, priorities }
-        }
-        if (existing) {
-          priorities[index] = { ...existing, text: trimmed }
-          return {
-            ...page,
-            priorities,
-            blocks: page.blocks.map((block) =>
-              block.sourceKind === 'priority' && block.sourceId === existing.id
-                ? { ...block, title: trimmed }
-                : block,
-            ),
-          }
-        }
-        priorities[index] = { id: uid(), text: trimmed, done: false }
-        return { ...page, priorities }
-      }),
-    )
+    if (!trimmed) {
+      if (existing) commit(applyQueueAction(current, 'day', date, { type: 'remove', id: existing.id }))
+      return
+    }
+    commit(applyQueueAction(current, 'day', date, {
+      type: 'save',
+      item: existing ? { ...existing, text: trimmed } : { id: uid(), text: trimmed, done: false },
+    }))
   }, [commit])
 
   const togglePriority = useCallback((index: number) => {
     const current = dataRef.current
     const date = dateRef.current
-    const priority = getDay(current, date).priorities[index]
+    const priority = rankedPriorities(getDay(current, date))[index]
     if (!priority) return
-    commitUndoable(completePriority(current, 'day', date, index), 'Moved to Done: ' + priority.text)
+    commitUndoable(completeRankedPriority(current, 'day', date, priority.id), 'Moved to Done: ' + priority.text)
   }, [commitUndoable])
 
   const completePeriodPriority = useCallback((scope: PriorityScopeAll, date: string, index: number) => {
     const current = dataRef.current
     const page = priorityPage(current, scope, date)
-    const priority = page.priorities?.[index]
+    const priority = rankedPriorities(page)[index]
     if (!priority) return
-    commitUndoable(completePriority(current, scope, date, index), 'Moved to Done: ' + priority.text)
+    commitUndoable(completeRankedPriority(current, scope, date, priority.id), 'Moved to Done: ' + priority.text)
   }, [commitUndoable])
 
   const reopenPriority = useCallback((scope: PriorityScopeAll, date: string, id: string) => {
@@ -694,31 +695,28 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [commit])
 
   const clearPriority = useCallback((index: number) => {
-    commitUndoable(
-      withDay(dataRef.current, dateRef.current, (page) => {
-        const priorities = [...page.priorities] as DayPage['priorities']
-        priorities[index] = null
-        return { ...page, priorities }
-      }),
-      'Priority cleared',
-    )
+    const current = dataRef.current
+    const date = dateRef.current
+    const item = rankedPriorities(getDay(current, date))[index]
+    if (!item) return
+    commitUndoable(applyQueueAction(current, 'day', date, { type: 'remove', id: item.id }), 'Priority cleared')
   }, [commitUndoable])
 
   const promoteDump = useCallback((dumpId: string, slot?: number) => {
-    const page = getDay(dataRef.current, dateRef.current)
+    const current = dataRef.current
+    const page = getDay(current, dateRef.current)
     const item = page.dump.find((entry) => entry.id === dumpId)
     if (!item) return 'missing'
-    if (rankedPriorities(page).some((priority) => priority?.dumpId === dumpId)) return 'already'
-    const target = slot ?? page.priorities.findIndex((priority) => priority === null)
-    if (target < 0 || target > 2 || page.priorities[target]) return 'full'
-    commit(
-      withDay(dataRef.current, dateRef.current, (current) => {
-        const priorities = [...current.priorities] as DayPage['priorities']
-        const next: PriorityItem = { id: uid(), text: item.text, done: item.done, dumpId: item.id }
-        priorities[target] = next
-        return { ...current, priorities }
-      }),
-    )
+    const all = rankedPriorities(page)
+    if (all.some((priority) => priority.dumpId === dumpId)) return 'already'
+    const target = slot ?? all.length
+    const count = topPriorityCount(current, 'day')
+    if (target < 0 || target >= count || target > all.length || (slot !== undefined && all[target])) return 'full'
+    if (all.length >= count && target >= count) return 'full'
+    commit(applyQueueAction(current, 'day', dateRef.current, {
+      type: 'save',
+      item: { id: uid(), text: item.text, done: item.done, dumpId: item.id },
+    }))
     return 'ok'
   }, [commit])
 
@@ -989,7 +987,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     })
     const dailyLedger = new CapacityLedger(next)
     for (const block of [...draft.blocks].sort((a, b) => Number(!!b.habitId) - Number(!!a.habitId))) {
-      if (isSkipDay(next, date)) continue
+      if (isSkipDay(next, date) || isPastTime(date, block.startMinutes)) continue
       next = materializeRecurring(next, date)
       const page = getDay(next, date)
       const durationMinutes = Math.max(30, block.durationMinutes)
@@ -1189,11 +1187,12 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let subGoalsAdded = 0
     const ledger = new CapacityLedger(next)
     const subLedger = new CapacityLedger(next)
+    const weeklyLedger = new WeekCapacityLedger(next)
     const byDate = new Map<string, TimeboxProposal['blocks']>()
     // Save habit reservations before goal boxes.
     const ordered = [...proposal.blocks].sort((a, b) => Number(!!b.habitId) - Number(!!a.habitId))
     for (const block of ordered) {
-      if (!block.include || isSkipDay(dataRef.current, block.date)) continue
+      if (!block.include || isSkipDay(dataRef.current, block.date) || isPastTime(block.date, block.startMinutes)) continue
       byDate.set(block.date, [...(byDate.get(block.date) ?? []), block])
     }
     for (const [date, blocks] of byDate) {
@@ -1208,7 +1207,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           if (page.blocks.some((item) => item.habitId === block.habitId)) continue
           if (!next.habits.some((habit) => habit.id === block.habitId)) continue
           if ((next.habitLog[date] ?? []).includes(block.habitId)) continue
-        } else if (ledger.available(month, block.categoryId) < durationMinutes) {
+        } else if (ledger.available(month, block.categoryId) < durationMinutes ||
+          (proposal.level === 'week' && weeklyLedger.available(date, block.categoryId) < durationMinutes)) {
           continue
         }
         if (
@@ -1219,7 +1219,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           continue
         }
         const goalId = block.goalId.startsWith('priority:') || block.habitId ? undefined : block.goalId
-        if (!block.habitId) ledger.add(month, block.categoryId, durationMinutes)
+        if (!block.habitId) {
+          ledger.add(month, block.categoryId, durationMinutes)
+          weeklyLedger.add(date, block.categoryId, durationMinutes)
+        }
         next = withDay(next, date, (dayPage) => ({
           ...dayPage,
           blocks: [
@@ -1343,6 +1346,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       setGoalParent,
       setWeekReview,
       setMonthCapacity,
+      setWeekCapacity,
       setHabitDetails,
       applyHabitPlan,
       addDump,
@@ -1419,6 +1423,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       setGoalParent,
       setWeekReview,
       setMonthCapacity,
+      setWeekCapacity,
       setHabitDetails,
       applyHabitPlan,
       addDump,

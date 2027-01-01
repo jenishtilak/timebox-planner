@@ -1,3 +1,6 @@
+import { topPrioritySlots, topPriorityCount } from '../prioritySlots'
+import { useCapacityClock } from './TimeCapacity'
+import { WeekCapacityPanel } from './WeekCapacityPanel'
 import { PriorityLayout } from './PriorityQueue'
 import { BlockGoalNumber } from './GoalNumber'
 import { PeriodPriorities } from './PeriodPriorities'
@@ -20,6 +23,7 @@ import type { GoalItem } from '../types'
 
 export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBlock }: { onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean; onOpenBlock?: (date: string, id: string) => void }) {
   const { data, date, weekPage, openDay } = usePlanner()
+  const now = useCapacityClock()
   const weekStart = weekStartKey(date)
   const today = todayKey()
   const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index))
@@ -54,11 +58,12 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
           <h2 id="week-days-heading">Seven days</h2>
         </div>
         <BlockedHoursSummary dates={days} period="week" />
-        <p className="panel-lead">Each day shows its top three and time boxes. Tap a time box to edit it, or tap a day to open it.</p>
+        <WeekCapacityPanel key={weekStart} weekStart={weekStart} />
+        <p className="panel-lead">Each day shows its {topPriorityCount(data, 'day') === 3 ? 'top three' : 'top ' + topPriorityCount(data, 'day')} and time boxes. Tap a time box to edit it, or tap a day to open it.</p>
         <div className="week-days">
           {days.map((day) => {
-            const dayHours = blockedHours(data, [day])
-            const priorities = data.days[day]?.priorities ?? [null, null, null]
+            const dayHours = blockedHours(data, [day], now)
+            const priorities = topPrioritySlots(data, 'day', data.days[day] ?? {})
             return (
               <div key={day} className="week-day-group">
               <button
@@ -71,7 +76,7 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
                   <span className="week-blocked-hours"><strong>{hours(dayHours.blocked)} h blocked</strong> · {hours(dayHours.free)} h free</span>
                 </span>
                 <ol className="week-priorities">
-                  {[0, 1, 2].map((index) => {
+                  {priorities.map((_, index) => {
                     const item = priorities[index]
                     return (
                       <li key={index} className={item?.done ? 'done' : ''}>

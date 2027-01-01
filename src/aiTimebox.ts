@@ -1,3 +1,5 @@
+import { isPastTime, minFutureStart } from './capacityTime'
+import { WeekCapacityLedger, weekCapacitySummary } from './weekCapacity'
 import { dumpPlaces } from './places'
 import { priorityPage, rankedPriorities } from './completedPriorities'
 import { withGoalNumberPrompt } from './goalNumberPrompts'
@@ -21,6 +23,7 @@ import {
   getWeek,
   monthKey,
   parseDateKey,
+  todayKey,
   weekStartKey,
 } from './time'
 import type { BlockColor, GoalPriority, PlannerData, TimeBlock } from './types'
@@ -120,14 +123,13 @@ export function weekdayOf(date: string): number {
 
 /** Days the planner will schedule for a level. Month skips days already past when the month is current. */
 export function periodDays(level: TimeboxLevel, anchor: string, today?: string): string[] {
+  const cutoff = today ?? todayKey()
   if (level === 'day') return [anchor]
   if (level === 'week') {
     const start = weekStartKey(anchor)
-    return Array.from({ length: 7 }, (_, index) => addDays(start, index))
+    return Array.from({ length: 7 }, (_, index) => addDays(start, index)).filter((day) => day >= cutoff)
   }
-  const days = daysInMonth(monthKey(anchor))
-  if (today && monthKey(today) === monthKey(anchor)) return days.filter((day) => day >= today)
-  return days
+  return daysInMonth(monthKey(anchor)).filter((day) => day >= cutoff)
 }
 
 /** Weeks (Monday starts) that touch the month, with the in-month days of each. */
@@ -241,7 +243,7 @@ export function occupiedBlocks(data: PlannerData, date: string): Array<{ startMi
 
 export function freeSlots(data: PlannerData, date: string, options: TimeboxOptions, extra: Slot[] = []): Slot[] {
   if (isSkipDay(data, date)) return []
-  const start = Math.max(options.windowStart, data.settings.dayStartMinutes)
+  const start = Math.max(options.windowStart, data.settings.dayStartMinutes, minFutureStart(date))
   const end = Math.min(options.windowEnd, data.settings.dayEndMinutes)
   if (end - start < 30) return []
   const busy = [
@@ -376,7 +378,7 @@ function placeNearBase(
     budgetLeft = Math.min(budgetLeft, TRIP_GOAL_MINUTES - used)
     if (budgetLeft < 30) return null
   }
-  const winStart = Math.ceil(Math.max(options.windowStart, data.settings.dayStartMinutes) / 30) * 30
+  const winStart = Math.ceil(Math.max(options.windowStart, data.settings.dayStartMinutes, minFutureStart(date)) / 30) * 30
   const winEnd = Math.floor(Math.min(options.windowEnd, data.settings.dayEndMinutes) / 30) * 30
   const busy = [...occupiedBlocks(data, date), ...taken]
   const r = resolver(data)
@@ -914,6 +916,7 @@ export function nudgeBlock(
     else start = winEnd - duration
   }
   if (start < winStart || start + duration > winEnd) return proposal
+  if (isPastTime(target.date, start)) return proposal
   if (overlapsAny(start, start + duration, busy)) return proposal
   if (data.places?.items.length) {
     const r = resolver(data)
@@ -1182,7 +1185,8 @@ async function buildTimeboxProposalBase(input: BuildInput): Promise<TimeboxPropo
   const { level, anchor, options } = input
   const days = periodDays(level, anchor, input.today).filter((day) => !options.skipWeekdays.includes(weekdayOf(day)) && !isSkipDay(original, day))
   const months = capacityMonths(level, anchor, input.today)
-  const limited = months.filter((month) => effectiveCapacity(original, month).capacity !== undefined)
+  const weeklyLimited = level === 'week' && weekCapacitySummary(original, anchor).available !== undefined
+  const limited = months.filter((month) => weeklyLimited || effectiveCapacity(original, month).capacity !== undefined)
   if (original.habits.length === 0 && limited.length === 0) return buildBaseTimeboxProposal(input)
 
   const goals = input.goals.filter((goal) => !goal.done).sort(byPriority)
@@ -1194,8 +1198,11 @@ async function buildTimeboxProposalBase(input: BuildInput): Promise<TimeboxPropo
   const notes: string[] = []
   let data = original
   for (const day of days) {
-    const past = !!input.today && day < input.today
-    const reserved = past ? { blocks: [], unplaced: [] } : reserveHabits(data, day, { start: options.windowStart, end: options.windowEnd })
+    const past = day < (input.today ?? todayKey())
+    const reserved = past ? { blocks: [], unplaced: [] } : reserveHabits(data, day, {
+      start: Math.max(options.windowStart, minFutureStart(day)),
+      end: options.windowEnd,
+    })
     const existing = getDay(applyRecurring(data, day), day).blocks
       .filter((block) => block.habitId)
       .reduce((sum, block) => sum + block.durationMinutes, 0)
@@ -1223,7 +1230,7 @@ async function buildTimeboxProposalBase(input: BuildInput): Promise<TimeboxPropo
   const budgets = new Map<string, number>()
   for (const month of limited) {
     const requested = options.planHours?.[month]
-    const remaining = ledger.total(month)
+    const remaining = Math.min(ledger.total(month), weeklyLimited ? weekCapacitySummary(original, anchor).remaining ?? Infinity : Infinity)
     const wanted = requested !== undefined && Number.isFinite(requested) ? Math.max(0, requested * 60) : remaining
     budgets.set(month, Math.min(remaining, wanted))
   }
@@ -1236,7 +1243,7 @@ async function buildTimeboxProposalBase(input: BuildInput): Promise<TimeboxPropo
     return { level, anchor, blocks: savedHabits, subGoals: [], notes: [message, ...notes] }
   }
 
-  const capacityContext = limited.map((month) => {
+  const capacityContext = limited.filter((month) => effectiveCapacity(original, month).capacity !== undefined).map((month) => {
     const s = capacitySummary(original, month)
     return {
       month,
@@ -1275,7 +1282,7 @@ async function buildTimeboxProposalBase(input: BuildInput): Promise<TimeboxPropo
               ? (parsed.days as Array<{ date: string }>).map((d) => d.date).filter(Boolean)
               : days
         parsed.dailyHabits = habitContext(data, messageDays).filter((d) => d.habits.length > 0)
-        if (limited.length) parsed.monthlyCapacity = capacityContext
+        if (capacityContext.length) parsed.monthlyCapacity = capacityContext
         return { ...message, content: JSON.stringify(parsed) }
       } catch {
         return message
@@ -1325,10 +1332,11 @@ async function buildTimeboxProposalBase(input: BuildInput): Promise<TimeboxPropo
     const used = roughMonth
       ? result.subGoals.reduce((sum, item) => sum + item.hours * 60, 0)
       : result.blocks.reduce((sum, item) => sum + item.durationMinutes, 0)
-    notes.push(
+    if (effectiveCapacity(original, month).capacity) notes.push(
       formatMonthLabel(month) + ': ' + fmtHours(used) + 'h of goal time planned; ' +
       fmtHours(ledger.total(month)) + 'h of monthly capacity remained before this plan. Habits are separate.',
     )
+    else notes.push(formatMonthLabel(month) + ': ' + fmtHours(used) + 'h of goal time planned.')
   }
 
   blocks = [...savedHabits, ...blocks].sort((a, b) => a.date.localeCompare(b.date) || a.startMinutes - b.startMinutes)
@@ -1595,8 +1603,21 @@ export function proposalCapacityIssues(data: PlannerData, proposal: TimeboxPropo
     }
     ledger.add(month, categoryId, minutes)
   }
+  const weeks = new WeekCapacityLedger(data)
   for (const block of proposal.blocks) {
-    if (block.include && !block.habitId) check(blocks, monthKey(block.date), block.categoryId, block.durationMinutes)
+    if (!block.include) continue
+    if (isPastTime(block.date, block.startMinutes)) {
+      issues.add('“' + block.title + '” is in the past. Move it to a future time or untick it.')
+    }
+    if (!block.habitId) {
+      check(blocks, monthKey(block.date), block.categoryId, block.durationMinutes)
+      if (proposal.level === 'week' && weeks.limited(block.date)) {
+        if (weeks.available(block.date, block.categoryId) < block.durationMinutes) {
+          issues.add('Week of ' + formatDayLabel(weekStartKey(block.date)) + ' exceeds the weekly capacity. Untick or shorten some items.')
+        }
+        weeks.add(block.date, block.categoryId, block.durationMinutes)
+      }
+    }
   }
   if (proposal.level === 'month') {
     for (const item of proposal.subGoals) {
@@ -1606,7 +1627,7 @@ export function proposalCapacityIssues(data: PlannerData, proposal: TimeboxPropo
   return [...issues]
 }
 
-export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+async function buildTimeboxProposalWithoutClock(input: BuildInput): Promise<TimeboxProposal> {
   const planningDays = periodDays(input.level, input.anchor, input.today)
   const off = planningDays.filter((day) => isSkipDay(input.data, day))
   if (off.length) {
@@ -1693,4 +1714,89 @@ async function buildScheduledTimeboxProposal(input: BuildInput): Promise<Timebox
       }
     }),
   }
+}
+
+/** Enforce future-only scheduling and the weekly and monthly limits on the final proposal. */
+export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+  const now = new Date()
+  const weekly = input.level === 'week' ? weekCapacitySummary(input.data, input.anchor, now) : undefined
+  if (weekly?.available !== undefined && (weekly.remaining ?? 0) < 30) {
+    throw new AiError('There are no weekly goal hours left for this plan. Increase the weekly capacity or choose another week.')
+  }
+  const chat: Chat = (messages, maxTokens, goals) => {
+    const current = new Date()
+    const rule = ' Plan only from ' + todayKey(current) + ' at ' + formatMinutes(minFutureStart(todayKey(current), current)) +
+      ' onward. Never schedule past days or past hours.' +
+      (weekly?.available !== undefined
+        ? ' Respect weeklyCapacity: the total new goal time for this week must not exceed remainingHours, and monthly limits still apply. Habit hours do not count against weekly goal capacity.'
+        : '')
+    return input.chat(messages.map((message) => {
+      if (message.role === 'system') return { ...message, content: message.content + rule }
+      if (weekly?.available === undefined) return message
+      try {
+        const parsed = JSON.parse(message.content) as Record<string, unknown>
+        parsed.weeklyCapacity = {
+          weekStart: weekly.weekStart,
+          effectiveHours: weekly.available / 60,
+          plannedHours: weekly.planned / 60,
+          elapsedUnusedHours: weekly.elapsed / 60,
+          remainingHours: (weekly.remaining ?? 0) / 60,
+          skippedDays: weekly.skipped,
+          categories: Object.entries(weekly.limits).map(([id, limit]) => ({
+            category: categoryName(input.data, id),
+            limitHours: limit / 60,
+            remainingHours: new WeekCapacityLedger(input.data, now).available(input.anchor, id) / 60,
+          })),
+        }
+        return { ...message, content: JSON.stringify(parsed) }
+      } catch {
+        return message
+      }
+    }), maxTokens, goals)
+  }
+
+  const proposal = await buildTimeboxProposalWithoutClock({ ...input, today: todayKey(now), chat })
+  const finished = new Date()
+  const future = proposal.blocks.filter((b) => !isPastTime(b.date, b.startMinutes, finished))
+  const removedPast = proposal.blocks.length - future.length
+  const monthly = new CapacityLedger(input.data, finished)
+  const weekLedger = new WeekCapacityLedger(input.data, finished)
+  const kept = new Map<string, ProposedBlock>()
+  const rank = new Map<string, number>()
+  input.goals.forEach((g, i) => {
+    rank.set(g.id, g.topPriority ?? (100 + (g.priority === 'high' ? 0 : g.priority === 'medium' ? 1 : 2) * 100 + i))
+  })
+  // Only weekly planning needs the additional weekly constraint; monthly planning keeps its own distribution.
+  let reduced = 0
+  if (weekly?.available !== undefined) {
+    const ordered = future.filter((b) => !b.habitId).sort((a, b) =>
+      (rank.get(a.goalId) ?? 1000) - (rank.get(b.goalId) ?? 1000) ||
+      a.date.localeCompare(b.date) || a.startMinutes - b.startMinutes)
+    for (const b of ordered) {
+      const month = monthKey(b.date)
+      const allowed = Math.min(b.durationMinutes, weekLedger.available(b.date, b.categoryId), monthly.available(month, b.categoryId))
+      const duration = allowed >= b.durationMinutes ? b.durationMinutes : Math.max(0, Math.floor(allowed / 30) * 30)
+      if (duration < b.durationMinutes) reduced++
+      if (duration <= 0) continue
+      kept.set(b.key, duration === b.durationMinutes ? b : { ...b, durationMinutes: duration })
+      weekLedger.add(b.date, b.categoryId, duration)
+      monthly.add(month, b.categoryId, duration)
+    }
+  }
+  const blocks = future.flatMap((b) => {
+    if (weekly?.available === undefined || b.habitId) return [b]
+    const block = kept.get(b.key)
+    return block ? [block] : []
+  })
+  if (!blocks.length && !proposal.subGoals.length) {
+    throw new AiError('No future time could be planned within your available capacity.')
+  }
+  const notes = [...proposal.notes]
+  if (weekly?.available !== undefined) {
+    const used = blocks.filter((b) => !b.habitId).reduce((sum, b) => sum + b.durationMinutes, 0)
+    notes.push('Weekly capacity: ' + fmtHours(used) + 'h of goal time planned; ' + fmtHours(weekly.remaining ?? 0) + 'h remained before this plan.')
+  }
+  if (reduced) notes.push(reduced + ' suggestion' + (reduced === 1 ? ' was' : 's were') + ' shortened or removed to stay within weekly and monthly capacity.')
+  if (removedPast) notes.push('Suggestions for time that has already passed were removed.')
+  return { ...proposal, blocks, notes: [...new Set(notes)] }
 }

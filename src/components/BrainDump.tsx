@@ -1,3 +1,4 @@
+import { rankedPriorities } from '../completedPriorities'
 import { GoalNumber } from './GoalNumber'
 import { PlaceChip, PlaceMultiSelect, PlaceChips } from './Places'
 import { dumpPlaces, ownPlaces, resolver } from '../places'
@@ -24,7 +25,7 @@ function BrainDumpPlaceControl({ item }: { item: DumpItem }) {
 
 export function BrainDump({ onDragStart, onNotice }: Props) {
   const { data, day, addDump, updateDump, toggleDump, deleteDump, promoteDump, placeOnTimeline } = usePlanner()
-  const priorityDumpIds = new Set(day.priorities.flatMap((priority) => (priority?.dumpId ? [priority.dumpId] : [])))
+  const priorityDumpIds = new Set(rankedPriorities(day).flatMap((priority) => (priority?.dumpId ? [priority.dumpId] : [])))
   const [draft, setDraft] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingText, setEditingText] = useState('')

@@ -1,3 +1,4 @@
+import { minFutureStart, isPastTime } from './capacityTime'
 import { rankedPriorities } from './completedPriorities'
 import { withGoalNumberPrompt } from './goalNumberPrompts'
 import { skipDayInfo } from './skipDays'
@@ -141,7 +142,7 @@ export async function chatNemotronJson(
 export async function suggestDayPlan(data: PlannerData, date: string, apiKey: string): Promise<DayPlanDraft> {
   const off = skipDayInfo(data, date)
   if (off) throw new AiError('This day is marked as a skip day (' + off.label + '). Restore it or pick another day.')
-  const reserved = reserveHabits(data, date)
+  const reserved = reserveHabits(data, date, { notBefore: minFutureStart(date) })
   const withHabits = addTempBlocks(data, reserved.blocks.map((block) => ({ date, block })))
   const page = getDay(withHabits, date)
   const capacity = capacitySummary(data, date.slice(0, 7))
@@ -149,12 +150,13 @@ export async function suggestDayPlan(data: PlannerData, date: string, apiKey: st
     {
       role: 'system',
       content:
-        'You help a person plan one day. Reply with JSON only: {"priorities":["","",""],"blocks":[{"title":"","startMinutes":0,"durationMinutes":30}]}. Use at most 3 priorities. Schedule unfinished priorityQueue tasks in their listed order, first items first.  startMinutes and durationMinutes are minutes from midnight, in 30-minute steps. Do not overlap existing blocks. Stay inside the day hours. Take the daily habits into account; they are already reserved. If monthlyCapacity is set, do not plan more goal time than the remaining hours.',
+        'You help a person plan one day. Reply with JSON only: {"priorities":["","",""],"blocks":[{"title":"","startMinutes":0,"durationMinutes":30}]}. Use at most 3 priorities. Schedule unfinished priorityQueue tasks in their listed order, first items first.  startMinutes and durationMinutes are minutes from midnight, in 30-minute steps. Do not overlap existing blocks. Stay inside the day hours. Plan only from planFromMinutes onward, never in the past. Take the daily habits into account; they are already reserved. If monthlyCapacity is set, do not plan more goal time than the remaining hours.',
     },
     {
       role: 'user',
       content: JSON.stringify({
         date,
+        planFromMinutes: minFutureStart(date),
         ...(tripOn(data, date) ? { trip: { title: tripOn(data, date)!.title, destination: tripOn(data, date)!.to, rule: 'Trip day is busy. Suggest only portable tasks that can be done while away from home, at most 60 minutes in total.' } } : {}),
         dayStart: formatMinutes(data.settings.dayStartMinutes),
         dayEnd: formatMinutes(data.settings.dayEndMinutes),
@@ -213,7 +215,7 @@ export async function suggestDayPlan(data: PlannerData, date: string, apiKey: st
   return {
     priorities: [priorities[0] ?? '', priorities[1] ?? '', priorities[2] ?? ''],
     blocks: [
-      ...reserved.blocks.map((block) => ({
+      ...reserved.blocks.filter((block) => !isPastTime(date, block.startMinutes)).map((block) => ({
         title: block.title,
         startMinutes: block.startMinutes,
         durationMinutes: block.durationMinutes,

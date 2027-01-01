@@ -110,3 +110,20 @@
 @media (max-width: 600px) {
   .priority-column-extra.period-priority-row { margin-top: 8px; }
 }
+
+.priority-top .priority-num[data-priority-number],
+.priority-queue .priority-num[data-priority-number] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  visibility: visible;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 7px;
+}
+.linked-priority-numbers { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; margin-right: 4px; white-space: nowrap; }
+.priority-rank-linked { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; padding: 0 4px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: .72rem; line-height: 18px; font-weight: 700; }
+.priority-slot-overrides { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.priority-slot-settings select { width: 100%; min-width: 0; }

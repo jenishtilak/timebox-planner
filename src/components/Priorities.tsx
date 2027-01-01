@@ -1,7 +1,8 @@
+import { topPrioritySlots, topPriorityCount } from '../prioritySlots'
+import { LinkedPriorityNumbers, PriorityRank } from './PriorityRank'
 import { TopPriorityMove, queuePriorityLinks } from './PriorityQueue'
 import { allGoals } from '../capacity'
 import { DonePriorities } from './DonePriorities'
-import { GoalNumber } from './GoalNumber'
 import { PlaceChips } from './Places'
 import { useState, type PointerEvent } from 'react'
 import { haptic } from '../haptic'
@@ -36,16 +37,16 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
         <p className="eyebrow">02</p>
         <h2 id="priority-heading">Top priorities</h2>
       </div>
-      <p className="panel-lead">Choose the three things that would make today feel finished.</p>
+      <p className="panel-lead">{topPriorityCount(data, 'day') === 3 ? 'Choose the three things that would make today feel finished.' : 'Choose the ' + topPriorityCount(data, 'day') + (topPriorityCount(data, 'day') === 1 ? ' thing' : ' things') + ' that would make today feel finished.'}</p>
       <ol className="priority-list">
-        {day.priorities.map((priority, index) => (
+        {topPrioritySlots(data, 'day', day).map((priority, index) => (
           <li
             key={index}
             className={`priority-slot${dropSlot === index ? ' drop-target' : ''}${priority?.done ? ' done' : ''}`}
             data-priority-slot={index}
             data-priority-rank={priority ? index : undefined}
           >
-            <span className="priority-num">{index + 1}</span>
+            <PriorityRank index={index} />
             {priority ? (
               <>
                 <button
@@ -71,13 +72,13 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
                   />
                 ) : (
                   <button type="button" className="item-text" onClick={() => begin(index, priority.text)}>
-                    <GoalNumber id={priority.dumpId} />{priority.text}
+                    <LinkedPriorityNumbers index={index} id={priority.dumpId} />{priority.text}
                   </button>
                 )}
                 {(() => {
                   const links = queuePriorityLinks(data, 'day', day.date, priority)
                   const goal = links.goalId ? allGoals(data).get(links.goalId) : undefined
-                  return links.places.length || goal ? <div className="priority-place period-priority-meta">{goal && <span className="period-priority-goal">↳ {goal.text}</span>}<PlaceChips data={data} placeIds={links.places} /></div> : null
+                  return links.places.length || goal ? <div className="priority-place period-priority-meta">{goal && <span className="period-priority-goal">↳ {goal.id !== priority.dumpId && <LinkedPriorityNumbers index={index} id={goal.id} />}{goal.text}</span>}<PlaceChips data={data} placeIds={links.places} /></div> : null
                 })()}
                 <TopPriorityMove scope="day" date={day.date} item={priority} index={index} />
                 <div className="item-actions compact">

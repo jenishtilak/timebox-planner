@@ -1,3 +1,4 @@
+import './test-clock.ts'
 import assert from 'node:assert/strict'
 import { defaultData, emptyDay, weekStartKey } from '../src/time.ts'
 import { buildTimeboxProposal, defaultTimeboxOptions, goalsForLevel, proposalCapacityIssues, type TimeboxLevel } from '../src/aiTimebox.ts'

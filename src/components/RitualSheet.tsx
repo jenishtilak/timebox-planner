@@ -1,3 +1,4 @@
+import { topPrioritySlots, topPriorityCount } from '../prioritySlots'
 import { usePlanner } from '../PlannerContext'
 
 type Props = {
@@ -8,7 +9,7 @@ type Props = {
 }
 
 export function RitualSheet({ kind, onClose, onSuggest, onReview }: Props) {
-  const { day, setPriorityText } = usePlanner()
+  const { data, day, setPriorityText } = usePlanner()
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" role="dialog" aria-labelledby="ritual-title" onClick={(event) => event.stopPropagation()}>
@@ -20,8 +21,8 @@ export function RitualSheet({ kind, onClose, onSuggest, onReview }: Props) {
         </div>
         {kind === 'morning' ? (
           <>
-            <p className="panel-lead">Name the three things that would make today feel finished.</p>
-            {day.priorities.map((priority, index) => (
+            <p className="panel-lead">{topPriorityCount(data, 'day') === 3 ? 'Name the three things' : 'Name the ' + topPriorityCount(data, 'day') + (topPriorityCount(data, 'day') === 1 ? ' thing' : ' things')} that would make today feel finished.</p>
+            {topPrioritySlots(data, 'day', day).map((priority, index) => (
               <label key={index} className="field">
                 <span>Priority {index + 1}</span>
                 <input

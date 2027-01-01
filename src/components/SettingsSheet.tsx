@@ -1,3 +1,4 @@
+import { PrioritySlotSettingsPanel } from './PriorityRank'
 import { SkipDaysSettings } from './SkipDays'
 import { PlacesSettings } from './Places'
 import { CapacityEditor } from './CapacityEditor'
@@ -127,8 +128,14 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
             </select>
           </label>
         </div>
+        <PrioritySlotSettingsPanel />
         <div className="settings-capacity">
+          <h3>Default monthly capacity</h3>
           <CapacityEditor initial={data.settings.monthlyCapacity} />
+        </div>
+        <div className="settings-capacity">
+          <h3>Default weekly capacity</h3>
+          <CapacityEditor period="week" initial={data.settings.weeklyCapacity} />
         </div>
         <label className="field">
           <span>Focus length</span>

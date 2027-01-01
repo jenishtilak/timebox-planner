@@ -23,8 +23,8 @@ data.days['2027-01-01'] = {
     b(720, 30, { travel: { from: 'home', to: 'office', auto: true } }),
   ],
 }
-assert.deepEqual(blockedHours(data, ['2027-01-01']), { blocked: 270, available: 840, free: 600, outside: 30 })
-assert.deepEqual(blockedHours(data, ['2027-01-01', '2027-01-02']), { blocked: 270, available: 1680, free: 1440, outside: 30 })
+assert.deepEqual(blockedHours(data, ['2027-01-01']), { blocked: 270, available: 840, free: 600, outside: 30, elapsed: 0, pastBlocked: 0, futureBlocked: 240, skippedDays: 0 })
+assert.deepEqual(blockedHours(data, ['2027-01-01', '2027-01-02']), { blocked: 270, available: 1680, free: 1440, outside: 30, elapsed: 0, pastBlocked: 0, futureBlocked: 240, skippedDays: 0 })
 assert.equal(hours(0), '0')
 assert.equal(hours(390), '6.5')
 console.log('blocked hours unit tests passed')

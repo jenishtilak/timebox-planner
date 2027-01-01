@@ -1,3 +1,4 @@
+import { futureBlockMinutes, periodTime } from './capacityTime'
 import { applyRecurring } from './follow'
 import { daysInMonth, getDay, getMonth } from './time'
 import type { GoalItem, MonthCapacity, PlannerData, TimeBlock } from './types'
@@ -43,16 +44,18 @@ export function allGoals(data: PlannerData): Map<string, GoalItem> {
 
 export const fmtHours = (minutes: number): string => String(Math.round((minutes / 60) * 100) / 100)
 
-export function capacitySummary(data: PlannerData, month: string) {
+export function capacitySummary(data: PlannerData, month: string, now = new Date()) {
   const goals = allGoals(data)
   const cat = (id?: string, goalId?: string) => {
     const value = id || (goalId ? goals.get(goalId)?.categoryId : undefined)
     return value && data.categories.some((c) => c.id === value) ? value : ''
   }
   let planned = 0
+  let futurePlanned = 0
   let habits = 0
   let done = 0
   const byCategory: Record<string, number> = {}
+  const futureByCategory: Record<string, number> = {}
   for (const date of daysInMonth(month)) {
     for (const block of getDay(applyRecurring(data, date), date).blocks as TimeBlock[]) {
       if (block.travel) continue
@@ -61,9 +64,12 @@ export function capacitySummary(data: PlannerData, month: string) {
         continue
       }
       planned += block.durationMinutes
+      const future = futureBlockMinutes(block, date, now)
+      futurePlanned += future
       if (block.done) done += block.durationMinutes
       const id = cat(block.categoryId, block.goalId)
       byCategory[id] = (byCategory[id] ?? 0) + block.durationMinutes
+      futureByCategory[id] = (futureByCategory[id] ?? 0) + future
     }
   }
   const monthGoals = getMonth(data, month).goals
@@ -76,22 +82,32 @@ export function capacitySummary(data: PlannerData, month: string) {
     estimatedByCategory[id] = (estimatedByCategory[id] ?? 0) + minutes
   }
   const { capacity, source } = effectiveCapacity(data, month)
-  const available = capacity ? Math.round(capacity.hours * 60) : undefined
+  const time = periodTime(data, daysInMonth(month), now)
+  const base = capacity ? Math.round(capacity.hours * 60) : undefined
+  const available = base === undefined ? undefined : Math.round(base * time.activeFraction)
+  const futureCapacity = available === undefined ? undefined : Math.round(available * time.futureFraction)
   const limits: Record<string, number> = {}
   if (capacity?.categories) {
     for (const [id, hours] of Object.entries(capacity.categories)) {
-      if (data.categories.some((c) => c.id === id)) limits[id] = Math.round(hours * 60)
+      if (data.categories.some((c) => c.id === id)) limits[id] = Math.round(hours * 60 * time.activeFraction)
     }
   }
   return {
     month,
     source,
+    base,
+    skipped: time.skipped,
+    futureFraction: time.futureFraction,
+    futureCapacity,
+    futurePlanned,
+    futureByCategory,
+    elapsed: available === undefined ? 0 : Math.max(0, available - (futureCapacity ?? 0) - (planned - futurePlanned)),
     available,
     planned,
     habits,
     done,
     estimated,
-    remaining: available === undefined ? undefined : Math.max(0, available - planned),
+    remaining: futureCapacity === undefined ? undefined : Math.max(0, futureCapacity - futurePlanned),
     byCategory,
     estimatedByCategory,
     limits,
@@ -103,15 +119,17 @@ export function capacitySummary(data: PlannerData, month: string) {
 export class CapacityLedger {
   private months = new Map<string, ReturnType<typeof capacitySummary>>()
   private data: PlannerData
+  private now: Date
 
-  constructor(data: PlannerData) {
+  constructor(data: PlannerData, now = new Date()) {
     this.data = data
+    this.now = now
   }
 
   private get(month: string) {
     let item = this.months.get(month)
     if (!item) {
-      item = capacitySummary(this.data, month)
+      item = capacitySummary(this.data, month, this.now)
       this.months.set(month, item)
     }
     return item
@@ -123,20 +141,20 @@ export class CapacityLedger {
 
   total(month: string): number {
     const s = this.get(month)
-    return s.available === undefined ? Infinity : Math.max(0, s.available - s.planned)
+    return s.futureCapacity === undefined ? Infinity : Math.max(0, s.futureCapacity - s.futurePlanned)
   }
 
   available(month: string, categoryId?: string): number {
     const s = this.get(month)
     if (s.available === undefined) return Infinity
-    const total = Math.max(0, s.available - s.planned)
+    const total = Math.max(0, (s.futureCapacity ?? 0) - s.futurePlanned)
     const id = categoryId && this.data.categories.some((c) => c.id === categoryId) ? categoryId : ''
     if (id && Object.prototype.hasOwnProperty.call(s.limits, id)) {
-      return Math.max(0, Math.min(total, s.limits[id] - (s.byCategory[id] ?? 0)))
+      return Math.max(0, Math.min(total, Math.round(s.limits[id] * s.futureFraction) - (s.futureByCategory[id] ?? 0)))
     }
     // Hours split into specific categories stay reserved for those categories.
     let reserved = 0
-    for (const [key, limit] of Object.entries(s.limits)) reserved += Math.max(0, limit - (s.byCategory[key] ?? 0))
+    for (const [key, limit] of Object.entries(s.limits)) reserved += Math.max(0, Math.round(limit * s.futureFraction) - (s.futureByCategory[key] ?? 0))
     return Math.max(0, total - reserved)
   }
 
@@ -144,6 +162,8 @@ export class CapacityLedger {
     const s = this.get(month)
     const id = categoryId && this.data.categories.some((c) => c.id === categoryId) ? categoryId : ''
     s.planned += minutes
+    s.futurePlanned += minutes
     s.byCategory[id] = (s.byCategory[id] ?? 0) + minutes
+    s.futureByCategory[id] = (s.futureByCategory[id] ?? 0) + minutes
   }
 }

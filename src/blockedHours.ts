@@ -1,4 +1,7 @@
 import type { DayPage, PlannerData } from './types'
+import { currentMinute } from './capacityTime'
+import { isSkipDay } from './skipDays'
+import { todayKey } from './time'
 
 type Interval = Pick<DayPage['blocks'][number], 'startMinutes' | 'durationMinutes'>
 
@@ -19,20 +22,34 @@ export function unionMinutes(blocks: Interval[], from = -Infinity, to = Infinity
   return active ? total + end - start : 0;
 }
 
-export type BlockedHours = { blocked: number; available: number; free: number; outside: number };
+export type BlockedHours = {
+  blocked: number; available: number; free: number; outside: number;
+  elapsed: number; pastBlocked: number; futureBlocked: number; skippedDays: number;
+};
 
-export function blockedHours(data: PlannerData, dates: string[]): BlockedHours {
+export function blockedHours(data: PlannerData, dates: string[], now?: Date): BlockedHours {
   const { dayStartMinutes: start, dayEndMinutes: end } = data.settings;
-  const result: BlockedHours = { blocked: 0, available: 0, free: 0, outside: 0 };
+  const result: BlockedHours = { blocked: 0, available: 0, free: 0, outside: 0, elapsed: 0, pastBlocked: 0, futureBlocked: 0, skippedDays: 0 };
+  const today = now ? todayKey(now) : '';
   for (const date of dates) {
     const blocks = data.days[date]?.blocks ?? [];
     const blocked = unionMinutes(blocks);
     const inside = unionMinutes(blocks, start, end);
-    const available = Math.max(0, end - start);
     result.blocked += blocked;
-    result.available += available;
-    result.free += Math.max(0, available - inside);
     result.outside += blocked - inside;
+    if (now && isSkipDay(data, date)) {
+      result.skippedDays += 1;
+      continue;
+    }
+    const available = Math.max(0, end - start);
+    result.available += available;
+    const cutoff = !now || date > today ? start : date < today ? end : Math.min(end, Math.max(start, currentMinute(now)));
+    const past = unionMinutes(blocks, start, cutoff);
+    const future = unionMinutes(blocks, cutoff, end);
+    result.free += Math.max(0, end - cutoff - future);
+    result.elapsed += Math.max(0, cutoff - start - past);
+    result.pastBlocked += past;
+    result.futureBlocked += future;
   }
   return result;
 }

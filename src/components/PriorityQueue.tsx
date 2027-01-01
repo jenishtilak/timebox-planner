@@ -1,3 +1,5 @@
+import { topPriorityCount } from '../prioritySlots'
+import { LinkedPriorityNumbers, PriorityRank } from './PriorityRank'
 import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { allGoals } from '../capacity'
 import { priorityKey, priorityPage, rankedPriorities, type PriorityScopeAll } from '../completedPriorities'
@@ -21,7 +23,7 @@ export function queuePriorityLinks(data: PlannerData, scope: PriorityScopeAll, d
   return { goalId, places }
 }
 
-function destinationRank(scope: PriorityScopeAll, x: number, y: number, current: number, count: number): { rank: number; swap?: boolean } | null {
+function destinationRank(scope: PriorityScopeAll, x: number, y: number, current: number, count: number, limit: number): { rank: number; swap?: boolean } | null {
   const element = document.elementFromPoint(x, y)
   const section = element?.closest<HTMLElement>('[data-priority-section]')
   if (!section || section.dataset.priorityScope !== scope) return null
@@ -29,15 +31,15 @@ function destinationRank(scope: PriorityScopeAll, x: number, y: number, current:
   if (item && section.contains(item)) {
     const rank = Number(item.dataset.priorityRank)
     if (!Number.isFinite(rank)) return null
-    const crossing = (current < 3) !== (rank < 3)
+    const crossing = (current < limit) !== (rank < limit)
     return { rank, swap: crossing }
   }
   if (section.dataset.prioritySection === 'top') {
-    if (current >= 3 && count > 3) return { rank: 2, swap: true }
-    return { rank: Math.min(current, 2, count - 1) }
+    if (current >= limit && count > limit) return { rank: limit - 1, swap: true }
+    return { rank: Math.min(current, limit - 1, count - 1) }
   }
   if (section.dataset.prioritySection === 'queue') {
-    if (current < 3 && count > 3) return { rank: 3 }
+    if (current < limit && count > limit) return { rank: limit }
     return { rank: count - 1 }
   }
   return null
@@ -94,7 +96,7 @@ export function usePriorityDrag(scope: PriorityScopeAll, date: string) {
         const all = rankedPriorities(priorityPage(latest.current.data, scope, date))
         const current = all.findIndex((p) => p.id === id)
         if (current < 0) return
-        const target = destinationRank(scope, e.clientX, e.clientY, current, all.length)
+        const target = destinationRank(scope, e.clientX, e.clientY, current, all.length, topPriorityCount(latest.current.data, scope))
         if (!target) return
         if (target.swap) {
           const other = all[target.rank]
@@ -118,15 +120,16 @@ export function TopPriorityMove({ scope, date, item, index }: { scope: PriorityS
   const { data, updatePriorityQueue } = usePlanner()
   const drag = usePriorityDrag(scope, date)
   const all = rankedPriorities(priorityPage(data, scope, date))
+  const limit = topPriorityCount(data, scope)
   if (all.length < 2) return null
   return (
     <span className="top-priority-move">
       <button type="button" className="text-btn priority-drag" aria-label={'Move priority ' + (index + 1) + ' between Top priorities and queue'}
         title="Drag to reorder or move to the Priorities queue"
         onPointerDown={(e) => drag.start(e, item.id)}><GripIcon /> Move</button>
-      {all.length > 3 && (
+      {all.length > limit && (
         <button type="button" className="text-btn" aria-label={'Move priority ' + (index + 1) + ' to queue'}
-          onClick={() => updatePriorityQueue(scope, date, { type: 'swap', id: item.id, targetId: all[3]!.id })}>To queue</button>
+          onClick={() => updatePriorityQueue(scope, date, { type: 'swap', id: item.id, targetId: all[limit]!.id })}>To queue</button>
       )}
     </span>
   )
@@ -135,9 +138,10 @@ export function TopPriorityMove({ scope, date, item, index }: { scope: PriorityS
 export function PriorityToQueue({ scope, date, item, index }: { scope: PriorityScopeAll; date: string; item: PeriodPriority; index: number }) {
   const { data, updatePriorityQueue } = usePlanner()
   const all = rankedPriorities(priorityPage(data, scope, date))
-  if (all.length <= 3) return null
+  const limit = topPriorityCount(data, scope)
+  if (all.length <= limit) return null
   return <button type="button" className="text-btn" aria-label={'Move ' + scope + ' priority ' + (index + 1) + ' to queue'}
-    onClick={() => updatePriorityQueue(scope, date, { type: 'swap', id: item.id, targetId: all[3]!.id })}>To queue</button>
+    onClick={() => updatePriorityQueue(scope, date, { type: 'swap', id: item.id, targetId: all[limit]!.id })}>To queue</button>
 }
 
 type Draft = { original?: PeriodPriority; text: string; goalId: string; placeIds: string[] }
@@ -210,7 +214,7 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
         <p className="eyebrow">{all.length}</p>
         <h2 id={heading}>Priorities</h2>
       </div>
-      <p className="panel-lead">Ranked for this {scope}. The first three are your top priorities.</p>
+      <p className="panel-lead">Ranked for this {scope}. {topPriorityCount(data, scope) === 3 ? 'The first three are your top priorities.' : 'The first ' + topPriorityCount(data, scope) + (topPriorityCount(data, scope) === 1 ? ' is your top priority.' : ' are your top priorities.')}</p>
       <form className="queue-add" onSubmit={(e) => { e.preventDefault(); add() }}>
         <input className="inline-edit" maxLength={500} aria-label={'Add ' + scope + ' priority to queue'} placeholder="Add a priority"
           value={text} onChange={(e) => setText(e.target.value)} />
@@ -221,15 +225,16 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
       {all.length === 0 ? <p className="queue-empty">Add priorities in the order you want to do them.</p> : (
         <ol className="queue-list">
           {all.map((item, index) => {
+            const limit = topPriorityCount(data, scope)
             const links = queuePriorityLinks(data, scope, date, item)
             if (draft?.original?.id === item.id) return <li key={item.id} className="queue-item" data-priority-rank={index}>{editor}</li>
             return (
-              <li key={item.id} className={'queue-item' + (index < 3 ? ' is-top' : '') + (drag.dragging === item.id ? ' is-dragging' : '')}
+              <li key={item.id} className={'queue-item' + (index < limit ? ' is-top' : '') + (drag.dragging === item.id ? ' is-dragging' : '')}
                 data-priority-rank={index} data-priority-id={item.id}>
                 <div className="queue-item-main">
                   <button type="button" className="icon-btn priority-drag" aria-label={'Drag queued priority ' + (index + 1)}
                     onPointerDown={(e) => drag.start(e, item.id)}><GripIcon /></button>
-                  <span className="priority-num">{index + 1}</span>
+                  <PriorityRank index={index} />
                   <button type="button" className="check" aria-label={'Complete queued priority: ' + item.text}
                     onClick={() => updatePriorityQueue(scope, date, { type: 'complete', id: item.id })}></button>
                   <button type="button" className="item-text" onClick={() => setDraft({ original: item, text: item.text, goalId: item.goalId ?? '', placeIds: ownPlaces(item) })}>{item.text}</button>
@@ -237,13 +242,14 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
                     onClick={() => updatePriorityQueue(scope, date, { type: 'remove', id: item.id })}><CloseIcon /></button>
                 </div>
                 <div className="period-priority-meta queue-meta">
-                  {index < 3 && <span className="queue-top-badge">Top</span>}
-                  {links.goalId && goals.has(links.goalId) && <span className="period-priority-goal">{numberedText(data, links.goalId, goals.get(links.goalId)!.text)}</span>}
+                  {index < limit && <span className="queue-top-badge">Top</span>}
+                  {item.dumpId && <LinkedPriorityNumbers index={index} id={item.dumpId} />}
+                  {links.goalId && goals.has(links.goalId) && <span className="period-priority-goal">{item.dumpId !== links.goalId && <LinkedPriorityNumbers index={index} id={links.goalId} />}{goals.get(links.goalId)!.text}</span>}
                   <PlaceChips data={data} placeIds={links.places} />
                   <span className="queue-order">
-                    {index >= 3 && (
+                    {index >= limit && (
                       <button type="button" className="text-btn" aria-label={'Move queued priority ' + (index + 1) + ' to Top priorities'}
-                        onClick={() => updatePriorityQueue(scope, date, { type: 'swap', id: item.id, targetId: all[2]!.id })}>Top</button>
+                        onClick={() => updatePriorityQueue(scope, date, { type: 'swap', id: item.id, targetId: all[limit - 1]!.id })}>Top</button>
                     )}
                     <button type="button" className="icon-btn" aria-label={'Move queued priority ' + (index + 1) + ' up'} disabled={index === 0}
                       onClick={() => updatePriorityQueue(scope, date, { type: 'move', id: item.id, rank: index - 1 })}>↑</button>

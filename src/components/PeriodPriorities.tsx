@@ -1,16 +1,17 @@
+import { topPrioritySlots, topPriorityCount } from '../prioritySlots'
+import { LinkedPriorityNumbers, PriorityRank } from './PriorityRank'
 import { priorityPage, rankedPriorities } from '../completedPriorities'
 import { usePriorityDrag, PriorityToQueue } from './PriorityQueue'
 import { DonePriorities } from './DonePriorities'
 import { numberedText } from '../goalNumbers'
-import { GoalNumber } from './GoalNumber'
 import { useState } from 'react'
 import { allGoals } from '../capacity'
 import { haptic } from '../haptic'
-import { getPeriodPriorities, isoWeekKey, periodPriorityPlace, periodPriorityStorageKey, type PriorityScope, periodPriorityPlaces } from '../periodPriorities'
+import { isoWeekKey, periodPriorityPlace, periodPriorityStorageKey, type PriorityScope, periodPriorityPlaces } from '../periodPriorities'
 import { usePlanner } from '../PlannerContext'
 import { resolver, ownPlaces, placeFields } from '../places'
 import { addDays, formatDayLabel, formatMonthLabel, monthKey, uid, weekStartKey } from '../time'
-import type { GoalItem, PeriodPriority, PeriodPrioritySlots } from '../types'
+import type { GoalItem, PeriodPriority } from '../types'
 import { CloseIcon, GripIcon } from './Icons'
 import { PlaceMultiSelect, PlaceChips } from './Places'
 
@@ -31,10 +32,11 @@ function Panel({ scope, date }: {
   onTimebox?: (ids: string[]) => void
   timeboxBusy?: boolean
 }) {
-  const { data, changePeriodPriorities, completePeriodPriority, updatePriorityQueue } = usePlanner()
+  const { data, completePeriodPriority, updatePriorityQueue } = usePlanner()
   const drag = usePriorityDrag(scope, date)
   const [draft, setDraft] = useState<Draft | null>(null)
-  const slots = getPeriodPriorities(data, scope, date)
+  const slots = topPrioritySlots(data, scope, priorityPage(data, scope, date))
+  const limit = topPriorityCount(data, scope)
   const goals = allGoals(data)
   const heading = scope + '-top-priorities-heading'
   const week = weekStartKey(date)
@@ -58,13 +60,12 @@ function Panel({ scope, date }: {
   for (const [key, page] of Object.entries(data.months)) addGroup(formatMonthLabel(key), page.goals)
   for (const [key, page] of Object.entries(data.weeks)) addGroup('Week ' + isoWeekKey(key), page.goals)
 
-  const change = (fn: (current: PeriodPrioritySlots) => PeriodPrioritySlots) => changePeriodPriorities(scope, date, fn)
   const move = (from: number, to: number) => {
-    if (from === to || from < 0 || to < 0 || from > 2) return
+    if (from === to || from < 0 || to < 0 || from >= limit) return
     const first = slots[from]
     if (!first) return
-    if (to === 3) {
-      updatePriorityQueue(scope, date, { type: 'move', id: first.id, rank: 3 })
+    if (to === limit) {
+      updatePriorityQueue(scope, date, { type: 'move', id: first.id, rank: limit })
     } else if (slots[to]) {
       updatePriorityQueue(scope, date, { type: 'swap', id: first.id, targetId: slots[to]!.id })
     }
@@ -75,20 +76,23 @@ function Panel({ scope, date }: {
   }
   const save = () => {
     if (!draft) return
-    const currentDraft = draft
-    change((current) => {
-      const next = [...current] as PeriodPrioritySlots
-      const previous = current[currentDraft.index]
-      const text = currentDraft.text.trim()
-      next[currentDraft.index] = text ? {
-        id: previous?.id ?? uid(),
-        text,
-        done: previous?.done ?? false,
-        ...(currentDraft.goalId ? { goalId: currentDraft.goalId } : {}),
-        ...placeFields(currentDraft.placeIds.filter((id) => resolver(data).valid(id))),
-      } : null
-      return next
-    })
+    const previous = rankedPriorities(priorityPage(data, scope, date))[draft.index]
+    const text = draft.text.trim()
+    if (text) {
+      updatePriorityQueue(scope, date, {
+        type: 'save',
+        item: {
+          id: previous?.id ?? uid(),
+          text,
+          done: previous?.done ?? false,
+          ...(previous?.dumpId ? { dumpId: previous.dumpId } : {}),
+          ...(draft.goalId ? { goalId: draft.goalId } : {}),
+          ...placeFields(draft.placeIds.filter((id) => resolver(data).valid(id))),
+        },
+      })
+    } else if (previous) {
+      updatePriorityQueue(scope, date, { type: 'remove', id: previous.id })
+    }
     setDraft(null)
   }
   return (
@@ -98,7 +102,7 @@ function Panel({ scope, date }: {
         <h2 id={heading}>Top priorities</h2>
       </div>
       <p className="panel-lead">
-        Choose the three things that would make this {scope} feel finished.
+        {limit === 3 ? 'Choose the three things' : 'Choose the ' + limit + (limit === 1 ? ' thing' : ' things')} that would make this {scope} feel finished.
         {' '}<span className="period-priority-date">{scope === 'week' ? formatDayLabel(week) + ' – ' + formatDayLabel(addDays(week, 6)) : formatMonthLabel(month)}</span>
       </p>
       <ol className="priority-list">
@@ -138,7 +142,7 @@ function Panel({ scope, date }: {
           ) : null
           return (
             <li key={index} className={'priority-slot' + (priority?.done ? ' done' : '')} data-period-slot={index} data-priority-rank={priority ? index : undefined}>
-              <span className="priority-num">{index + 1}</span>
+              <PriorityRank index={index} />
               {priority ? (
                 <>
                   <button type="button" className="check" aria-pressed={priority.done}
@@ -151,7 +155,7 @@ function Panel({ scope, date }: {
                   {editor}
                   {!editing && (linked || place) ? (
                     <div className="period-priority-meta">
-                      {linked ? <span className="period-priority-goal" title={'Linked goal: ' + linked.text}>↳ <GoalNumber id={linked.id} />{linked.text}</span> : null}
+                      {linked ? <span className="period-priority-goal" title={'Linked goal: ' + linked.text}>↳ <LinkedPriorityNumbers index={index} id={linked.id} />{linked.text}</span> : null}
                       <PlaceChips data={data} placeIds={priority ? periodPriorityPlaces(data, priority) : []} />
                     </div>
                   ) : null}
@@ -173,7 +177,7 @@ function Panel({ scope, date }: {
                       <PriorityToQueue scope={scope} date={date} item={priority} index={index} />
                       <button type="button" className="icon-btn" aria-label={'Clear ' + scope + ' priority ' + (index + 1)}
                         onClick={() => {
-                          change((current) => current.map((p, i) => i === index ? null : p) as PeriodPrioritySlots)
+                          updatePriorityQueue(scope, date, { type: 'remove', id: priority.id })
                           haptic()
                         }}><CloseIcon /></button>
                     </div>
@@ -198,7 +202,7 @@ export function PeriodPriorityStats() {
       <div className="panel-head"><h2 id="period-priority-stats-heading">Top priorities completed</h2></div>
       <div className="period-priority-stats-grid">
         {(['week', 'month'] as const).map((scope) => {
-          const items: PeriodPriority[] = [...getPeriodPriorities(data, scope, date).filter((p): p is PeriodPriority => p !== null), ...((scope === 'week' ? data.weeks[weekStartKey(date)] : data.months[monthKey(date)])?.donePriorities ?? [])]
+          const items: PeriodPriority[] = [...topPrioritySlots(data, scope, priorityPage(data, scope, date)).filter((p): p is PeriodPriority => p !== null), ...((scope === 'week' ? data.weeks[weekStartKey(date)] : data.months[monthKey(date)])?.donePriorities ?? [])]
           const done = items.filter((p) => p.done).length
           const percent = items.length ? Math.round(done / items.length * 100) : 0
           return (

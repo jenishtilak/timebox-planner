@@ -1,3 +1,4 @@
+import { isPastTime } from './capacityTime'
 import { plainBlocks } from './places'
 import { addDays, canPlace, getDay, parseDateKey, todayKey, uid, weekStartKey } from './time'
 import type { DayPlanDraft, PlannerData, RecurringBox, TimeBlock } from './types'
@@ -142,6 +143,7 @@ export function fitPlanBlocks(
     const startMinutes = Math.round(block.startMinutes / 30) * 30
     const candidate = { startMinutes, durationMinutes }
     if (
+      isPastTime(date, startMinutes) ||
       startMinutes < data.settings.dayStartMinutes ||
       startMinutes + durationMinutes > data.settings.dayEndMinutes ||
       !canPlace(plainBlocks(placed), candidate)
