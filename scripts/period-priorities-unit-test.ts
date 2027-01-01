@@ -55,8 +55,10 @@ assert.equal(periodPriorityPlace(data, monthly[0]!), 'home')
 
 const migratePriority = (slots: PeriodPrioritySlots): PeriodPrioritySlots =>
   slots.map((p) => p?.placeId ? { ...p, placeIds: [p.placeId] } : p) as PeriodPrioritySlots
-const migratedWeekly = migratePriority(weekly)
-const migratedMonthly = migratePriority(monthly)
+const migratedWeekly = migratePriority(structuredClone(weekly))
+const migratedMonthly = migratePriority(structuredClone(monthly))
+for (const p of [...migratedWeekly, ...migratedMonthly]) if (p) p.hierarchyMigrated = true
+migratedWeekly[0] = { ...migratedWeekly[0]!, parent: { scope: 'month', key: '2027-01', id: 'm1' } }
 const savedWeekly: PeriodPrioritySlots = [migratedWeekly[0]!, migratedWeekly[2]!, null]
 const savedMonthly: PeriodPrioritySlots = [migratedMonthly[0]!, null, null]
 const saved = sanitizePlanner(JSON.parse(JSON.stringify(data)))!

@@ -1,3 +1,6 @@
+import { AiTweakChat } from './AiTweakChat'
+import { groupItems, ungroup } from '../aiTweak'
+import { addDays, todayKey } from '../time'
 import { useRef, useState } from 'react'
 import { suggestHabitPlan, type HabitPlanItem } from '../aiHabitPlan'
 import { resolver } from '../places'
@@ -12,6 +15,7 @@ export function HabitPlanSheet({ items: initial, onClose }: { items: HabitPlanIt
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const request = useRef(0)
+  const [revision, setRevision] = useState(0)
   const included = items.filter((i) => i.include && (i.habitId || suggestNew))
   const invalid = included.some((i) => !i.name.trim())
   const update = (key: string, patch: Partial<HabitPlanItem>) => setItems((list) => list.map((i) => i.key === key ? { ...i, ...patch } : i))
@@ -20,6 +24,7 @@ export function HabitPlanSheet({ items: initial, onClose }: { items: HabitPlanIt
 
   async function toggleNew(on: boolean) {
     const id = ++request.current
+    setRevision((r) => r + 1)
     setSuggestNew(on)
     setError('')
     if (!on) {
@@ -44,7 +49,7 @@ export function HabitPlanSheet({ items: initial, onClose }: { items: HabitPlanIt
   const renderItem = (item: HabitPlanItem, index: number) => {
             const existing = item.habitId ? data.habits.find((h) => h.id === item.habitId) : undefined
             return (
-                <section key={item.key} className={'habit-plan-item' + (item.include ? '' : ' off')}>
+                <section key={item.key} data-tweak-ref={'habits:' + item.key} className={'habit-plan-item' + (item.include ? '' : ' off')}>
                 <label className="habit-plan-head">
                   <input type="checkbox" checked={item.include} aria-label={'Include habit ' + (item.name || index + 1)} onChange={() => update(item.key, { include: !item.include })} />
                   <span className="habit-badge">{item.habitId ? 'Change existing habit' : 'New habit'}</span>
@@ -94,12 +99,26 @@ export function HabitPlanSheet({ items: initial, onClose }: { items: HabitPlanIt
           ) : null}
         </div>
         {error ? <p className="form-error" role="alert">{error}</p> : null}
-        <div className="sheet-actions">
-          <button type="button" className="ghost-btn" onClick={onClose}>Cancel</button>
-          <button type="button" className="primary-btn" disabled={loading || included.length === 0 || invalid} onClick={() => { applyHabitPlan(items.filter((i) => i.habitId || suggestNew)); onClose() }}>
-            Apply {included.length} habit{included.length === 1 ? '' : 's'}
-          </button>
-        </div>
+        <AiTweakChat
+key={revision}
+value={items}
+groups={['habits']}
+encode={(list) => groupItems('habits', list)}
+decode={(list) => ungroup<HabitPlanItem>('habits', list)}
+context={() => ({
+  kind: 'habits', data, allowed: { habitDays: Array.from({ length: 7 }, (_, i) => addDays(todayKey(), i)) },
+  extra: { existingHabits: data.habits.map((h) => ({ id: h.id, name: h.name })) },
+})}
+onChange={(next) => {
+  setItems(next)
+  if (next.some((i) => !i.habitId)) setSuggestNew(true)
+}}
+onApply={() => { applyHabitPlan(items.filter((i) => i.habitId || suggestNew)); onClose() }}
+onDiscard={onClose}
+disabled={loading}
+applyDisabled={loading || included.length === 0 || invalid}
+applyLabel={'Apply ' + included.length + ' habit' + (included.length === 1 ? '' : 's')}
+/>
       </div>
     </div>
   )

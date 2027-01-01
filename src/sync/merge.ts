@@ -1,3 +1,4 @@
+import { migratePriorityHierarchy } from '../priorityHierarchy'
 import { mergePrioritySlots } from '../prioritySlots'
 import { mergePriorityQueues, normalizePriorityPlanner } from '../completedPriorities'
 import { mergePeriodPriorities } from '../periodPriorities'
@@ -275,7 +276,7 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
       : local.recurring,
   }
   const migrated = migratePlaces(normalizePriorityPlanner(result))
-  if (places) return withTravel(migrated)
+  if (places) return migratePriorityHierarchy(withTravel(migrated))
   // Preserve derived legacy blocks only if there is no place book on either side.
-  return migrated
+  return migratePriorityHierarchy(migrated)
 }

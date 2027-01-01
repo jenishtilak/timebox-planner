@@ -1,4 +1,5 @@
-import { addDays, emptyDay, getDay, uid } from './time'
+import { addDays, emptyDay, getDay, uid, weekStartKey } from './time'
+import { effectiveGoalId } from './priorityHierarchy'
 import type { DayPage, PlannerData, PriorityItem } from './types'
 
 export function withDay(data: PlannerData, date: string, update: (day: DayPage) => DayPage): PlannerData {
@@ -49,7 +50,19 @@ export function carryUnfinished(data: PlannerData, fromDate: string): { data: Pl
     if (alreadyPriority) continue
     const emptyIndex = next.priorities.findIndex((slot) => slot === null)
     if (emptyIndex >= 0) {
-      const moved: PriorityItem = { id: uid(), text: priority.text, done: false }
+      const moved: PriorityItem = {
+        ...priority,
+        id: uid(),
+        text: priority.text,
+        done: false,
+        hierarchyMigrated: true,
+      }
+      delete moved.dumpId
+      if (moved.parent && (moved.parent.scope !== 'week' || moved.parent.key !== weekStartKey(toDate))) {
+        const goal = effectiveGoalId(data, { scope: 'day', key: fromDate, item: priority, rank: 0 })
+        delete moved.parent
+        if (goal && moved.goalMode !== 'none') { moved.goalId = goal; moved.goalMode = 'own' }
+      }
       next.priorities[emptyIndex] = moved
       copied += 1
     } else if (key && !seen.has(key)) {

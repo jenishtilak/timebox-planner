@@ -1,3 +1,8 @@
+import { AiTweakChat } from './AiTweakChat'
+import { groupItems, ungroup } from '../aiTweak'
+import { monthWeeks, periodDays } from '../aiTimebox'
+import { isSkipDay } from '../skipDays'
+import { parseDateKey } from '../time'
 import { nextChildNumbers } from '../goalNumbers'
 import { GoalNumber } from './GoalNumber'
 import { PlaceChip, PlaceMultiSelect, PlaceChips } from './Places'
@@ -84,7 +89,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
                     .map((item) => {
                       const category = data.categories.find((entry) => entry.id === item.categoryId)
                       return (
-                        <li key={item.key} className={item.include ? 'preview-subgoal' : 'preview-subgoal off'}>
+                        <li key={item.key} data-tweak-ref={'subGoals:' + item.key} className={item.include ? 'preview-subgoal' : 'preview-subgoal off'}>
                           <label className="preview-check">
                             <input
                               type="checkbox"
@@ -148,7 +153,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
                   {proposal.blocks
                     .filter((block) => block.date === date)
                     .map((block) => (
-                      <li key={block.key} className={(block.include ? 'preview-block' : 'preview-block off') + (block.habitId ? ' habit-preview' : '')}>
+                      <li key={block.key} data-tweak-ref={'blocks:' + block.key} className={(block.include ? 'preview-block' : 'preview-block off') + (block.habitId ? ' habit-preview' : '')}>
                         <label className="preview-check">
                           <input
                             type="checkbox"
@@ -229,19 +234,25 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
         ) : null}
 
         {capacityIssues.map((issue) => <p key={issue} className="capacity-warning" role="alert">{issue}</p>)}
-        <div className="sheet-actions">
-          <button type="button" className="ghost-btn" onClick={onBack}>
-            Back
-          </button>
-          <button
-            type="button"
-            className="primary-btn"
-            disabled={includedBlocks.length + habitIncluded.length + includedSubs.length === 0 || capacityIssues.length > 0}
-            onClick={onApply}
-          >
-            Apply
-          </button>
-        </div>
+        <AiTweakChat
+value={proposal}
+groups={['blocks', 'subGoals']}
+encode={(p) => [...groupItems('blocks', p.blocks), ...groupItems('subGoals', p.subGoals)]}
+decode={(items, p) => ({ ...p, blocks: ungroup<TimeboxProposal['blocks'][number]>('blocks', items), subGoals: ungroup<TimeboxProposal['subGoals'][number]>('subGoals', items) })}
+context={() => {
+  const days = periodDays(proposal.level, proposal.anchor).filter((d) => !isSkipDay(data, d) && !options.skipWeekdays.includes(parseDateKey(d).getDay()))
+  return {
+    kind: 'timebox', data, options, level: proposal.level,
+    allowed: { blocks: days, subGoals: proposal.level === 'month' ? monthWeeks(proposal.anchor).map((w) => w.weekStart) : [], subGoalDays: days },
+    extra: { planningNotes: options.notes },
+  }
+}}
+onChange={onChange}
+onApply={onApply}
+onDiscard={onCancel}
+onBack={onBack}
+applyDisabled={includedBlocks.length + habitIncluded.length + includedSubs.length === 0 || capacityIssues.length > 0}
+/>
       </div>
     </div>
   )

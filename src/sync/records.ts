@@ -1,3 +1,4 @@
+import { migratePriorityHierarchy } from '../priorityHierarchy'
 import { sanitizeTrips } from '../trips'
 import { sanitizePlaces } from '../places'
 import { sanitizePlanner } from '../storage'
@@ -110,7 +111,7 @@ function shell(data?: Partial<PlannerData>): PlannerData {
 }
 
 function sanitized(partial: Partial<PlannerData>): PlannerData | null {
-  return sanitizePlanner(shell(partial))
+  return sanitizePlanner(shell(partial), false)
 }
 
 export function applyRecord(data: PlannerData, record: SyncRecord): PlannerData {
@@ -225,7 +226,7 @@ export function plannerFromRecords(records: SyncRecord[], localProxy: string): {
     present.add(record.key)
     data = applyRecord(data, record)
   }
-  data = { ...data, settings: { ...data.settings, nvidiaProxyUrl: localProxy } }
+  data = migratePriorityHierarchy({ ...data, settings: { ...data.settings, nvidiaProxyUrl: localProxy } })
   return { data, present }
 }
 

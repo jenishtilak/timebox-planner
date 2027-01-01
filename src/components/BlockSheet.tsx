@@ -1,3 +1,7 @@
+import { priorityGoal } from '../priorityHierarchy'
+import '../hierarchy.css'
+import { goalCatalog, timeboxGoalOptions } from '../priorityHierarchy'
+import { blockGoalId, numberedText } from '../goalNumbers'
 import { BlockGoalNumber } from './GoalNumber'
 import { QuickTravel } from './TravelView'
 import { PlaceSelect, blockPlaceOnDay } from './Places'
@@ -8,6 +12,15 @@ import { usePlanner } from '../PlannerContext'
 import { BLOCK_COLORS, SLOT_MINUTES, formatMinutes, slotCount, slotToMinutes } from '../time'
 import type { BlockColor } from '../types'
 
+function inheritedBlockGoal(data: import('../types').PlannerData, date: string, block: import('../types').TimeBlock): string {
+  if (block.sourceKind === 'priority' && block.sourceId) {
+    const page = data.days[date]
+    const p = page ? [...page.priorities, ...(page.priorityQueue ?? []), ...(page.donePriorities ?? [])].find((x) => x?.id === block.sourceId) : undefined
+    if (p) return priorityGoal(data, 'day', date, p) ?? ''
+  }
+  return blockGoalId(data, block, date) ?? ''
+}
+
 type Props = {
   blockId: string
   onClose: () => void
@@ -15,7 +28,7 @@ type Props = {
 }
 
 export function BlockSheet({ blockId, onClose, onFocus }: Props) {
-  const { data, day, updateBlock, deleteBlock, toggleBlock } = usePlanner()
+  const { data, day, view, updateBlock, deleteBlock, toggleBlock } = usePlanner()
   const block = day.blocks.find((item) => item.id === blockId)
   const [title, setTitle] = useState(block?.title ?? '')
   const [color, setColor] = useState<BlockColor>(block?.color ?? 'sage')
@@ -24,6 +37,9 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
   const [priority, setPriority] = useState(block?.priority ?? false)
   const [categoryId, setCategoryId] = useState(block?.categoryId ?? '')
   const [placeId, setPlaceId] = useState(block?.placeId ?? '')
+  const [initialGoal] = useState(() => block ? (block.goalId ?? inheritedBlockGoal(data, day.date, block)) : '')
+  const [goalId, setGoalId] = useState(initialGoal)
+  const [allBlockGoals, setAllBlockGoals] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [addingTravel, setAddingTravel] = useState(false)
   const quickTravel = (
@@ -79,6 +95,7 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
       durationMinutes,
       priority,
       categoryId: categoryId || undefined,
+      ...(goalId !== initialGoal ? { goalId: goalId || undefined } : {}),
       ...(placeId !== (block.placeId ?? '') ? { placeId: placeId || undefined } : {}),
     })
     if (!saved) {
@@ -123,6 +140,24 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
             </select>
           </label>
         </div>
+        {!block.habitId && (
+          <div className="hierarchy-field">
+            <label className="field">
+              <span>Linked goal</span>
+              <select aria-label="Time box goal" value={goalId} onChange={(e) => setGoalId(e.target.value)}>
+                <option value="">No linked goal</option>
+                {(() => {
+                  const options = timeboxGoalOptions(data, day.date, view === 'week' ? 'week' : 'day', allBlockGoals)
+                  const current = goalCatalog(data).get(goalId)
+                  if (current && !options.some((g) => g.id === current.id)) options.unshift(current)
+                  return options.map((g) => <option key={g.id} value={g.id}>{numberedText(data, g.id, g.text)}</option>)
+                })()}
+                {goalId && !goalCatalog(data).has(goalId) && <option value={goalId}>Linked item</option>}
+              </select>
+            </label>
+            <label className="hierarchy-show-all"><input type="checkbox" checked={allBlockGoals} onChange={(e) => setAllBlockGoals(e.target.checked)} />Show all goals</label>
+          </div>
+        )}
         <label className="field">
           <span>Category</span>
           <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>

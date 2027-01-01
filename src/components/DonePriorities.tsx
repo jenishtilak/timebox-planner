@@ -1,3 +1,4 @@
+import { PriorityHierarchyInfo } from './PriorityHierarchy'
 import { priorityPage, type PriorityScopeAll } from '../completedPriorities'
 import { usePlanner } from '../PlannerContext'
 import { haptic } from '../haptic'
@@ -24,9 +25,10 @@ export function DonePriorities({ scope, date }: { scope: PriorityScopeAll; date:
                 <button type="button" className="check" aria-pressed="true"
                   aria-label={'Mark ' + p.text + ' not done'}
                   onClick={() => { reopenPriority(scope, date, p.id); haptic() }}>✓</button>
-                <span className="done-priority-text"><span>{p.text}</span>
+                <div className="done-priority-text"><span>{p.text}</span>
+                  <PriorityHierarchyInfo scope={scope} date={date} item={p} compact />
                   <small>{p.doneAt ? <time dateTime={new Date(p.doneAt).toISOString()}>{doneTime(p.doneAt)}</time> : doneTime()}</small>
-                </span>
+                </div>
               </li>
             ))}
           </ul>

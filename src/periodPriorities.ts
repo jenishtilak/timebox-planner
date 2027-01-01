@@ -1,3 +1,4 @@
+import { sanitizeHierarchyFields as hierarchyFields } from './priorityHierarchy'
 import { ownPlaces, placeFields, resolver, type MultiPlaceItem } from './places'
 import { addDays, getMonth, getWeek, monthKey, parseDateKey, uid, weekStartKey } from './time'
 import type { DonePriority, PeriodPriority, PeriodPrioritySlots, PlannerData } from './types'
@@ -35,6 +36,8 @@ export function sanitizePeriodPriorities(value: unknown): PeriodPrioritySlots {
       text,
       done: row.done === true,
       ...(typeof row.goalId === 'string' && row.goalId ? { goalId: row.goalId } : {}),
+      ...(typeof row.dumpId === 'string' && row.dumpId ? { dumpId: row.dumpId } : {}),
+      ...hierarchyFields(row),
       ...placeFields(ownPlaces(row as MultiPlaceItem)),
     }
   }) as PeriodPrioritySlots

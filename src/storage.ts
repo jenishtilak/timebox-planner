@@ -1,3 +1,4 @@
+import { sanitizeHierarchyFields, migratePriorityHierarchy } from './priorityHierarchy'
 import { sanitizePrioritySlots } from './prioritySlots'
 import { archiveCompletedPriorities } from './completedPriorities'
 import { completionFields, sanitizeStoredPriorities } from './periodPriorities'
@@ -127,6 +128,7 @@ function sanitizePriority(value: unknown): PriorityItem | null {
   }
   if (typeof row.dumpId === 'string') item.dumpId = row.dumpId
   if (typeof row.goalId === 'string' && row.goalId) item.goalId = row.goalId
+  Object.assign(item, sanitizeHierarchyFields(row))
   Object.assign(item, placeFields(ownPlaces(row as { placeId?: string; placeIds?: string[] })))
   return item
 }
@@ -427,7 +429,7 @@ function sanitizeSettings(value: unknown): Settings {
   }
 }
 
-export function sanitizePlanner(value: unknown): PlannerData | null {
+export function sanitizePlanner(value: unknown, migrateHierarchy = true): PlannerData | null {
   if (!value || typeof value !== 'object') return null
   const row = value as Record<string, unknown>
   if (row.version !== 1 || !row.days || typeof row.days !== 'object') return null
@@ -436,7 +438,7 @@ export function sanitizePlanner(value: unknown): PlannerData | null {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
     days[date] = sanitizeDay(date, page)
   }
-  return migratePlaces({
+  const result = migratePlaces({
     version: 1,
     ...(sanitizeGoalNumbers(row.goalNumbers) ? { goalNumbers: sanitizeGoalNumbers(row.goalNumbers)! } : {}),
     settings: sanitizeSettings(row.settings),
@@ -451,6 +453,7 @@ export function sanitizePlanner(value: unknown): PlannerData | null {
     ...(sanitizePlaces(row.places) ? { places: sanitizePlaces(row.places) } : {}),
     ...(sanitizeTrips(row.trips) ? { trips: sanitizeTrips(row.trips) } : {}),
   })
+  return migrateHierarchy ? migratePriorityHierarchy(result) : result
 }
 
 const KEY_STORE = 'timebox-planner-nvidia-key'

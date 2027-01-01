@@ -1,3 +1,6 @@
+import { PriorityHierarchyInfo, HierarchyDialog } from './PriorityHierarchy'
+import { uid } from '../time'
+import { initialLinks, savedLinks, LinkFields, type LinkDraft } from './HierarchyPickers'
 import { topPrioritySlots, topPriorityCount } from '../prioritySlots'
 import { LinkedPriorityNumbers, PriorityRank } from './PriorityRank'
 import { TopPriorityMove, queuePriorityLinks } from './PriorityQueue'
@@ -17,7 +20,10 @@ type Props = {
 }
 
 export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
-  const { data, day, setPriorityText, togglePriority, clearPriority, placeOnTimeline } = usePlanner()
+  const { data, day, setPriorityText, togglePriority, clearPriority, placeOnTimeline, updatePriorityQueue } = usePlanner()
+  const [newLinks, setNewLinks] = useState<LinkDraft>({ parent: '', goalId: '', mode: 'none' })
+  const [newIndex, setNewIndex] = useState<number | null>(null)
+  const [newText, setNewText] = useState('')
   const [editing, setEditing] = useState<number | null>(null)
   const [draft, setDraft] = useState('')
 
@@ -75,10 +81,11 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
                     <LinkedPriorityNumbers index={index} id={priority.dumpId} />{priority.text}
                   </button>
                 )}
+                <PriorityHierarchyInfo scope="day" date={day.date} item={priority} />
                 {(() => {
                   const links = queuePriorityLinks(data, 'day', day.date, priority)
                   const goal = links.goalId ? allGoals(data).get(links.goalId) : undefined
-                  return links.places.length || goal ? <div className="priority-place period-priority-meta">{goal && <span className="period-priority-goal">↳ {goal.id !== priority.dumpId && <LinkedPriorityNumbers index={index} id={goal.id} />}{goal.text}</span>}<PlaceChips data={data} placeIds={links.places} /></div> : null
+                  return links.places.length || (goal && !priority.parent) ? <div className="priority-place period-priority-meta">{goal && !priority.parent && <span className="period-priority-goal">↳ {goal.id !== priority.dumpId && <LinkedPriorityNumbers index={index} id={goal.id} />}{goal.text}</span>}<PlaceChips data={data} placeIds={links.places} /></div> : null
                 })()}
                 <TopPriorityMove scope="day" date={day.date} item={priority} index={index} />
                 <div className="item-actions compact">
@@ -145,14 +152,34 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
                 }}
               />
             ) : (
-              <button type="button" className="priority-empty" onClick={() => begin(index, '')}>
-                Add priority {index + 1}, or drop a brain-dump item here
-              </button>
+              <div className="hierarchy-info">
+                <button type="button" className="priority-empty" onClick={() => begin(index, '')}>
+                  Add priority {index + 1}, or drop a brain-dump item here
+                </button>
+                <button type="button" className="text-btn" onClick={() => { setNewLinks(initialLinks(data, 'day', day.date)); setNewIndex(index); setNewText('') }}>Choose parent or goal</button>
+              </div>
             )}
           </li>
         ))}
       </ol>
       <DonePriorities scope="day" date={day.date} />
+      {newIndex !== null && (
+        <HierarchyDialog title="Add daily priority" onClose={() => setNewIndex(null)}>
+          <form className="hierarchy-form" onSubmit={(e) => {
+            e.preventDefault()
+            if (!newText.trim()) return
+            updatePriorityQueue('day', day.date, { type: 'save', item: { id: uid(), text: newText.trim(), done: false, ...savedLinks(data, newLinks) } })
+            setNewIndex(null)
+          }}>
+            <label>Priority<input className="inline-edit" autoFocus required maxLength={500} aria-label="New daily priority" value={newText} onChange={(e) => setNewText(e.target.value)} /></label>
+            <LinkFields scope="day" date={day.date} value={newLinks} onChange={setNewLinks} goalLabel="Linked goal for new daily priority" onGoalText={(t) => setNewText((current) => current.trim() ? current : t)} />
+            <div className="sheet-actions">
+              <button type="button" className="ghost-btn" onClick={() => setNewIndex(null)}>Cancel</button>
+              <button type="submit" className="primary-btn" disabled={!newText.trim()}>Save</button>
+            </div>
+          </form>
+        </HierarchyDialog>
+      )}
     </section>
   )
 }

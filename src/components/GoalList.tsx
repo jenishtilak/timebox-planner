@@ -1,3 +1,4 @@
+import { GoalProgressBadge } from './PriorityHierarchy'
 import { numberedText } from '../goalNumbers'
 import { GoalNumber } from './GoalNumber'
 import { useAiSelection } from './PlannerMenu'
@@ -8,7 +9,6 @@ import { haptic } from '../haptic'
 import { goalChipCounts } from '../analytics'
 import { usePlanner } from '../PlannerContext'
 import { goalHours } from '../goalHours'
-import { subGoalProgress } from '../aiBreakdown'
 import type { GoalItem, GoalPriority } from '../types'
 import { CloseIcon } from './Icons'
 import { hoursFromMinutes, todayKey } from '../time'
@@ -230,14 +230,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                       })}
                     </select>
                   </label>
-                  {(() => {
-                    const progress = subGoalProgress(data, goal.id)
-                    return progress ? (
-                      <span className="goal-hours subgoal-progress">
-                        {progress.done}/{progress.total} sub-goals done
-                      </span>
-                    ) : null
-                  })()}
+                  <GoalProgressBadge goalId={goal.id} />
                   {resolver(data).goalPlace(goal.id) ? <PlaceChips data={data} placeIds={resolver(data).goalPlaces(goal.id)} /> : null}
                   {goal.estimatedHours ? <span className="goal-hours">~{goal.estimatedHours}h estimated</span> : null}
                   {goalTime && goalTime.scheduled > 0 ? (

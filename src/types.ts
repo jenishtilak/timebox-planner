@@ -58,6 +58,10 @@ export type DumpItem = {
 }
 
 export type PriorityItem = {
+  parent?: import('./priorityHierarchy').PriorityRef
+  /** Inherit follows the parent priority's goal; own and none are explicit choices. */
+  goalMode?: 'inherit' | 'own' | 'none'
+  hierarchyMigrated?: boolean
   id: string
   text: string
   done: boolean

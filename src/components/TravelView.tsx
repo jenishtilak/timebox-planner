@@ -1,3 +1,5 @@
+import { AiTweakChat } from './AiTweakChat'
+import { groupItems, ungroup } from '../aiTweak'
 import { TripSkipWarning } from './SkipDays'
 import { PlaceChip, TravelPlaceField } from './Places'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -348,7 +350,7 @@ export function TravelView() {
                     <h3>{formatDayLabel(d)}</h3>
                     <ul className="trip-list">
                       {items.map((i) => (
-                        <li key={i.id} className={'trip-item kind-' + i.kind}>
+                        <li key={i.id} data-tweak-ref={'itinerary:' + i.id} className={'trip-item kind-' + i.kind}>
                           <label className="trip-check">
                             <input type="checkbox" aria-label={'Include ' + i.title + ' on ' + d} checked={!excluded.has(i.id)} onChange={() => toggle(i.id)} />
                             <span className="trip-item-body">
@@ -367,7 +369,7 @@ export function TravelView() {
                 {plan.prep.length === 0 ? <p className="fine-print">No preparation tasks.</p> : null}
                 <ul className="trip-list">
                   {plan.prep.map((p) => (
-                    <li key={p.id} className="trip-prep">
+                    <li key={p.id} data-tweak-ref={'prep:' + p.id} className="trip-prep">
                       <label className="trip-check">
                         <input type="checkbox" checked={!excluded.has(p.id)} onChange={() => toggle(p.id)} />
                         <span className="trip-item-body"><strong>{p.title}</strong><small>{formatDayLabel(p.date)}</small></span>
@@ -387,15 +389,54 @@ export function TravelView() {
                 <h3>Packing checklist</h3>
                 <ul className="trip-list trip-packing">
                   {plan.packing.map((p) => (
-                    <li key={p.id}><label className="trip-check"><input type="checkbox" checked={!excluded.has(p.id)} onChange={() => toggle(p.id)} /><span>{p.text}</span></label></li>
+                    <li key={p.id} data-tweak-ref={'packing:' + p.id}><label className="trip-check"><input type="checkbox" checked={!excluded.has(p.id)} onChange={() => toggle(p.id)} /><span>{p.text}</span></label></li>
                   ))}
                 </ul>
               </section>
               {error ? <p className="form-error" role="alert">{error}</p> : null}
-              <div className="sheet-actions trip-preview-actions">
-                <button type="button" className="ghost-btn" onClick={() => setPreview(null)}>Cancel</button>
-                <button type="button" className="primary-btn" onClick={applyPreview}>Apply trip plan</button>
-              </div>
+              <AiTweakChat
+key={preview.tripId}
+value={{ plan, excluded: [...excluded] }}
+groups={['itinerary', 'prep', 'packing']}
+encode={(v) => [
+  ...groupItems('itinerary', v.plan.itinerary, 'id'),
+  ...groupItems('prep', v.plan.prep, 'id'),
+  ...groupItems('packing', v.plan.packing, 'id'),
+].map((i) => ({ ...i, value: { ...i.value, include: !v.excluded.includes(String(i.value.id)) } }))}
+decode={(list) => {
+  const excludedIds = list.filter((i) => i.value.include === false).map((i) => String(i.value.id))
+  const clean = list.map((i) => {
+    const value = { ...i.value }
+    delete value.include
+    return { ...i, value }
+  })
+  return {
+    plan: {
+      itinerary: ungroup<TripPlan['itinerary'][number]>('itinerary', clean),
+      prep: ungroup<TripPlan['prep'][number]>('prep', clean),
+      packing: ungroup<TripPlan['packing'][number]>('packing', clean),
+    },
+    excluded: excludedIds,
+  }
+}}
+context={() => {
+  const prep: string[] = []
+  for (let d = todayKey(); d <= trip.startDate && prep.length < 31; d = addDays(d, 1)) {
+    if (!data.settings.skipDays?.[d]) prep.push(d)
+  }
+  return {
+    kind: 'travel', data, trip,
+    allowed: { itinerary: tripDates(trip).filter((d) => d >= todayKey() && !data.settings.skipDays?.[d]), prep },
+  }
+}}
+onChange={(v) => {
+  setPreview({ ...preview, plan: v.plan })
+  setExcluded(new Set(v.excluded))
+}}
+onApply={applyPreview}
+onDiscard={() => setPreview(null)}
+applyLabel="Apply trip plan"
+/>
             </div>
           </div>
         )

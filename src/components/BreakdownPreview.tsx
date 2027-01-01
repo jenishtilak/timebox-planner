@@ -1,3 +1,6 @@
+import { AiTweakChat } from './AiTweakChat'
+import { groupItems, ungroup } from '../aiTweak'
+import { recentChat } from '../chatContext'
 import { nextChildNumbers } from '../goalNumbers'
 import { GoalNumber } from './GoalNumber'
 import { PlaceMultiSelect, PlaceChips } from './Places'
@@ -64,7 +67,7 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
         {resolver(data).goalPlace(draft.parent.id) ? <p><PlaceChips data={data} placeIds={resolver(data).goalPlaces(draft.parent.id)} /></p> : null}
         <ol className="breakdown-list">
           {items.map((item, index) => (
-            <li key={item.key} className={item.include ? 'breakdown-item' : 'breakdown-item off'}>
+            <li key={item.key} data-tweak-ref={'breakdown:' + item.key} className={item.include ? 'breakdown-item' : 'breakdown-item off'}>
               <div className="breakdown-row">
                 <label className="preview-check">
                   <input type="checkbox" checked={item.include} aria-label={'Include ' + item.text} onChange={() => update(item.key, { include: !item.include })} />
@@ -137,14 +140,26 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
         <p className="fine-print">
           Priority {draft.parent.priority ?? 'medium'} and category are inherited from the parent goal. Estimated hours guide AI timeboxing.
         </p>
-        <div className="sheet-actions">
-          <button type="button" className="ghost-btn" onClick={onCancel}>
-            Cancel
-          </button>
-          <button type="button" className="primary-btn" disabled={included.length === 0} onClick={() => onApply({ ...draft, items, destination })}>
-            Apply {included.length} sub-goal{included.length === 1 ? '' : 's'}
-          </button>
-        </div>
+        <AiTweakChat
+value={items}
+groups={['breakdown']}
+encode={(list) => groupItems('breakdown', list)}
+decode={(list) => ungroup<SubGoalDraft>('breakdown', list)}
+context={() => ({
+  kind: 'breakdown', data,
+  allowed: { breakdown: draft.scope === 'year' ? MONTHS.map((_, i) => year + '-' + String(i + 1).padStart(2, '0')) : draft.scope === 'month' ? weeks : [''] },
+  extra: {
+    parentGoal: { id: draft.parent.id, text: draft.parent.text, brief: draft.parent.brief, estimatedHours: draft.parent.estimatedHours },
+    goalChat: recentChat(draft.parent.chat ?? [], { maxMessages: 12, maxWords: 900, maxTokens: 1800 }),
+    breakdownScope: draft.scope, destination,
+  },
+})}
+onChange={setItems}
+onApply={() => onApply({ ...draft, items, destination })}
+onDiscard={onCancel}
+applyDisabled={included.length === 0}
+applyLabel={'Apply ' + included.length + ' sub-goal' + (included.length === 1 ? '' : 's')}
+/>
       </div>
     </div>
   )

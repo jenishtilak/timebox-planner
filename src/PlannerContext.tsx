@@ -1,3 +1,6 @@
+import { createPortal } from 'react-dom'
+import { descendantsOf } from './priorityHierarchy'
+import { childrenOf, deleteHierarchyPriority, findPriority, stampNewPriorities, migratePriorityHierarchy } from './priorityHierarchy'
 import { topPriorityCount } from './prioritySlots'
 import { completePriorityById as completeRankedPriority } from './completedPriorities'
 import { isPastTime } from './capacityTime'
@@ -168,6 +171,8 @@ type PlannerContextValue = {
   applySyncedData: (next: PlannerData) => void
   applyCloudGoalNumbers: (book: GoalNumberBook, uid: string) => void
   carryOver: () => number
+  pendingPriorityDelete: { scope: PriorityScopeAll; date: string; id: string } | null
+  resolvePriorityDelete: (choice: 'keep' | 'delete' | 'cancel') => void
 }
 
 const PlannerContext = createContext<PlannerContextValue | null>(null)
@@ -183,6 +188,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const dataRef = useRef(data)
   const dateRef = useRef(date)
   const undoRef = useRef(new PriorityUndo())
+  const [pendingPriorityDelete, setPendingPriorityDelete] = useState<{ scope: PriorityScopeAll; date: string; id: string } | null>(null)
 
   useEffect(() => {
     dataRef.current = data
@@ -190,7 +196,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [data, date])
 
   const commit = useCallback((next: PlannerData, incoming = false) => {
-    const prepared = withTravel(migratePlaces(normalizePriorityPlanner(incoming ? next : reconcileScheduledHabits(next, dataRef.current), dataRef.current)), dataRef.current)
+    const incomingMarked = incoming ? migratePriorityHierarchy(next) : stampNewPriorities(next, dataRef.current)
+    const prepared = withTravel(migratePlaces(normalizePriorityPlanner(incoming ? incomingMarked : reconcileScheduledHabits(incomingMarked, dataRef.current), dataRef.current)), dataRef.current)
     const synced = assignGoalNumbers(prepared, dataRef.current.goalNumbers)
     dataRef.current = synced
     setData(synced)
@@ -646,14 +653,18 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const existing = rankedPriorities(getDay(current, date))[index]
     const trimmed = text.trim()
     if (!trimmed) {
-      if (existing) commit(applyQueueAction(current, 'day', date, { type: 'remove', id: existing.id }))
+      if (existing) {
+        const n = findPriority(current, 'day', date, existing.id)
+        if (n && childrenOf(current, n).length) setPendingPriorityDelete({ scope: 'day', date, id: existing.id })
+        else commitUndoable(applyQueueAction(current, 'day', date, { type: 'remove', id: existing.id }), 'Priority removed')
+      }
       return
     }
     commit(applyQueueAction(current, 'day', date, {
       type: 'save',
       item: existing ? { ...existing, text: trimmed } : { id: uid(), text: trimmed, done: false },
     }))
-  }, [commit])
+  }, [commit, commitUndoable])
 
   const togglePriority = useCallback((index: number) => {
     const current = dataRef.current
@@ -679,6 +690,13 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
 
   const updatePriorityQueue = useCallback((scope: PriorityScopeAll, date: string, action: QueueAction) => {
     const current = dataRef.current
+    if (action.type === 'remove') {
+      const n = findPriority(current, scope, date, action.id)
+      if (n && childrenOf(current, n).length) {
+        setPendingPriorityDelete({ scope, date, id: action.id })
+        return
+      }
+    }
     const next = applyQueueAction(current, scope, date, action)
     if (next === current) return
     if (action.type === 'move' || action.type === 'swap') commitUndoable(next, 'Priority order changed')
@@ -699,6 +717,11 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const date = dateRef.current
     const item = rankedPriorities(getDay(current, date))[index]
     if (!item) return
+    const n = findPriority(current, 'day', date, item.id)
+    if (n && childrenOf(current, n).length) {
+      setPendingPriorityDelete({ scope: 'day', date, id: item.id })
+      return
+    }
     commitUndoable(applyQueueAction(current, 'day', date, { type: 'remove', id: item.id }), 'Priority cleared')
   }, [commitUndoable])
 
@@ -1238,6 +1261,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
               ...(block.categoryId ? { categoryId: block.categoryId } : {}),
               ...(goalId ? { goalId } : {}),
                     ...(block.habitId ? { habitId: block.habitId } : {}),
+                    ...(block.hierarchyPriority?.scope === 'day' && block.hierarchyPriority.key === date
+                      ? { sourceKind: 'priority' as const, sourceId: block.hierarchyPriority.id } : {}),
                     ...(block.placeId && !tripOn(next, date) ? { placeId: block.placeId } : {}),
                     ...(tripOn(next, date) ? { portable: true } : {}),
             },
@@ -1323,9 +1348,21 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     })
   }, [commit])
 
+  const resolvePriorityDelete = useCallback((choice: 'keep' | 'delete' | 'cancel') => {
+    if (!pendingPriorityDelete) return
+    if (choice !== 'cancel') {
+      const p = pendingPriorityDelete
+      const next = deleteHierarchyPriority(dataRef.current, p.scope, p.date, p.id, choice === 'delete')
+      commitUndoable(next, choice === 'delete' ? 'Priority and children deleted' : 'Priority deleted; children kept')
+    }
+    setPendingPriorityDelete(null)
+  }, [pendingPriorityDelete, commitUndoable])
+
   const value = useMemo<PlannerContextValue>(
     () => ({
       ready,
+      pendingPriorityDelete,
+      resolvePriorityDelete,
       data,
       date,
       day,
@@ -1479,10 +1516,30 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       undoVersion,
       undo,
       dismissUndo,
+      pendingPriorityDelete,
+      resolvePriorityDelete,
     ],
   )
 
-  return <PlannerContext.Provider value={value}>{children}</PlannerContext.Provider>
+  const deleting = pendingPriorityDelete
+    ? findPriority(data, pendingPriorityDelete.scope, pendingPriorityDelete.date, pendingPriorityDelete.id)
+    : undefined
+  return <PlannerContext.Provider value={value}>
+    {children}
+    {deleting && createPortal(
+      <div className="sheet-backdrop hierarchy-backdrop" onClick={() => resolvePriorityDelete('cancel')}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); resolvePriorityDelete('cancel') } }}>
+        <div className="sheet hierarchy-dialog" role="alertdialog" aria-modal="true" aria-labelledby="priority-delete-title" onClick={(e) => e.stopPropagation()}>
+          <h2 id="priority-delete-title">Delete “{deleting.item.text}”?</h2>
+          <p>This priority has {descendantsOf(data, deleting).length} child {descendantsOf(data, deleting).length === 1 ? 'priority or descendant' : 'priorities and descendants'}. You can keep them as unlinked priorities or delete them too.</p>
+          <div className="hierarchy-delete-actions">
+            <button type="button" className="primary-btn" autoFocus onClick={() => resolvePriorityDelete('keep')}>Keep children unlinked</button>
+            <button type="button" className="danger-btn" onClick={() => resolvePriorityDelete('delete')}>Delete children too</button>
+            <button type="button" className="ghost-btn" onClick={() => resolvePriorityDelete('cancel')}>Cancel</button>
+          </div>
+        </div>
+      </div>, document.body)}
+  </PlannerContext.Provider>
 }
 
 export function usePlanner(): PlannerContextValue {

@@ -1,21 +1,22 @@
+import { LinkFields, initialLinks, savedLinks, type LinkDraft } from './HierarchyPickers'
+import { PriorityHierarchyInfo } from './PriorityHierarchy'
+import { priorityGoal, goalCatalog } from '../priorityHierarchy'
 import { topPrioritySlots, topPriorityCount } from '../prioritySlots'
 import { LinkedPriorityNumbers, PriorityRank } from './PriorityRank'
 import { priorityPage, rankedPriorities } from '../completedPriorities'
 import { usePriorityDrag, PriorityToQueue } from './PriorityQueue'
 import { DonePriorities } from './DonePriorities'
-import { numberedText } from '../goalNumbers'
 import { useState } from 'react'
-import { allGoals } from '../capacity'
 import { haptic } from '../haptic'
 import { isoWeekKey, periodPriorityPlace, periodPriorityStorageKey, type PriorityScope, periodPriorityPlaces } from '../periodPriorities'
 import { usePlanner } from '../PlannerContext'
 import { resolver, ownPlaces, placeFields } from '../places'
 import { addDays, formatDayLabel, formatMonthLabel, monthKey, uid, weekStartKey } from '../time'
-import type { GoalItem, PeriodPriority } from '../types'
+import type { PeriodPriority } from '../types'
 import { CloseIcon, GripIcon } from './Icons'
 import { PlaceMultiSelect, PlaceChips } from './Places'
 
-type Draft = { index: number; text: string; goalId: string; placeId: string; placeIds: string[] }
+type Draft = { links: LinkDraft; index: number; text: string; goalId: string; placeId: string; placeIds: string[] }
 
 export function PeriodPriorities({ scope, onTimebox, timeboxBusy }: {
   scope: PriorityScope
@@ -37,28 +38,9 @@ function Panel({ scope, date }: {
   const [draft, setDraft] = useState<Draft | null>(null)
   const slots = topPrioritySlots(data, scope, priorityPage(data, scope, date))
   const limit = topPriorityCount(data, scope)
-  const goals = allGoals(data)
   const heading = scope + '-top-priorities-heading'
   const week = weekStartKey(date)
   const month = monthKey(date)
-
-  const groups: Array<{ label: string; goals: GoalItem[] }> = []
-  const seen = new Set<string>()
-  const addGroup = (label: string, items: GoalItem[] | undefined) => {
-    const unique = (items ?? []).filter((g) => {
-      if (seen.has(g.id)) return false
-      seen.add(g.id)
-      return true
-    })
-    if (unique.length) groups.push({ label, goals: unique })
-  }
-  if (scope === 'week') addGroup('This week', data.weeks[week]?.goals)
-  const months = new Set([month, ...(scope === 'week' ? [monthKey(week), monthKey(addDays(week, 6))] : [])])
-  for (const m of months) addGroup(formatMonthLabel(m), data.months[m]?.goals)
-  addGroup(date.slice(0, 4), data.years[date.slice(0, 4)]?.goals)
-  for (const [key, page] of Object.entries(data.years)) addGroup(key, page.goals)
-  for (const [key, page] of Object.entries(data.months)) addGroup(formatMonthLabel(key), page.goals)
-  for (const [key, page] of Object.entries(data.weeks)) addGroup('Week ' + isoWeekKey(key), page.goals)
 
   const move = (from: number, to: number) => {
     if (from === to || from < 0 || to < 0 || from >= limit) return
@@ -72,7 +54,7 @@ function Panel({ scope, date }: {
     haptic()
   }
   const begin = (index: number, item: PeriodPriority | null) => {
-    setDraft({ index, text: item?.text ?? '', goalId: item?.goalId ?? '', placeId: item?.placeId ?? '', placeIds: ownPlaces(item) })
+    setDraft({ links: initialLinks(data, scope, date, item ?? undefined), index, text: item?.text ?? '', goalId: item?.goalId ?? '', placeId: item?.placeId ?? '', placeIds: ownPlaces(item) })
   }
   const save = () => {
     if (!draft) return
@@ -86,7 +68,7 @@ function Panel({ scope, date }: {
           text,
           done: previous?.done ?? false,
           ...(previous?.dumpId ? { dumpId: previous.dumpId } : {}),
-          ...(draft.goalId ? { goalId: draft.goalId } : {}),
+          ...savedLinks(data, draft.links),
           ...placeFields(draft.placeIds.filter((id) => resolver(data).valid(id))),
         },
       })
@@ -108,29 +90,17 @@ function Panel({ scope, date }: {
       <ol className="priority-list">
         {slots.map((priority, index) => {
           const editing = draft?.index === index
-          const linked = priority?.goalId ? goals.get(priority.goalId) : undefined
+          const linkedId = priority ? priorityGoal(data, scope, date, priority) : undefined
+          const linked = linkedId ? goalCatalog(data).get(linkedId) : undefined
           const place = priority ? periodPriorityPlace(data, priority) : undefined
           const editor = draft && editing ? (
             <form className="period-priority-editor" onSubmit={(e) => { e.preventDefault(); save() }}
               onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setDraft(null) } }}>
               <input className="inline-edit" autoFocus maxLength={500} aria-label={'Text for ' + scope + ' priority ' + (index + 1)}
                 value={draft.text} placeholder="Write a priority" onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
-              <label>
-                <span>Goal (optional)</span>
-                <select aria-label={'Linked goal for ' + scope + ' priority ' + (index + 1)} value={goals.has(draft.goalId) ? draft.goalId : ''}
-                  onChange={(e) => {
-                    const goalId = e.target.value
-                    const goal = goals.get(goalId)
-                    setDraft({ ...draft, goalId, text: draft.text.trim() || !goal ? draft.text : goal.text })
-                  }}>
-                  <option value="">No linked goal</option>
-                  {groups.map((group, i) => (
-                    <optgroup key={group.label + i} label={group.label}>
-                      {group.goals.map((g) => <option key={g.id} value={g.id}>{numberedText(data, g.id, g.text)}</option>)}
-                    </optgroup>
-                  ))}
-                </select>
-              </label>
+              <LinkFields scope={scope} date={date} value={draft.links} goalLabel={'Linked goal for ' + scope + ' priority ' + (index + 1)}
+                onChange={(links) => setDraft((current) => current ? { ...current, links, goalId: links.goalId } : current)}
+                onGoalText={(text) => setDraft((current) => current && !current.text.trim() ? { ...current, text } : current)} />
               <PlaceMultiSelect compact label={'Place for ' + scope + ' priority ' + (index + 1)}
                 item={draft} inherited={resolver(data).goalPlaces(draft.goalId)}
                 onChange={(placeIds) => setDraft((current) => current ? { ...current, placeId: placeIds[0] ?? '', placeIds } : current)} />
@@ -153,9 +123,10 @@ function Panel({ scope, date }: {
                     }}>{priority.done ? '✓' : ''}</button>
                   {editing ? <span /> : <button type="button" className="item-text" onClick={() => begin(index, priority)}>{priority.text}</button>}
                   {editor}
-                  {!editing && (linked || place) ? (
+                  {!editing ? <PriorityHierarchyInfo scope={scope} date={date} item={priority} /> : null}
+                  {!editing && ((linked && !priority.parent) || place) ? (
                     <div className="period-priority-meta">
-                      {linked ? <span className="period-priority-goal" title={'Linked goal: ' + linked.text}>↳ <LinkedPriorityNumbers index={index} id={linked.id} />{linked.text}</span> : null}
+                      {linked && !priority.parent ? <span className="period-priority-goal" title={'Linked goal: ' + linked.text}>↳ <LinkedPriorityNumbers index={index} id={linked.id} />{linked.text}</span> : null}
                       <PlaceChips data={data} placeIds={priority ? periodPriorityPlaces(data, priority) : []} />
                     </div>
                   ) : null}

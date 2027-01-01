@@ -1,3 +1,4 @@
+import { migratePriorityHierarchy } from '../priorityHierarchy'
 import type { PlannerData } from '../types'
 import { mergePlaces, sanitizePlaces } from '../places'
 import { applyRecord, chooseRecord, recordsFromData, stableStringify } from './records'
@@ -69,5 +70,6 @@ export function reconcileRecords(
     }
   }
 
-  return { data: next, stamps: nextStamps, uploads, changed }
+  const migrated = migratePriorityHierarchy(next)
+  return { data: migrated, stamps: nextStamps, uploads, changed: changed || migrated !== next }
 }

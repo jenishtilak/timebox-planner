@@ -1,3 +1,7 @@
+import { AiTweakChat } from './AiTweakChat'
+import { groupItems, ungroup } from '../aiTweak'
+import { isSkipDay } from '../skipDays'
+import { addDays, todayKey } from '../time'
 import { PlaceChip } from './Places'
 import { usePlanner } from '../PlannerContext'
 import { useState } from 'react'
@@ -25,7 +29,7 @@ export function ReschedulePreview({ moves, onCancel, onApply }: Props) {
         {items.length === 0 ? <p>No missed boxes in the last 7 days.</p> : null}
         <ul className="reschedule-list">
           {items.map((m) => (
-            <li key={m.key} className={(m.include ? 'reschedule-item' : 'reschedule-item off') + (m.newHabit ? ' habit-preview' : '')}>
+            <li key={m.key} data-tweak-ref={'reschedule:' + m.key} className={(m.include ? 'reschedule-item' : 'reschedule-item off') + (m.newHabit ? ' habit-preview' : '')}>
               <label className="preview-check">
                 <input
                   type="checkbox"
@@ -47,12 +51,21 @@ export function ReschedulePreview({ moves, onCancel, onApply }: Props) {
             </li>
           ))}
         </ul>
-        <div className="sheet-actions">
-          <button type="button" className="ghost-btn" onClick={onCancel}>Cancel</button>
-          <button type="button" className="primary-btn" disabled={included.length === 0} onClick={() => onApply(items)}>
-            Move {included.length} box{included.length === 1 ? '' : 'es'}
-          </button>
-        </div>
+        <AiTweakChat
+value={items}
+groups={['reschedule']}
+encode={(list) => groupItems('reschedule', list)}
+decode={(list) => ungroup<RescheduleMove>('reschedule', list)}
+context={() => ({
+  kind: 'reschedule', data,
+  allowed: { reschedule: Array.from({ length: 15 }, (_, i) => addDays(todayKey(), i)).filter((d) => !isSkipDay(data, d)) },
+})}
+onChange={setItems}
+onApply={() => onApply(items)}
+onDiscard={onCancel}
+applyDisabled={included.length === 0}
+applyLabel={'Apply: move ' + included.length + ' box' + (included.length === 1 ? '' : 'es')}
+/>
       </div>
     </div>
   )

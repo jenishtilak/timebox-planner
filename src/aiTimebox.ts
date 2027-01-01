@@ -1,3 +1,4 @@
+import { childrenOf as hierarchyChildren, effectiveGoalId, findPriority as findHierarchyPriority, goalCatalog, hierarchy, parentOf as hierarchyParent, priorityRankLabel, type HierarchyNode } from './priorityHierarchy'
 import { isPastTime, minFutureStart } from './capacityTime'
 import { WeekCapacityLedger, weekCapacitySummary } from './weekCapacity'
 import { dumpPlaces } from './places'
@@ -48,6 +49,9 @@ export type SelectableGoal = {
   topPriority?: number
   linkedGoalId?: string
   placeId?: string
+  hierarchyDays?: string[]
+  hierarchyPriority?: { scope: 'day' | 'week'; key: string; id: string }
+  hierarchyText?: string
 }
 
 export type TimeboxOptions = {
@@ -75,6 +79,9 @@ export type ProposedBlock = {
   goalId: string
   habitId?: string
   title: string
+  hierarchyDays?: string[]
+  hierarchyPriority?: { scope: 'day' | 'week'; key: string; id: string }
+  hierarchyText?: string
   categoryId?: string
   color: BlockColor
   priority: GoalPriority
@@ -901,6 +908,7 @@ export function nudgeBlock(
   options: TimeboxOptions,
 ): TimeboxProposal {
   const target = proposal.blocks.find((block) => block.key === key)
+  if (target?.hierarchyDays && !target.hierarchyDays.includes(target.date)) return proposal
   if (!target) return proposal
   const others = proposal.blocks
     .filter((block) => block.key !== key && block.date === target.date && block.include)
@@ -1701,7 +1709,7 @@ async function buildScheduledTimeboxProposal(input: BuildInput): Promise<Timebox
       if (!g) return b
       const allowed = planningPlaces(input.data, g)
       const chosen = b.placeId && allowed.includes(b.placeId) ? b.placeId : g.placeId
-      return { ...b, ...(chosen && !b.portable ? { placeId: chosen } : {}), goalId: g.linkedGoalId ?? b.goalId }
+      return { ...b, ...(chosen && !b.portable ? { placeId: chosen } : {}), goalId: g.hierarchyPriority ? b.goalId : g.linkedGoalId ?? b.goalId }
     }),
     subGoals: proposal.subGoals.map((item) => {
       const g = synthetic.get(item.goalId)
@@ -1717,7 +1725,7 @@ async function buildScheduledTimeboxProposal(input: BuildInput): Promise<Timebox
 }
 
 /** Enforce future-only scheduling and the weekly and monthly limits on the final proposal. */
-export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+async function buildTimeboxWithoutHierarchy(input: BuildInput): Promise<TimeboxProposal> {
   const now = new Date()
   const weekly = input.level === 'week' ? weekCapacitySummary(input.data, input.anchor, now) : undefined
   if (weekly?.available !== undefined && (weekly.remaining ?? 0) < 30) {
@@ -1799,4 +1807,229 @@ export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxPr
   if (reduced) notes.push(reduced + ' suggestion' + (reduced === 1 ? ' was' : 's were') + ' shortened or removed to stay within weekly and monthly capacity.')
   if (removedPast) notes.push('Suggestions for time that has already passed were removed.')
   return { ...proposal, blocks, notes: [...new Set(notes)] }
+}
+
+function ancestorChain(data: PlannerData, n: HierarchyNode): HierarchyNode[] {
+  const out: HierarchyNode[] = []
+  let p = hierarchyParent(data, n)
+  while (p && out.length < 3) { out.push(p); p = hierarchyParent(data, p) }
+  return out
+}
+
+/** Expand selected priorities into their unfinished children and keep each child in its period. */
+export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+  const data = input.data
+  if (input.level === 'month' || !hierarchy(data).nodes.some((n) => n.item.parent)) {
+    return buildTimeboxWithoutHierarchy(input)
+  }
+  const now = new Date()
+  const days = periodDays(input.level, input.anchor, todayKey(now)).filter((d) =>
+    !isSkipDay(data, d) && !input.options.skipWeekdays.includes(weekdayOf(d)))
+  const week = weekStartKey(input.anchor)
+  const all = hierarchy(data).nodes
+  const relevant = all.filter((n) =>
+    (n.scope === 'week' && n.key === week) ||
+    (n.scope === 'day' && weekStartKey(n.key) === week) ||
+    (n.scope === 'month' && (monthKey(week) === n.key || monthKey(addDays(week, 6)) === n.key)))
+  const related = (n: HierarchyNode) => !!n.item.parent || hierarchyChildren(data, n).length > 0
+  const catalog = goalCatalog(data)
+  const out: SelectableGoal[] = []
+  const seen = new Set<string>()
+  const notes: string[] = []
+
+  const push = (g: SelectableGoal) => {
+    if (seen.has(g.id)) return
+    seen.add(g.id)
+    out.push(g)
+  }
+  const describe = (n: HierarchyNode): string => {
+    const parents = ancestorChain(data, n).reverse().map((p) => priorityRankLabel(p) + ' ' + p.item.text)
+    const goal = effectiveGoalId(data, n)
+    return [...parents, priorityRankLabel(n) + ' ' + n.item.text, ...(goal && catalog.get(goal) ? [catalog.get(goal)!.text] : [])].join(' › ')
+  }
+  const allowedDays = (n: HierarchyNode): string[] => days.filter((d) => {
+    const chain = [n, ...ancestorChain(data, n)]
+    return chain.every((p) => p.scope === 'day' ? p.key === d : p.scope === 'week' ? p.key === weekStartKey(d) : p.key === monthKey(d))
+  })
+  const make = (n: HierarchyNode, base: SelectableGoal): SelectableGoal | undefined => {
+    if (n.item.done) return undefined
+    const allowed = allowedDays(n)
+    if (!allowed.length) {
+      notes.push(n.item.text + ' has no available future day within its parent period.')
+      return undefined
+    }
+    const goalId = effectiveGoalId(data, n)
+    const linked = goalId ? catalog.get(goalId) : undefined
+    const places = periodPriorityPlaces(data, { ...n.item, ...(goalId ? { goalId } : {}) })
+    const description = describe(n)
+    return {
+      ...base,
+      id: 'priority:hierarchy:' + n.scope + ':' + n.key + ':' + n.item.id,
+      text: n.item.text,
+      source: 'priority',
+      done: false,
+      priority: 'high',
+      linkedGoalId: goalId,
+      categoryId: linked?.categoryId ?? base.categoryId,
+      topPriority: base.topPriority ?? Math.max(0, n.rank - 1),
+      brief: (description + (linked?.brief ? '. ' + linked.brief : '')).slice(0, 300),
+      hierarchyDays: allowed,
+      hierarchyPriority: { scope: n.scope === 'day' ? 'day' : 'week', key: n.key, id: n.item.id },
+      hierarchyText: description,
+      ...(places.length ? placeFields(places) : {}),
+    }
+  }
+  const expand = (n: HierarchyNode, base: SelectableGoal) => {
+    if (n.item.done) return
+    if (!related(n)) { push(base); return }
+    if (input.level === 'week' && n.scope === 'week') {
+      const children = hierarchyChildren(data, n).filter((c) => c.scope === 'day' && weekStartKey(c.key) === week)
+      const futureChildren = children.filter((c) => !c.item.done && allowedDays(c).length > 0)
+      if (futureChildren.length) {
+        for (const c of futureChildren) {
+          const g = make(c, base)
+          if (g) push(g)
+        }
+        return
+      }
+      if (children.length && children.every((c) => c.item.done)) {
+        notes.push(n.item.text + ': all child priorities are done, so the parent was not scheduled again.')
+        return
+      }
+    }
+    if (input.level === 'day' && n.scope === 'week') {
+      const children = hierarchyChildren(data, n).filter((c) => c.scope === 'day' && c.key === input.anchor && !c.item.done)
+      if (children.length) {
+        for (const c of children) {
+          const g = make(c, base)
+          if (g) push(g)
+        }
+        return
+      }
+    }
+    const g = make(n, base)
+    if (g) push(g)
+  }
+
+  for (const selected of input.goals) {
+    if (selected.done) { out.push(selected); continue }
+    let matches: HierarchyNode[] = []
+    if (selected.id.startsWith('priority:')) {
+      if (input.level === 'day' && selected.id.startsWith('priority:' + input.anchor + ':')) {
+        const item = rankedPriorities(getDay(data, input.anchor))[Number(selected.id.slice(('priority:' + input.anchor + ':').length))]
+        const n = item ? findHierarchyPriority(data, 'day', input.anchor, item.id) : undefined
+        if (n) matches = [n]
+      } else {
+        matches = relevant.filter((n) => n.scope === 'week' &&
+          selected.id === 'priority:' + periodPriorityStorageKey('week', n.key) + ':' + n.item.id)
+      }
+    } else {
+      const level = input.level
+      matches = relevant.filter((n) => n.scope === level && !n.item.done && effectiveGoalId(data, n) === selected.id)
+      if (input.level === 'day' && !matches.length) {
+        matches = relevant.filter((n) => n.scope === 'week' && !n.item.done && effectiveGoalId(data, n) === selected.id &&
+          hierarchyChildren(data, n).some((c) => c.scope === 'day' && c.key === input.anchor && !c.item.done))
+      }
+    }
+    if (!matches.some(related)) {
+      push(selected)
+      continue
+    }
+    for (const n of matches) expand(n, selected)
+    // A linked goal selected directly may also be independent work; keep the goal only if
+    // another same-period priority without hierarchy refers to it (handled above by expand).
+  }
+
+  const hierarchical = new Map(out.filter((g) => g.hierarchyPriority).map((g) => [g.id, g]))
+  if (!out.some((g) => !g.done)) {
+    throw new AiError(notes[0] ?? 'There are no unfinished priorities available to schedule in this period.')
+  }
+  if (!hierarchical.size) return buildTimeboxWithoutHierarchy(input)
+
+  const chat: Chat = (messages, maxTokens, goals) => {
+    const enriched = messages.map((m) => {
+      if (m.role === 'system') return {
+        ...m,
+        content: m.content + ' Respect the priority hierarchy. Schedule unfinished child priorities instead of duplicating their parent, only on the dates listed in hierarchy.allowedDays. Follow parent and child rank order.',
+      }
+      try {
+        const parsed = JSON.parse(m.content) as Record<string, unknown>
+        parsed.hierarchy = [...hierarchical.values()].map((g) => ({
+          task: g.text,
+          path: g.hierarchyText,
+          allowedDays: g.hierarchyDays,
+        }))
+        return { ...m, content: JSON.stringify(parsed) }
+      } catch {
+        return m
+      }
+    })
+    return input.chat(enriched, maxTokens, goals)
+  }
+  const proposal = await buildTimeboxWithoutHierarchy({ ...input, goals: out, chat })
+  return enforceHierarchy(data, { ...proposal, notes: [...proposal.notes, ...notes] }, hierarchical, input.options)
+}
+
+function enforceHierarchy(data: PlannerData, proposal: TimeboxProposal, goals: Map<string, SelectableGoal>, options: TimeboxOptions): TimeboxProposal {
+  const blocks: ProposedBlock[] = []
+  const notes = [...proposal.notes]
+  // Reserve valid blocks first so moving a block never displaces another valid one.
+  const pending: ProposedBlock[] = []
+  for (const b of proposal.blocks) {
+    const g = b.habitId ? undefined : goals.get(b.goalId)
+    if (g?.hierarchyDays && !g.hierarchyDays.includes(b.date)) pending.push(b)
+    else blocks.push(b)
+  }
+  let moved = 0
+  let dropped = 0
+  for (const b of pending) {
+    const g = goals.get(b.goalId)!
+    let placed = false
+    for (const date of g.hierarchyDays ?? []) {
+      const others = blocks.filter((x) => x.include && x.date === date).map((x) => ({ start: x.startMinutes, end: x.startMinutes + x.durationMinutes }))
+      const free = freeSlots(data, date, options, others)
+      for (const slot of free) {
+        const duration = Math.min(b.durationMinutes, Math.floor((slot.end - slot.start) / 30) * 30)
+        if (duration < 30) continue
+        const start = slot.start
+        if (data.places?.items.length) {
+          const proposed = blocks.filter((x) => x.include && x.date === date)
+          if (!travelDay(data, [...getDay(applyRecurring(data, date), date).blocks, ...proposed]).check({ startMinutes: start, durationMinutes: duration }, b.placeId).ok) continue
+        }
+        blocks.push({ ...b, date, startMinutes: start, durationMinutes: duration })
+        placed = true
+        moved++
+        break
+      }
+      if (placed) break
+    }
+    if (!placed) dropped++
+  }
+  const monthly = new CapacityLedger(data)
+  const weekly = new WeekCapacityLedger(data)
+  const kept: ProposedBlock[] = []
+  for (const b of blocks.sort((a, c) => a.date.localeCompare(c.date) || a.startMinutes - c.startMinutes)) {
+    const g = b.habitId ? undefined : goals.get(b.goalId)
+    if (moved && !b.habitId && b.include) {
+      const available = Math.min(monthly.available(monthKey(b.date), b.categoryId),
+        proposal.level === 'week' ? weekly.available(b.date, b.categoryId) : Infinity)
+      if (available < b.durationMinutes) { dropped++; continue }
+      monthly.add(monthKey(b.date), b.categoryId, b.durationMinutes)
+      weekly.add(b.date, b.categoryId, b.durationMinutes)
+    }
+    if (!g) { kept.push(b); continue }
+    kept.push({
+      ...b,
+      goalId: g.linkedGoalId ?? b.goalId,
+      title: b.title === g.text || !b.title ? g.text : b.title,
+      hierarchyDays: g.hierarchyDays,
+      hierarchyPriority: g.hierarchyPriority,
+      hierarchyText: g.hierarchyText,
+      ...(g.placeId && !b.placeId && !b.portable ? { placeId: g.placeId } : {}),
+    })
+  }
+  if (moved) notes.push(moved + ' time box' + (moved === 1 ? ' was' : 'es were') + ' moved to the day of its child priority.')
+  if (dropped) notes.push(dropped + ' time box' + (dropped === 1 ? '' : 'es') + ' could not fit within the priority hierarchy and capacity.')
+  if (!kept.length && !proposal.subGoals.length) throw new AiError('No future time could be planned within the priority hierarchy and available capacity.')
+  return { ...proposal, blocks: kept, notes: [...new Set(notes)] }
 }

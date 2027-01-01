@@ -50,14 +50,14 @@ for (const scope of ['day', 'week', 'month'] as const) {
   const cloud = plannerFromRecords(records, '').data
   for (const data of [reloaded, cloud]) {
     assert.deepEqual(order(data, scope), ['A', 'C', 'D', 'E'])
-    assert.deepEqual(priorityPage(data, scope, date).donePriorities, priorityPage(ticked, scope, date).donePriorities)
+    assert.deepEqual(priorityPage(data, scope, date).donePriorities, priorityPage(ticked, scope, date).donePriorities?.map((p) => ({ ...p, hierarchyMigrated: true })))
     const restored = restorePriority(data, scope, date, 'B')
     assert.equal(restored.destination, 'priority')
     assert.deepEqual(order(restored.data, scope), order(initial, scope))
     assert.deepEqual(top(restored.data, scope), ['A', 'B', 'C'])
     assert.deepEqual(priorityPage(restored.data, scope, date).donePriorities, [])
     assert.deepEqual(rankedPriorities(priorityPage(restored.data, scope, date)).find((p) => p.id === 'B'),
-      rankedPriorities(priorityPage(initial, scope, date)).find((p) => p.id === 'B'))
+      { ...rankedPriorities(priorityPage(initial, scope, date)).find((p) => p.id === 'B')!, hierarchyMigrated: true })
   }
   const remoteUpdate = reconcileRecords(initial, stampLocalChanges(null, initial, {}, 100), records, 300)
   assert.deepEqual(order(remoteUpdate.data, scope), ['A', 'C', 'D', 'E'])

@@ -1,0 +1,34 @@
+.hierarchy-info { grid-column: 1 / -1; width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 5px; font-size: .76rem; text-align: left; }
+.hierarchy-breadcrumb { color: var(--muted); overflow-wrap: anywhere; }
+.hierarchy-chip { align-self: flex-start; max-width: 100%; border: 1px solid var(--line); background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 3px 9px; font: inherit; overflow-wrap: anywhere; cursor: pointer; text-align: left; }
+.hierarchy-inherited, .hierarchy-actions, .hierarchy-ready { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.hierarchy-actions .text-btn, .hierarchy-ready .text-btn { padding: 2px 0; font-size: .72rem; min-height: 24px; }
+.hierarchy-ready { background: var(--accent-soft); padding: 6px 8px; border-radius: 8px; }
+.hierarchy-children > summary { cursor: pointer; }
+.hierarchy-children > summary > span, .hierarchy-children > summary > .hierarchy-bar { vertical-align: middle; }
+.hierarchy-bar { display: inline-block; vertical-align: middle; width: 52px; height: 5px; margin: 0 5px; background: var(--line); border-radius: 99px; overflow: hidden; flex: none; }
+.hierarchy-bar > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.hierarchy-children > ul, .goal-priority-tree ul { list-style: none; margin: 6px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); display: grid; gap: 6px; }
+.hierarchy-children li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hierarchy-children .check { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; }
+.hierarchy-children li.done .hierarchy-child-link > span, .hierarchy-tree-item.done .hierarchy-child-link { text-decoration: line-through; color: var(--muted); }
+.hierarchy-child-link { border: 0; background: none; padding: 0; color: var(--ink); font: inherit; text-align: left; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+.hierarchy-children .hierarchy-child-link { flex: 1; display: flex; flex-direction: column; }
+.hierarchy-child-link small, .hierarchy-tree-item small { color: var(--muted); font-size: .68rem; }
+.hierarchy-field, .hierarchy-form, .hierarchy-form > label { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.hierarchy-form { gap: 12px; }
+.hierarchy-form select, .hierarchy-form input.inline-edit, .hierarchy-field select { width: 100%; min-width: 0; box-sizing: border-box; }
+.hierarchy-form input.inline-edit { padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
+.hierarchy-show-all { display: flex !important; flex-direction: row !important; align-items: center; gap: 6px !important; font-size: .75rem; color: var(--muted); cursor: pointer; }
+.hierarchy-show-all input { width: auto !important; margin: 0; }
+.hierarchy-backdrop { z-index: 200; }
+.hierarchy-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box; }
+.hierarchy-delete-actions { display: flex; flex-direction: column; gap: 8px; }
+.hierarchy-suggestions { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.hierarchy-suggestions .breakdown-text { flex: 1; min-width: 0; }
+.goal-priority-tree { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0; max-height: 38dvh; overflow: auto; flex: none; }
+.goal-priority-tree .hierarchy-tree-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.goal-priority-tree h3 { margin: 0; font-size: .95rem; }
+.hierarchy-tree-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: .8rem; }
+.hierarchy-level { font-size: .7rem; color: var(--accent); font-weight: 600; }
+.hierarchy-goal-progress { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; }
