@@ -1,3 +1,5 @@
+import type { WeeklyReview } from './types'
+import { applyMoves, type RescheduleMove } from './reschedule'
 import type { BreakdownDraft } from './aiBreakdown'
 import {
   createContext,
@@ -89,6 +91,9 @@ type PlannerContextValue = {
   applyGoalBreakdown: (draft: BreakdownDraft) => number
   setGoalBrief: (goalId: string, brief: string) => void
   appendGoalChat: (goalId: string, messages: GoalChatMessage[]) => void
+  saveWeeklyReview: (weekStart: string, review: WeeklyReview) => void
+  ensureWeekGoals: (weekStart: string, items: Array<{ goalId?: string; text: string }>) => string[]
+  applyReschedule: (moves: RescheduleMove[]) => number
   applyBreakdown: (scope: 'month' | 'week' | 'day', items: string[], parentId?: string) => void
   markBlockDone: (id: string) => void
   undoLabel: string
@@ -804,6 +809,59 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     })
   }, [commit])
 
+  const saveWeeklyReview = useCallback((weekStart: string, review: WeeklyReview) => {
+    const current = dataRef.current
+    const page = current.weeks[weekStart] ?? { weekStart, goals: [], reviewWell: '', reviewImprove: '' }
+    commit({ ...current, weeks: { ...current.weeks, [weekStart]: { ...page, aiReview: review } } })
+  }, [commit])
+
+  const ensureWeekGoals = useCallback((weekStart: string, items: Array<{ goalId?: string; text: string }>) => {
+    const current = dataRef.current
+    const page = current.weeks[weekStart] ?? { weekStart, goals: [], reviewWell: '', reviewImprove: '' }
+    const goals = [...page.goals]
+    const ids: string[] = []
+    const lookup = (id?: string) => {
+      if (!id) return undefined
+      for (const pages of [current.weeks, current.months, current.years]) {
+        for (const p of Object.values(pages)) {
+          const hit = p.goals.find((g: GoalItem) => g.id === id)
+          if (hit) return hit
+        }
+      }
+      return undefined
+    }
+    for (const item of items) {
+      const text = item.text.trim()
+      if (!text) continue
+      const existing = goals.find((g) => g.id === item.goalId || g.text.trim().toLowerCase() === text.toLowerCase())
+      if (existing) {
+        ids.push(existing.id)
+        continue
+      }
+      const source = lookup(item.goalId)
+      const id = uid()
+      goals.push({
+        id,
+        text,
+        done: false,
+        ...(source && source.id !== id ? { parentId: source.parentId ?? source.id } : {}),
+        ...(source?.categoryId ? { categoryId: source.categoryId } : {}),
+        ...(source?.priority && source.priority !== 'medium' ? { priority: source.priority } : {}),
+        ...(source?.targetMonth ? { targetMonth: source.targetMonth } : {}),
+        ...(source?.brief ? { brief: source.brief } : {}),
+      })
+      ids.push(id)
+    }
+    if (goals.length !== page.goals.length) commit({ ...current, weeks: { ...current.weeks, [weekStart]: { ...page, goals } } })
+    return ids
+  }, [commit])
+
+  const applyReschedule = useCallback((moves: RescheduleMove[]) => {
+    const result = applyMoves(dataRef.current, moves)
+    if (result.moved) commitUndoable(result.data, 'Missed boxes rescheduled')
+    return result.moved
+  }, [commitUndoable])
+
   const setGoalBrief = useCallback((goalId: string, brief: string) => {
     const trimmed = brief.trim().slice(0, 1200)
     const patch = (goals: GoalItem[]) =>
@@ -993,6 +1051,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       applyGoalBreakdown,
       setGoalBrief,
       appendGoalChat,
+      saveWeeklyReview,
+      ensureWeekGoals,
+      applyReschedule,
       applyBreakdown,
       markBlockDone,
       undoLabel,
@@ -1053,6 +1114,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       applyGoalBreakdown,
       setGoalBrief,
       appendGoalChat,
+      saveWeeklyReview,
+      ensureWeekGoals,
+      applyReschedule,
       applyBreakdown,
       markBlockDone,
       undoLabel,

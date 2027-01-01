@@ -20,6 +20,8 @@ export type Settings = {
   planReminderEnabled: boolean
   planReminderMinutes: number
   focusMinutes: number
+  /** Auto-reschedule missed boxes when the app opens. Off by default. */
+  autoRescheduleMissed?: boolean
 }
 
 export type DumpItem = {
@@ -98,6 +100,14 @@ export type WeekPage = {
   goals: GoalItem[]
   reviewWell: string
   reviewImprove: string
+  /** Optional saved AI weekly review. */
+  aiReview?: WeeklyReview
+}
+
+export type WeeklyReview = {
+  at: string
+  text: string
+  nextFocus: Array<{ goalId?: string; text: string; hours: number }>
 }
 
 export type Habit = {

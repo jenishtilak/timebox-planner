@@ -30,6 +30,7 @@ export function syncableSettings(settings: Settings): Omit<Settings, 'nvidiaProx
     planReminderEnabled: settings.planReminderEnabled,
     planReminderMinutes: settings.planReminderMinutes,
     focusMinutes: settings.focusMinutes,
+    ...(settings.autoRescheduleMissed ? { autoRescheduleMissed: true } : {}),
   }
 }
 

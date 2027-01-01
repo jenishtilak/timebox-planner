@@ -11,6 +11,7 @@ import {
   nowMinutes,
   slotCount,
   slotToMinutes,
+  todayKey,
 } from '../time'
 import type { TimeBlock } from '../types'
 
@@ -33,6 +34,14 @@ type Gesture =
 
 export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
   const { data, date, day, addBlock, updateBlock, toggleBlock } = usePlanner()
+  const isMissed = (block: TimeBlock) => {
+    if (block.done) return false
+    const today = todayKey()
+    if (date < today) return true
+    if (date > today) return false
+    const now = new Date()
+    return block.startMinutes + block.durationMinutes <= now.getHours() * 60 + now.getMinutes()
+  }
   const settings = data.settings
   const slots = slotCount(settings)
   const timelineRef = useRef<HTMLDivElement>(null)
@@ -332,7 +341,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
               return (
                 <div
                   key={block.id}
-                  className={`time-block color-${shown.color}${shown.priority ? ' priority' : ''}${shown.done ? ' done' : ''}${preview?.id === block.id ? ' lifting' : ''}`}
+                  className={`time-block color-${shown.color}${shown.priority ? ' priority' : ''}${shown.done ? ' done' : ''}${isMissed(block) ? ' missed' : ''}${preview?.id === block.id ? ' lifting' : ''}`}
                   style={{ top, height: Math.max(height - 4, 28) }}
                   onPointerDown={(event) => onBlockPointerDown(event, block)}
                 >

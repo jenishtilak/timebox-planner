@@ -3,7 +3,7 @@ import { AnalyticsPanels } from './AnalyticsPanels'
 import { dayStats, habitStreak, hoursByCategory, recentWeekStarts, weekDates } from '../follow'
 import { hoursFromMinutes, todayKey, weekStartKey } from '../time'
 
-export function StatsView() {
+export function StatsView({ onOpenReview }: { onOpenReview?: (weekStart: string) => void }) {
   const { data } = usePlanner()
   const today = todayKey()
   const week = weekDates(weekStartKey(today))
@@ -26,6 +26,15 @@ export function StatsView() {
   return (
     <div className="horizon-stack stats-layout analytics-layout">
       <AnalyticsPanels />
+      <section className="panel weekly-review-entry">
+        <div className="panel-head">
+          <h2>Weekly review</h2>
+        </div>
+        <p className="panel-lead">Plan vs done for this week, missed boxes, habits, goals at risk, and an AI review with next week's focus.</p>
+        <button type="button" className="primary-btn" onClick={() => onOpenReview?.(weekStartKey(today))}>
+          Open weekly review
+        </button>
+      </section>
       <section className="panel">
         <div className="panel-head">
           <h2>This week</h2>

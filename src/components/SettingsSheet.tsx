@@ -151,6 +151,14 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
           />
           <span>Remind me to plan the day</span>
         </label>
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            checked={data.settings.autoRescheduleMissed === true}
+            onChange={(event) => updateSettings({ autoRescheduleMissed: event.target.checked })}
+          />
+          <span>Auto-reschedule missed boxes</span>
+        </label>
         <label className="field">
           <span>Plan reminder time</span>
           <select

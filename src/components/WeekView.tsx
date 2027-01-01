@@ -13,7 +13,7 @@ import { GoalList } from './GoalList'
 import { HabitStrip } from './HabitStrip'
 import type { GoalItem } from '../types'
 
-export function WeekView({ onBreakDown, onChat, onReview, onTimebox, timeboxBusy }: { onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onReview: () => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean }) {
+export function WeekView({ onOpenReview, onBreakDown, onChat, onReview, onTimebox, timeboxBusy }: { onOpenReview?: (weekStart: string) => void; onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onReview: () => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean }) {
   const { data, date, weekPage, openDay, setWeekReview } = usePlanner()
   const weekStart = weekStartKey(date)
   const today = todayKey()
@@ -95,6 +95,10 @@ export function WeekView({ onBreakDown, onChat, onReview, onTimebox, timeboxBusy
         <button type="button" className="ghost-btn" onClick={onReview}>
           AI review
         </button>
+        <button type="button" className="primary-btn weekly-review-open" onClick={() => onOpenReview?.(weekStart)}>
+          Weekly review
+        </button>
+        {weekPage.aiReview ? <p className="review-text saved-review">{weekPage.aiReview.text}</p> : null}
       </section>
     </div>
   )

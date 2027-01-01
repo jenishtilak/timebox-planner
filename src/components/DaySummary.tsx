@@ -5,9 +5,11 @@ import { addDays, formatDayLabel, hoursFromMinutes } from '../time'
 type Props = {
   onNotice: (message: string) => void
   onReview: () => void
+  onReschedule?: () => void
+  missedCount?: number
 }
 
-export function DaySummary({ onNotice, onReview }: Props) {
+export function DaySummary({ onNotice, onReview, onReschedule, missedCount = 0 }: Props) {
   const { date, day, setDate, carryOver } = usePlanner()
   const [confirming, setConfirming] = useState(false)
   const priorities = day.priorities.filter(Boolean)
@@ -89,6 +91,11 @@ export function DaySummary({ onNotice, onReview }: Props) {
           <button type="button" className="ghost-btn" onClick={onReview}>
             AI review
           </button>
+          {onReschedule && missedCount > 0 ? (
+            <button type="button" className="ghost-btn reschedule-open" onClick={onReschedule}>
+              Reschedule missed ({missedCount})
+            </button>
+          ) : null}
           <button type="button" className="ghost-btn" onClick={() => setConfirming(true)}>
             Carry unfinished to tomorrow
           </button>

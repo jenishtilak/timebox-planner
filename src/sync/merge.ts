@@ -183,6 +183,7 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
           goals: mergeGoals(current.goals, page.goals),
           reviewWell: mergeText(current.reviewWell, page.reviewWell),
           reviewImprove: mergeText(current.reviewImprove, page.reviewImprove),
+          ...((current.aiReview ?? page.aiReview) ? { aiReview: !current.aiReview ? page.aiReview : !page.aiReview ? current.aiReview : (page.aiReview.at > current.aiReview.at ? page.aiReview : current.aiReview) } : {}),
         }
       : page
   }

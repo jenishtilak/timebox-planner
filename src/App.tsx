@@ -24,6 +24,11 @@ import { DayPlanPreview, ListPreview, ReviewPreview } from './components/AiPrevi
 import { startPlanReminderLoop, startReminderLoop } from './reminders'
 import { suggestGoalBreakdown, type BreakdownDraft } from './aiBreakdown'
 import { BreakdownPreview } from './components/BreakdownPreview'
+import { WeeklyReviewSheet } from './components/WeeklyReviewSheet'
+import { ReschedulePreview } from './components/ReschedulePreview'
+import { reviewBannerWeek } from './weeklyReview'
+import { findMissed, planReschedule, type RescheduleMove } from './reschedule'
+import type { WeeklyReview } from './types'
 import { GoalChatSheet } from './components/GoalChatSheet'
 import { findGoal } from './aiGoalChat'
 import { weeksOfMonth } from './aiBreakdown'
@@ -41,7 +46,7 @@ import { TimeboxSetupSheet } from './components/TimeboxSetupSheet'
 import { TimeboxPreviewSheet } from './components/TimeboxPreviewSheet'
 import { DayTimeboxPanel } from './components/DayTimeboxPanel'
 import { dayStats, weekDates } from './follow'
-import { SLOT_MINUTES, formatLongDay, monthKey, todayKey, weekStartKey } from './time'
+import { SLOT_MINUTES, addDays, formatLongDay, monthKey, todayKey, weekStartKey } from './time'
 import { haptic } from './haptic'
 import type { DayPlanDraft, DragPayload, GoalItem } from './types'
 
@@ -68,6 +73,9 @@ function PlannerApp() {
     placeOnTimeline,
     applyDayPlan,
     applyAiTimebox,
+
+    ensureWeekGoals,
+    applyReschedule,
     applyGoalBreakdown,
     applyBreakdown,
     setWeekReview,
@@ -255,6 +263,11 @@ function PlannerApp() {
   const [chatGoalId, setChatGoalId] = useState<string | null>(null)
   const [breakdownDraft, setBreakdownDraft] = useState<BreakdownDraft | null>(null)
   const [timeboxError, setTimeboxError] = useState('')
+  const [reviewWeek, setReviewWeek] = useState<string | null>(null)
+  const [reviewBannerDismissed, setReviewBannerDismissed] = useState(false)
+  const [rescheduleMoves, setRescheduleMoves] = useState<RescheduleMove[] | null>(null)
+  const [missedBannerDismissed, setMissedBannerDismissed] = useState(false)
+  const autoRan = useRef(false)
 
   function openTimebox(level: TimeboxLevel, ids: string[], note = '') {
     setTimeboxOptions((current) => ({
@@ -295,6 +308,35 @@ function PlannerApp() {
         throw error
       }
     })
+  }
+
+
+  const bannerWeek = reviewBannerWeek(data)
+  const missedRecent = findMissed(data)
+
+  useEffect(() => {
+    if (!ready || autoRan.current) return
+    autoRan.current = true
+    if (!data.settings.autoRescheduleMissed) return
+    const missed = findMissed(data)
+    if (missed.length === 0) return
+    const moves = planReschedule(data, missed, [])
+    const moved = applyReschedule(moves)
+    if (moved) setNotice('Rescheduled ' + moved + ' missed box' + (moved === 1 ? '' : 'es') + '.')
+  }, [ready])
+
+  function openReschedule() {
+    setRescheduleMoves(planReschedule(data, findMissed(data), []))
+  }
+
+  function timeboxNextWeek(weekStart: string, items: WeeklyReview['nextFocus']) {
+    const next = addDays(weekStart, 7)
+    const ids = ensureWeekGoals(next, items)
+    const hours = items.map((item) => item.text + ' ' + item.hours + 'h').join('; ')
+    setReviewWeek(null)
+    planner.setDate(next)
+    planner.setView('week')
+    openTimebox('week', ids, hours ? 'Planned hours for next week: ' + hours + '.' : '')
   }
 
   function swipeBlocked(target: EventTarget | null) {
@@ -351,6 +393,20 @@ function PlannerApp() {
         Skip to planner
       </a>
       <Header onOpenSettings={() => setSettingsOpen(true)} />
+      {bannerWeek && !reviewBannerDismissed ? (
+        <div className="app-banner" role="status">
+          <span>{new Date().getDay() === 0 ? 'It is Sunday. Review your week?' : 'You missed Sunday\'s weekly review.'}</span>
+          <button type="button" className="primary-btn" onClick={() => setReviewWeek(bannerWeek)}>Weekly review</button>
+          <button type="button" className="icon-btn" aria-label="Dismiss weekly review banner" onClick={() => setReviewBannerDismissed(true)}>×</button>
+        </div>
+      ) : null}
+      {missedRecent.length > 0 && !missedBannerDismissed && !data.settings.autoRescheduleMissed ? (
+        <div className="app-banner missed-banner" role="status">
+          <span>{missedRecent.length} missed box{missedRecent.length === 1 ? '' : 'es'} from the last 7 days.</span>
+          <button type="button" className="primary-btn" onClick={openReschedule}>Reschedule missed</button>
+          <button type="button" className="icon-btn" aria-label="Dismiss missed boxes banner" onClick={() => setMissedBannerDismissed(true)}>×</button>
+        </div>
+      ) : null}
       <div
         id="main-content"
         className="swipe-surface"
@@ -396,7 +452,7 @@ function PlannerApp() {
                 />
               </div>
               <div className="area-summary">
-                <DaySummary onNotice={setNotice} onReview={() => review('day')} />
+                <DaySummary onNotice={setNotice} onReview={() => review('day')} onReschedule={openReschedule} missedCount={missedRecent.length} />
                 <RecurringPanel />
               </div>
             </main>
@@ -405,9 +461,9 @@ function PlannerApp() {
           <main className="horizon-main">
             {view === 'year' ? <YearView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} /> : null}
             {view === 'month' ? <MonthView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onTimebox={(ids) => openTimebox('month', ids)} timeboxBusy={busy} /> : null}
-            {view === 'week' ? <WeekView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onReview={() => review('week')} onTimebox={(ids) => openTimebox('week', ids)} timeboxBusy={busy} /> : null}
+            {view === 'week' ? <WeekView onOpenReview={(week) => setReviewWeek(week)} onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onReview={() => review('week')} onTimebox={(ids) => openTimebox('week', ids)} timeboxBusy={busy} /> : null}
             {view === 'habits' ? <HabitsView /> : null}
-            {view === 'stats' ? <StatsView /> : null}
+            {view === 'stats' ? <StatsView onOpenReview={(week) => setReviewWeek(week)} /> : null}
           </main>
         )}
       </div>
@@ -480,6 +536,25 @@ function PlannerApp() {
         />
       ) : null}
       {settingsOpen ? <SettingsSheet onClose={() => setSettingsOpen(false)} onNotice={setNotice} /> : null}
+      {reviewWeek ? (
+        <WeeklyReviewSheet
+          weekStart={reviewWeek}
+          apiKey={nvidiaKey}
+          onClose={() => setReviewWeek(null)}
+          onTimeboxNextWeek={(items) => timeboxNextWeek(reviewWeek, items)}
+        />
+      ) : null}
+      {rescheduleMoves ? (
+        <ReschedulePreview
+          moves={rescheduleMoves}
+          onCancel={() => setRescheduleMoves(null)}
+          onApply={(moves) => {
+            const moved = applyReschedule(moves)
+            setRescheduleMoves(null)
+            setNotice(moved ? 'Moved ' + moved + ' missed box' + (moved === 1 ? '' : 'es') + '.' : 'Nothing was moved.')
+          }}
+        />
+      ) : null}
       {ritual ? (
         <RitualSheet
           kind={ritual}

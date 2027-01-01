@@ -206,6 +206,24 @@ function sanitizeWeeks(value: unknown): Record<string, WeekPage> {
       goals: sanitizeGoals(row.goals),
       reviewWell: asString(row.reviewWell),
       reviewImprove: asString(row.reviewImprove),
+      ...(row.aiReview && typeof row.aiReview === 'object' && typeof (row.aiReview as Record<string, unknown>).text === 'string'
+        ? {
+            aiReview: {
+              at: asString((row.aiReview as Record<string, unknown>).at),
+              text: asString((row.aiReview as Record<string, unknown>).text).slice(0, 4000),
+              nextFocus: Array.isArray((row.aiReview as Record<string, unknown>).nextFocus)
+                ? ((row.aiReview as Record<string, unknown>).nextFocus as unknown[])
+                    .filter((f): f is Record<string, unknown> => !!f && typeof f === 'object' && typeof (f as Record<string, unknown>).text === 'string')
+                    .slice(0, 8)
+                    .map((f) => ({
+                      text: String(f.text).slice(0, 160),
+                      hours: typeof f.hours === 'number' && Number.isFinite(f.hours) ? f.hours : 2,
+                      ...(typeof f.goalId === 'string' ? { goalId: f.goalId } : {}),
+                    }))
+                : [],
+            },
+          }
+        : {}),
     }
   }
   return weeks
@@ -328,6 +346,7 @@ function sanitizeSettings(value: unknown): Settings {
     planReminderEnabled: asBoolean(row.planReminderEnabled),
     planReminderMinutes,
     focusMinutes,
+    ...(row.autoRescheduleMissed === true ? { autoRescheduleMissed: true } : {}),
   }
 }
 

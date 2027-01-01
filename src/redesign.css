@@ -988,3 +988,37 @@ input, select, textarea { border-radius: 14px; }
 .target-chip select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .target-chip.static { position: static; }
 .goal-break, .goal-chat-open, .goal-brief-toggle { display: inline-flex; }
+
+/* Weekly review, reschedule, banners */
+.app-banner { display: flex; align-items: center; gap: 8px; margin: 8px 12px 0; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent, #7c3aed) 12%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent, #7c3aed) 30%, transparent); }
+.app-banner span { flex: 1; font-size: 0.9rem; }
+.app-banner .primary-btn { padding: 6px 12px; white-space: nowrap; }
+.missed-banner { background: color-mix(in srgb, var(--ochre, #d97706) 14%, var(--card)); border-color: color-mix(in srgb, var(--ochre, #d97706) 35%, transparent); }
+.time-block.missed { opacity: 0.72; outline: 1px dashed color-mix(in srgb, var(--rose, #e11d48) 55%, transparent); outline-offset: -2px; }
+.time-block.missed .block-body strong::after { content: ' · missed'; font-weight: 600; font-size: 0.72rem; opacity: 0.8; }
+.review-kpis { grid-template-columns: repeat(2, 1fr); }
+.review-section { margin-top: 12px; display: grid; gap: 6px; }
+.review-section h3 { margin: 0; font-size: 0.95rem; }
+.review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.review-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 0.88rem; flex-wrap: wrap; }
+.review-list.past li { display: grid; }
+.review-text { white-space: pre-wrap; margin: 0; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--accent, #7c3aed) 8%, transparent); font-size: 0.9rem; }
+.saved-review { margin-top: 8px; }
+.weekly-review-open { margin-top: 8px; }
+.reschedule-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.reschedule-item { display: flex; gap: 8px; align-items: flex-start; padding: 8px; border-radius: 12px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.reschedule-item.off { opacity: 0.55; }
+.reschedule-body { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.reschedule-body small { flex-basis: 100%; color: var(--muted); }
+
+/* Keep Stats category figures clear of the floating add button on phones */
+@media (max-width: 959px) {
+  .analytics-layout .cat-bars .cat-bar-head,
+  .analytics-layout .cat-total,
+  .analytics-layout .stat-list li { padding-right: 64px; }
+}
+@media (max-width: 480px) {
+  .app-banner { flex-wrap: wrap; }
+  .app-banner span { flex-basis: calc(100% - 44px); }
+  .app-banner .icon-btn { margin-left: auto; }
+}
