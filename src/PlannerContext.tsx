@@ -1,3 +1,5 @@
+import type { PlannerData as TripPlannerData } from './types'
+import { goalPortable, habitPortable, tripOn } from './trips'
 import { isAutoTravel, plainBlocks, withTravel, TRAVEL_CATEGORY, travelCategory } from './places'
 import type { PlaceBook } from './types'
 import { CapacityLedger } from './capacity'
@@ -83,6 +85,7 @@ type PlannerContextValue = {
   setGoalCategory: (scope: GoalScope, id: string, categoryId: string) => void
   setItemPlace: (kind: GoalScope | 'habit', id: string, placeId: string) => void
   savePlaces: (book: PlaceBook) => void
+  updateTravelData: (update: (data: TripPlannerData) => TripPlannerData, undoLabel?: string) => void
   setGoalPriority: (scope: GoalScope, id: string, priority: GoalPriority) => void
   setGoalTargetMonth: (scope: GoalScope, id: string, targetMonth: string) => void
   addHabit: (name: string, categoryId?: string) => void
@@ -246,7 +249,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const shiftPeriod = useCallback((amount: number) => {
-    setDate((current) => shiftDateKey(current, view === 'habits' || view === 'stats' ? 'day' : view, amount))
+    setDate((current) => shiftDateKey(current, view === 'habits' || view === 'stats' || view === 'travel' ? 'day' : view, amount))
   }, [view])
 
   const goCurrent = useCallback(() => {
@@ -364,6 +367,12 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     }
     commit(next)
   }, [commit])
+
+  const updateTravelData = useCallback((update: (data: PlannerData) => PlannerData, undoLabel?: string) => {
+    const next = update(dataRef.current)
+    if (undoLabel) commitUndoable(next, undoLabel)
+    else commit(next)
+  }, [commit, commitUndoable])
 
   const setGoalPriority = useCallback((scope: GoalScope, id: string, priority: GoalPriority) => {
     mutateGoals(scope, (goals) =>
@@ -888,7 +897,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
             priority: false,
             categoryId: block.categoryId,
             ...(block.habitId ? { habitId: block.habitId } : {}),
-            ...(block.placeId ? { placeId: block.placeId } : {}),
+            ...(block.placeId && !tripOn(next, date) ? { placeId: block.placeId } : {}),
+            ...(tripOn(next, date) ? { portable: true } : {}),
           },
         ],
       }))
@@ -1061,6 +1071,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       next = materializeRecurring(next, date)
       for (const block of blocks) {
         const page = getDay(next, date)
+        const trip = tripOn(next, date)
+        if (trip && !(block.habitId ? habitPortable(next, block.habitId, trip) : goalPortable(next, block.goalId, trip))) continue
         const durationMinutes = Math.max(30, block.durationMinutes)
         const month = monthKey(date)
         if (block.habitId) {
@@ -1094,7 +1106,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
               ...(block.categoryId ? { categoryId: block.categoryId } : {}),
               ...(goalId ? { goalId } : {}),
                     ...(block.habitId ? { habitId: block.habitId } : {}),
-                    ...(block.placeId ? { placeId: block.placeId } : {}),
+                    ...(block.placeId && !tripOn(next, date) ? { placeId: block.placeId } : {}),
+                    ...(tripOn(next, date) ? { portable: true } : {}),
             },
           ],
         }))
@@ -1225,6 +1238,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       setGoalCategory,
       setItemPlace,
       savePlaces,
+      updateTravelData,
       setGoalPriority,
       setGoalTargetMonth,
       addHabit,
@@ -1293,6 +1307,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       setGoalCategory,
       setItemPlace,
       savePlaces,
+      updateTravelData,
       setGoalPriority,
       setGoalTargetMonth,
       addHabit,

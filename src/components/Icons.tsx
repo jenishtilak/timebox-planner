@@ -53,7 +53,7 @@ export function GearIcon() {
   )
 }
 
-export function NavIcon({ name }: { name: 'year' | 'month' | 'week' | 'day' | 'habits' | 'stats' }) {
+export function NavIcon({ name }: { name: 'year' | 'month' | 'week' | 'day' | 'habits' | 'stats' | 'travel' }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
@@ -84,6 +84,12 @@ export function NavIcon({ name }: { name: 'year' | 'month' | 'week' | 'day' | 'h
       {name === 'habits' ? (
         <>
           <path d="M12 20s-6.5-4.1-6.5-8.4A3.6 3.6 0 0 1 12 8.2a3.6 3.6 0 0 1 6.5 3.4C18.5 15.9 12 20 12 20z" {...common} />
+        </>
+      ) : null}
+      {name === 'travel' ? (
+        <>
+          <rect x="5" y="7" width="14" height="13" rx="2.5" {...common} />
+          <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M9 11v5M15 11v5M8 20v1M16 20v1" {...common} />
         </>
       ) : null}
       {name === 'stats' ? (

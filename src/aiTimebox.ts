@@ -1,3 +1,4 @@
+import { goalPortable, habitPortable, tripOn } from './trips'
 import { placeName, plainBlocks, resolver, travelDay, travelMinutes } from './places'
 import { applyRecurring } from './follow'
 import { CapacityLedger, allGoals, capacitySummary, effectiveCapacity, fmtHours } from './capacity'
@@ -52,6 +53,7 @@ export type TimeboxOptions = {
 }
 
 export type ProposedBlock = {
+  portable?: boolean
   placeId?: string
   key: string
   date: string
@@ -262,10 +264,16 @@ function overlapsAny(start: number, end: number, list: Array<{ startMinutes: num
   return list.some((block) => start < block.startMinutes + block.durationMinutes && block.startMinutes < end)
 }
 
-type TakenBlock = { startMinutes: number; durationMinutes: number; placeId?: string; goalId?: string; habitId?: string }
+type TakenBlock = { portable?: boolean; startMinutes: number; durationMinutes: number; placeId?: string; goalId?: string; habitId?: string }
+const TRIP_GOAL_MINUTES = 60
+function placeNear(...args: Parameters<typeof placeNearBase>): TakenBlock | null {
+  const result = placeNearBase(...args)
+  if (result && tripOn(args[0], args[1])) return { startMinutes: result.startMinutes, durationMinutes: result.durationMinutes, portable: true }
+  return result
+}
 
 /** Finds the requested slot, or the nearest free slot of the same length (shrinking down to 30 min if needed). */
-function placeNear(
+function placeNearBase(
   data: PlannerData,
   date: string,
   options: TimeboxOptions,
@@ -275,11 +283,20 @@ function placeNear(
   budgetLeft: number,
   goalId?: string,
 ): TakenBlock | null {
+  const trip = tripOn(data, date)
+  if (trip) {
+    if (!goalPortable(data, goalId, trip)) return null
+    const existing = getDay(applyRecurring(data, date), date).blocks
+    // Trip days are busy: allow only one hour of portable goal work in the gaps.
+    const used = [...existing.filter((b) => b.portable && !b.habitId), ...taken.filter((b) => b.portable)].reduce((n, b) => n + b.durationMinutes, 0)
+    budgetLeft = Math.min(budgetLeft, TRIP_GOAL_MINUTES - used)
+    if (budgetLeft < 30) return null
+  }
   const winStart = Math.ceil(Math.max(options.windowStart, data.settings.dayStartMinutes) / 30) * 30
   const winEnd = Math.floor(Math.min(options.windowEnd, data.settings.dayEndMinutes) / 30) * 30
   const busy = [...occupiedBlocks(data, date), ...taken]
   const r = resolver(data)
-  const place = goalId ? r.goalPlace(goalId) : undefined
+  const place = goalId && !trip ? r.goalPlace(goalId) : undefined
   let route: ReturnType<typeof travelDay> | null = null
   if (data.places?.items.length) {
     const existing = getDay(applyRecurring(data, date), date).blocks
@@ -341,7 +358,9 @@ function mockBlocks(input: DayPlanInput, free: Slot[]): unknown {
   return { blocks }
 }
 
-async function planDay(input: DayPlanInput): Promise<{ blocks: ProposedBlock[]; dropped: number }> {
+async function planDay(originalInput: DayPlanInput): Promise<{ blocks: ProposedBlock[]; dropped: number }> {
+  const dayTrip = tripOn(originalInput.data, originalInput.date)
+  const input = dayTrip ? { ...originalInput, goals: originalInput.goals.filter((g) => goalPortable(originalInput.data, g.id, dayTrip)) } : originalInput
   const { data, date, goals, options } = input
   const priorSlots = (input.prior ?? [])
     .filter((block) => block.date === date)
@@ -351,7 +370,7 @@ async function planDay(input: DayPlanInput): Promise<{ blocks: ProposedBlock[]; 
     .filter((block) => block.date === date)
     .reduce((sum, block) => sum + block.durationMinutes, 0)
   const freeMinutes = free.reduce((sum, slot) => sum + slot.end - slot.start, 0)
-  const budget = Math.min(options.minutesPerDay - usedBefore - (options.habitMinutes?.[date] ?? 0), freeMinutes)
+  const budget = Math.min(options.minutesPerDay - usedBefore - (options.habitMinutes?.[date] ?? 0), freeMinutes, dayTrip ? TRIP_GOAL_MINUTES : Infinity)
   if (budget < 30 || goals.length === 0) return { blocks: [], dropped: 0 }
 
   let raw: Record<string, unknown>
@@ -403,6 +422,7 @@ async function planDay(input: DayPlanInput): Promise<{ blocks: ProposedBlock[]; 
       date,
       startMinutes: placed.startMinutes,
       durationMinutes: placed.durationMinutes,
+      ...(placed.portable ? { portable: true } : {}),
       goalId: goal.id,
       title: goal.text,
       categoryId: goal.categoryId,
@@ -502,19 +522,35 @@ async function planWeekDays(input: WeekPlanInput): Promise<{ blocks: ProposedBlo
     const taken = takenByDay.get(date) ?? []
     const used = usedByDay.get(date) ?? 0
     const minutes = num(row.minutes ?? row.durationMinutes)
-    const placed = placeNear(data, date, options, parseClock(row.start ?? row.startMinutes), Number.isFinite(minutes) ? minutes : 60, taken, options.minutesPerDay - used - (options.habitMinutes?.[date] ?? 0), goal.id)
+    let placed = placeNear(data, date, options, parseClock(row.start ?? row.startMinutes), Number.isFinite(minutes) ? minutes : 60, taken, options.minutesPerDay - used - (options.habitMinutes?.[date] ?? 0), goal.id)
+    let actualDate = date
+    let actualTaken = taken
+    const dayTrip = tripOn(data, date)
+    if (!placed && dayTrip && !goalPortable(data, goal.id, dayTrip)) {
+      for (const alternative of days) {
+        if (alternative === date || tripOn(data, alternative)) continue
+        const altTaken = takenByDay.get(alternative) ?? []
+        placed = placeNear(data, alternative, options, parseClock(row.start ?? row.startMinutes), Number.isFinite(minutes) ? minutes : 60, altTaken, options.minutesPerDay - (usedByDay.get(alternative) ?? 0) - (options.habitMinutes?.[alternative] ?? 0), goal.id)
+        if (placed) {
+          actualDate = alternative
+          actualTaken = altTaken
+          break
+        }
+      }
+    }
     if (!placed) {
       dropped += 1
       continue
     }
-    taken.push(placed)
-    takenByDay.set(date, taken)
-    usedByDay.set(date, used + placed.durationMinutes)
+    actualTaken.push(placed)
+    takenByDay.set(actualDate, actualTaken)
+    usedByDay.set(actualDate, (usedByDay.get(actualDate) ?? 0) + placed.durationMinutes)
     out.push({
       key: nextKey('b'),
-      date,
+      date: actualDate,
       startMinutes: placed.startMinutes,
       durationMinutes: placed.durationMinutes,
+      ...(placed.portable ? { portable: true } : {}),
       goalId: goal.id,
       title: goal.text,
       categoryId: goal.categoryId,
@@ -578,8 +614,11 @@ async function planMonthRough(
     const week = active.find((item) => item.weekStart === weekStart)
     if (!week) continue
     let budgetHours = week.days.reduce((sum, day) => sum + Math.max(0, options.minutesPerDay - (options.habitMinutes?.[day] ?? 0)), 0) / 60
+    const tripBudget = new Map<string, number>()
     const seen = new Set<string>()
     const weekPlaces: string[] = []
+    const normalHours = week.days.filter((day) => !tripOn(data, day)).reduce((sum, day) => sum + Math.max(0, options.minutesPerDay - (options.habitMinutes?.[day] ?? 0)), 0) / 60
+    let usedNormalHours = 0
     for (const item of asArray(weekRow.items)) {
       if (!item || typeof item !== 'object') continue
       const row = item as Record<string, unknown>
@@ -593,8 +632,30 @@ async function planMonthRough(
       const previousPlace = weekPlaces[weekPlaces.length - 1]
       const travelHours = place && previousPlace ? travelMinutes(data, previousPlace, place) / 60 : 0
       if (hours > budgetHours - travelHours) hours = Math.floor(Math.max(0, budgetHours - travelHours) * 2) / 2
+      if (week.days.some((day) => tripOn(data, day))) {
+        let portableHours = 0
+        for (const day of week.days) {
+          const trip = tripOn(data, day)
+          if (trip && goalPortable(data, goal.id, trip)) portableHours += Math.max(0, TRIP_GOAL_MINUTES / 60 - (tripBudget.get(day) ?? 0))
+        }
+        const limit = Math.max(0, normalHours - usedNormalHours) + portableHours - travelHours
+        if (hours > limit) hours = Math.floor(Math.max(0, limit) * 2) / 2
+      }
       if (hours <= 0) continue
       budgetHours -= hours + travelHours
+      let remainingHours = hours + travelHours
+      const normalUse = Math.min(remainingHours, Math.max(0, normalHours - usedNormalHours))
+      usedNormalHours += normalUse
+      remainingHours -= normalUse
+      for (const day of week.days) {
+        const trip = tripOn(data, day)
+        if (remainingHours <= 0) break
+        if (trip && goalPortable(data, goal.id, trip)) {
+          const use = Math.min(remainingHours, Math.max(0, TRIP_GOAL_MINUTES / 60 - (tripBudget.get(day) ?? 0)))
+          tripBudget.set(day, (tripBudget.get(day) ?? 0) + use)
+          remainingHours -= use
+        }
+      }
       if (place) weekPlaces.push(place)
       seen.add(goal.id)
       const text = String(row.subGoal ?? '').trim().slice(0, 140) || goal.text
@@ -718,8 +779,10 @@ type BuildInput = {
 
 const PLACE_RULE = ' Take places into account. Group work at the same place together on the same day and in consecutive time to reduce travel, while respecting priorities. Leave enough free time between boxes at different places for the listed travel minutes (or the default travel time). Do not create separate Travel boxes yourself; the app adds them automatically.'
 
+const TRIP_RULE = ' Trip days are busy with travel. Do not schedule ordinary goals on them. Only goals marked portable for that trip day may use a short gap there, and only portable habits should continue during trips.'
+
 /** Adds places and travel constraints, and labels every proposed item with its place. */
-export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+async function buildTimeboxWithPlaces(input: BuildInput): Promise<TimeboxProposal> {
   const data = input.data
   const book = data.places
   if (!book?.items.length) return buildTimeboxWithChat(input)
@@ -804,6 +867,59 @@ export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxPr
       const p = r.goalPlace(g.goalId);
       return p ? { ...g, placeId: p } : g;
     }),
+  };
+}
+
+export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+  const data = input.data
+  const days = periodDays(input.level, input.anchor, input.today);
+  if (!days.some((d) => tripOn(data, d))) return buildTimeboxWithPlaces(input);
+  const chat: Chat = async (messages, maxTokens, goals) => {
+    const ui = messages.findIndex((m) => m.role === 'user');
+    const si = messages.findIndex((m) => m.role === 'system');
+    if (!goals || ui < 0 || si < 0) return input.chat(messages, maxTokens, goals);
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(messages[ui]!.content) as Record<string, unknown>;
+    } catch {
+      return input.chat(messages, maxTokens, goals);
+    }
+    const trips = (data.trips?.items ?? []).filter((t) => days.some((d) => t.status !== 'cancelled' && t.status !== 'completed' && d >= t.startDate && d <= t.endDate));
+    const context = trips.slice(0, 12).map((t) => ({
+      title: t.title,
+      destination: t.to,
+      from: t.startDate,
+      to: t.endDate,
+      status: 'busy',
+      portableGoalIds: goals.flatMap((g, i) => goalPortable(data, g.id, t) ? ['g' + (i + 1)] : []),
+      maxPortableGoalMinutesPerDay: TRIP_GOAL_MINUTES,
+    }));
+    parsed.trips = context;
+    const system = messages[si]!.content + TRIP_RULE;
+    while (!promptFits(system, JSON.stringify(parsed), 9000) && context.length > 1) context.pop();
+    return input.chat(messages.map((m, i) => i === si ? { ...m, content: system } : i === ui ? { ...m, content: JSON.stringify(parsed) } : m), maxTokens, goals);
+  };
+  let proposal: TimeboxProposal;
+  try {
+    proposal = await buildTimeboxWithPlaces({ ...input, chat });
+  } catch (e) {
+    if (e instanceof AiError && /No free time/.test(e.message)) {
+      throw new AiError(e.message + ' Trip days only allow portable goals. Mark a goal as portable in the Travel tab or choose another day.');
+    }
+    throw e;
+  }
+  return {
+    ...proposal,
+    blocks: proposal.blocks.flatMap((b) => {
+      const trip = tripOn(data, b.date);
+      if (!trip) return [b];
+      const ok = b.habitId ? habitPortable(data, b.habitId, trip) : goalPortable(data, b.goalId, trip);
+      if (!ok) return [];
+      const next = { ...b, portable: true };
+      delete next.placeId;
+      return [next];
+    }),
+    notes: [...proposal.notes, 'Trip days are kept for travel; only portable habits and up to one hour of portable goal work per day were scheduled there.'],
   };
 }
 
@@ -1098,7 +1214,9 @@ function distributeCapacity(input: {
         let weekly = 0
         for (const day of week.days) {
           const free = freeSlots(data, day, options).reduce((sum, slot) => sum + slot.end - slot.start, 0)
-          weekly += Math.min(free, Math.max(0, options.minutesPerDay - (options.habitMinutes?.[day] ?? 0)))
+          const trip = tripOn(data, day)
+          const tripLimit = trip ? (goalPortable(data, goal.id, trip) ? TRIP_GOAL_MINUTES : 0) : Infinity
+          weekly += Math.min(free, tripLimit, Math.max(0, options.minutesPerDay - (options.habitMinutes?.[day] ?? 0)))
         }
         const entries = roughOut.get(week.start) ?? new Map<string, number>()
         let travel = 0
@@ -1158,6 +1276,7 @@ function distributeCapacity(input: {
             date: day,
             startMinutes: placed.startMinutes,
       durationMinutes: placed.durationMinutes,
+      ...(placed.portable ? { portable: true } : {}),
             goalId: goal.id,
             title: goal.text,
             categoryId: goal.categoryId,

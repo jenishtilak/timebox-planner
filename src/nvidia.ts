@@ -1,3 +1,4 @@
+import { tripOn } from './trips'
 import { CapacityLedger, capacitySummary } from './capacity'
 import { addTempBlocks, habitContext, reserveHabits } from './habitSchedule'
 import type { DayPlanDraft, PlannerData, Settings } from './types'
@@ -145,6 +146,7 @@ export async function suggestDayPlan(data: PlannerData, date: string, apiKey: st
       role: 'user',
       content: JSON.stringify({
         date,
+        ...(tripOn(data, date) ? { trip: { title: tripOn(data, date)!.title, destination: tripOn(data, date)!.to, rule: 'Trip day is busy. Suggest only portable tasks that can be done while away from home, at most 60 minutes in total.' } } : {}),
         dayStart: formatMinutes(data.settings.dayStartMinutes),
         dayEnd: formatMinutes(data.settings.dayEndMinutes),
         dayStartMinutes: data.settings.dayStartMinutes,
@@ -180,9 +182,18 @@ export async function suggestDayPlan(data: PlannerData, date: string, apiKey: st
         return [{ title, startMinutes, durationMinutes }]
       })
     : []
+  const dayTrip = tripOn(data, date)
+  let portableLeft = 60
+  const allowed = dayTrip ? blocks.flatMap((block) => {
+    if (!/\b(read|reading|journal|meditat\w*|pray\w*|bible|stretch\w*|write|writing|study|learn\w*|listen\w*|podcast|walk\w*|call)\b/i.test(block.title)) return []
+    const duration = Math.min(block.durationMinutes, portableLeft)
+    if (duration < 30) return []
+    portableLeft -= duration
+    return [{ ...block, durationMinutes: duration }]
+  }) : blocks
   const ledger = new CapacityLedger(data)
   const month = date.slice(0, 7)
-  const fitted = fitPlanBlocks(withHabits, date, blocks).flatMap((block) => {
+  const fitted = fitPlanBlocks(withHabits, date, allowed).flatMap((block) => {
     if (!ledger.limited(month)) return [block]
     const duration = Math.min(block.durationMinutes, Math.floor(ledger.available(month, block.categoryId) / 30) * 30)
     if (duration < 30) return []

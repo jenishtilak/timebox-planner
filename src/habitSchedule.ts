@@ -1,3 +1,4 @@
+import { habitPortable, tripOn } from './trips'
 import { isAutoTravel, placeName, resolver, travelDay } from './places'
 import { applyRecurring, habitDone } from './follow'
 import { formatMinutes, getDay, parseDateKey, uid } from './time'
@@ -58,6 +59,8 @@ export function reserveHabits(
 
   for (const habit of habits) {
     if (existing.some((b) => b.habitId === habit.id) || habitDone(data, date, habit.id)) continue
+    const trip = tripOn(data, date)
+    if (trip && !habitPortable(data, habit.id, trip)) continue
     const duration = habit.durationMinutes ?? 30
     const pref = preferredRange(habit, start, end)
     const free = (s: number) => s >= start && s + duration <= end && busy.every((b) => s + duration <= b.start || s >= b.end)
@@ -66,7 +69,7 @@ export function reserveHabits(
     const inside = (s: number) => s >= pref.from && s + duration <= pref.to
     candidates.sort((a, b) => Number(inside(b)) - Number(inside(a)) || Math.abs(a - pref.want) - Math.abs(b - pref.want) || a - b)
     let found: number | undefined
-    const place = route ? places.habitPlace(habit.id) : undefined
+    const place = route && !trip ? places.habitPlace(habit.id) : undefined
     if (route && (place || existing.some((b) => places.blockPlace(b)) || blocks.some((b) => places.blockPlace(b)))) {
       const order = new Map(candidates.map((c, i) => [c, i]))
       const evaluated = candidates.map((c) => {
@@ -95,6 +98,7 @@ export function reserveHabits(
       done: false,
       priority: false,
       habitId: habit.id,
+      ...(trip ? { portable: true } : {}),
       ...(habit.categoryId ? { categoryId: habit.categoryId } : {}),
     }
     blocks.push(block)
@@ -118,7 +122,7 @@ export function addTempBlocks(data: PlannerData, items: Array<{ date: string; bl
 export function habitContext(data: PlannerData, dates: string[]) {
   return dates.map((date) => ({
     date,
-    habits: data.habits.filter((h) => habitDue(h, date)).map((h) => {
+    habits: data.habits.filter((h) => habitDue(h, date) && (!tripOn(data, date) || habitPortable(data, h.id, tripOn(data, date)!))).map((h) => {
       const block = getDay(applyRecurring(data, date), date).blocks.find((b) => b.habitId === h.id)
       return {
         name: h.name,

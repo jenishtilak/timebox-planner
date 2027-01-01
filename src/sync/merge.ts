@@ -1,3 +1,4 @@
+import { mergeTrips } from '../trips'
 import { mergePlaces, plainBlocks, withTravel } from '../places'
 import { mergeCapacity } from '../capacity'
 import { defaultSettings } from '../time'
@@ -122,6 +123,7 @@ function mergeGoals(local: GoalItem[], remote: GoalItem[]): GoalItem[] {
       if (!existing.estimatedHours && goal.estimatedHours) existing.estimatedHours = goal.estimatedHours
       if (!existing.brief && goal.brief) existing.brief = goal.brief
       if (!existing.placeId && goal.placeId) existing.placeId = goal.placeId
+      if (existing.portable === undefined && goal.portable !== undefined) existing.portable = goal.portable
       if (goal.chat?.length) {
         const seen = new Set<string>()
         const merged = [...(existing.chat ?? []), ...goal.chat]
@@ -235,8 +237,10 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
   const settings = monthlyCapacity ? { ...mergedSettings, monthlyCapacity } : mergedSettings
 
   const places = mergePlaces(local.places, remote.places)
+  const trips = mergeTrips(local.trips, remote.trips)
   const result: PlannerData = {
     ...(places ? { places } : {}),
+    ...(trips ? { trips } : {}),
     version: 1,
     settings,
     days,

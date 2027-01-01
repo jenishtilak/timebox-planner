@@ -11,6 +11,7 @@ export type PlaceBlock = {
   placeId?: string
   habitId?: string
   goalId?: string
+  portable?: boolean
   travel?: TravelInfo
 }
 
@@ -143,7 +144,7 @@ export function makeResolver(data: PlannerData) {
     return h ? valid(h.placeId) ?? goalPlace(h.goalId) : undefined
   }
   const blockPlace = (b: PlaceBlock): string | undefined => {
-    if (!known.size || b.travel) return undefined
+    if (!known.size || b.travel || b.portable) return undefined
     return valid(b.placeId) ?? (b.habitId ? habitPlace(b.habitId) : goalPlace(b.goalId))
   }
   return { goalPlace, habitPlace, blockPlace, valid }

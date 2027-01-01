@@ -1,3 +1,4 @@
+import { goalPortable, habitPortable, tripOn } from './trips'
 import { isAutoTravel, plainBlocks, resolver, travelDay } from './places'
 import { applyRecurring } from './follow'
 import { CapacityLedger } from './capacity'
@@ -119,6 +120,14 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
       const date = addDays(today, offset)
       if (item.block.habitId && date !== item.date) continue
       if (skipWeekdays.includes(parseDateKey(date).getDay())) continue
+      const trip = tripOn(data, date)
+      if (trip) {
+        const ownTrip = item.block.tripId === trip.id
+        const portable = item.block.portable || (item.block.habitId ? habitPortable(data, item.block.habitId, trip) : goalPortable(data, item.block.goalId, trip))
+        if (!ownTrip && !portable) continue
+      } else if (item.block.tripId && data.trips?.items.some((t) => t.id === item.block.tripId && t.startDate <= item.date && item.date <= t.endDate)) {
+        continue
+      }
       const crossMonth = date.slice(0, 7) !== item.date.slice(0, 7)
       if (!item.block.habitId && crossMonth && ledger.available(date.slice(0, 7), categoryId) < duration) continue
       ensureHabits(date)

@@ -1,3 +1,4 @@
+import { sanitizeTrips } from './trips'
 import { sanitizePlaces } from './places'
 import { sanitizeCapacity } from './capacity'
 import { sanitizeHabitSchedule } from './habitSchedule'
@@ -104,7 +105,7 @@ function sanitizeDump(value: unknown): DumpItem[] {
     const row = item as Record<string, unknown>
     const text = asString(row.text).trim()
     if (!text) return []
-    return [{ id: asString(row.id) || crypto.randomUUID(), text, done: asBoolean(row.done) }]
+    return [{ id: asString(row.id) || crypto.randomUUID(), text, done: asBoolean(row.done), ...(typeof row.tripId === 'string' && row.tripId ? { tripId: row.tripId } : {}) }]
   })
 }
 
@@ -147,6 +148,8 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   if (typeof row.goalId === 'string' && row.goalId) block.goalId = row.goalId
   if (typeof row.habitId === 'string' && row.habitId) block.habitId = row.habitId
   if (typeof row.placeId === 'string' && row.placeId) block.placeId = row.placeId
+  if (typeof row.tripId === 'string' && row.tripId) block.tripId = row.tripId
+  if (row.portable === true) block.portable = true
   if (validTravel && travel) block.travel = { from: travel.from as string, to: travel.to as string, ...(travel.auto === true ? { auto: true } : {}) }
   return block
 }
@@ -163,6 +166,7 @@ function sanitizeGoals(value: unknown): GoalItem[] {
       text,
       done: asBoolean(row.done),
     }
+    if (typeof row.portable === 'boolean') goal.portable = row.portable
     if (typeof row.parentId === 'string' && row.parentId) goal.parentId = row.parentId
     if (typeof row.placeId === 'string' && row.placeId) goal.placeId = row.placeId
     if (typeof row.categoryId === 'string' && row.categoryId) goal.categoryId = row.categoryId
@@ -287,6 +291,7 @@ function sanitizeHabits(value: unknown, missing: boolean): Habit[] {
     if (typeof row.categoryId === 'string' && row.categoryId) habit.categoryId = row.categoryId
     Object.assign(habit, sanitizeHabitSchedule(row))
     if (typeof row.goalId === 'string' && row.goalId) habit.goalId = row.goalId
+    if (typeof row.portable === 'boolean') habit.portable = row.portable
     if (typeof row.placeId === 'string' && row.placeId) habit.placeId = row.placeId
     if (typeof row.updatedAt === 'number' && Number.isFinite(row.updatedAt)) habit.updatedAt = row.updatedAt
     return [habit]
@@ -388,6 +393,7 @@ export function sanitizePlanner(value: unknown): PlannerData | null {
     habitLog: sanitizeHabitLog(row.habitLog),
     recurring: sanitizeRecurring(row.recurring),
     ...(sanitizePlaces(row.places) ? { places: sanitizePlaces(row.places) } : {}),
+    ...(sanitizeTrips(row.trips) ? { trips: sanitizeTrips(row.trips) } : {}),
   }
 }
 

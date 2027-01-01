@@ -1,3 +1,4 @@
+import { QuickTravel } from './TravelView'
 import { PlaceSelect } from './Places'
 import { isAutoTravel, resolver } from '../places'
 import { useState } from 'react'
@@ -23,6 +24,14 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
   const [categoryId, setCategoryId] = useState(block?.categoryId ?? '')
   const [placeId, setPlaceId] = useState(block?.placeId ?? '')
   const [saveError, setSaveError] = useState('')
+  const [addingTravel, setAddingTravel] = useState(false)
+  const quickTravel = (
+    <div className="quick-travel-wrap">
+      {addingTravel
+        ? <QuickTravel blockId={blockId} onClose={() => setAddingTravel(false)} />
+        : <button type="button" className="ghost-btn" onClick={() => setAddingTravel(true)}>Add travel</button>}
+    </div>
+  )
 
   if (!block) return null
 
@@ -41,6 +50,7 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
             <input type="checkbox" checked={block.done} onChange={() => toggleBlock(block.id)} />
             <span>Mark done</span>
           </label>
+          {quickTravel}
           <div className="sheet-actions">
             <button type="button" className="primary-btn" onClick={onClose}>Done</button>
           </div>
@@ -129,6 +139,7 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
           inherited={block.habitId ? resolver(data).habitPlace(block.habitId) : resolver(data).goalPlace(block.goalId)}
           onChange={setPlaceId}
         />
+        {quickTravel}
         <fieldset className="swatches">
           <legend>Color</legend>
           {BLOCK_COLORS.map((value) => (

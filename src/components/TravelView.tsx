@@ -1,0 +1,467 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { planTrip } from '../aiTripPlan'
+import { allGoals } from '../capacity'
+import { usePlanner } from '../PlannerContext'
+import { addDays, formatDayLabel, formatMinutes, todayKey, uid } from '../time'
+import { applyTripPlan, deleteTrip, ensureTripPlaces, goalPortable, habitPortable, nearestSlot, sanitizeTripPlan, tripDates, tripOn, upsertTrip } from '../trips'
+import type { Trip, TripItem, TripPlan, TripStatus } from '../types'
+import './travel.css'
+
+const STATUS: Record<TripStatus, string> = { planned: 'Planned', booked: 'Booked', completed: 'Completed', cancelled: 'Cancelled' }
+const KIND: Record<TripItem['kind'], string> = { travel: 'Travel', meeting: 'Meeting', visit: 'Visit', free: 'Free time', meal: 'Meal', habit: 'Habit' }
+const time = (m: number) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
+
+export function TravelView() {
+  const { data, date, nvidiaKey, updateTravelData, openDay } = usePlanner()
+  const [editing, setEditing] = useState<Trip | null>(null)
+  const [preview, setPreview] = useState<{ tripId: string; plan: TripPlan } | null>(null)
+  const [excluded, setExcluded] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [filter, setFilter] = useState<'upcoming' | 'all'>('upcoming')
+  const [deleting, setDeleting] = useState('')
+  const goals = allGoals(data)
+  const today = todayKey()
+
+  const newTrip = () => {
+    const start = date > today ? date : addDays(today, 3)
+    setError('')
+    setEditing({
+      id: uid(), title: '', from: data.places?.items.find((p) => p.name.toLowerCase() === 'home')?.name ?? '',
+      to: '', startDate: start, endDate: addDays(start, 1), purpose: '', goalIds: [], notes: '', status: 'planned', updatedAt: Date.now(),
+    })
+  }
+  const newTripRef = useRef(newTrip)
+  newTripRef.current = newTrip
+  useEffect(() => {
+    const handler = () => newTripRef.current()
+    window.addEventListener('timebox-add-trip', handler)
+    return () => window.removeEventListener('timebox-add-trip', handler)
+  }, [])
+
+  const trips = [...(data.trips?.items ?? [])]
+    .filter((t) => filter === 'all' || (t.endDate >= today && t.status !== 'cancelled' && t.status !== 'completed'))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))
+
+  async function generate(trip: Trip) {
+    if (busy) return
+    setBusy(trip.id)
+    setError('')
+    setMessage('')
+    try {
+      const plan = await planTrip(data, trip, nvidiaKey)
+      setExcluded(new Set())
+      setPreview({ tripId: trip.id, plan })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not plan this trip. Try again.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  function saveTrip(event: FormEvent) {
+    event.preventDefault()
+    if (!editing) return
+    const trip = { ...editing, title: editing.title.trim(), from: editing.from.trim(), to: editing.to.trim(), purpose: editing.purpose.trim(), notes: editing.notes.trim() }
+    if (!trip.title || !trip.from || !trip.to) { setError('Enter a title, starting place and destination.'); return }
+    if (trip.from.toLowerCase() === trip.to.toLowerCase()) { setError('The starting place and destination must be different.'); return }
+    if (!trip.startDate || !trip.endDate || trip.endDate < trip.startDate) { setError('The end date must be on or after the start date.'); return }
+    if (tripDates(trip).length === 0 || addDays(trip.startDate, tripDates(trip).length - 1) < trip.endDate) { setError('Choose a trip of up to 60 days.'); return }
+    updateTravelData((current) => {
+      const previous = current.trips?.items.find((t) => t.id === trip.id)
+      const nextTrip: Trip = { ...trip }
+      const plan = previous?.plan ? sanitizeTripPlan(previous.plan, trip) : undefined
+      if (plan) nextTrip.plan = plan
+      return ensureTripPlaces(upsertTrip(current, nextTrip), [trip.from, trip.to])
+    })
+    setEditing(null)
+    setError('')
+  }
+
+  function setPortable(kind: 'goal' | 'habit', id: string, value: boolean) {
+    updateTravelData((current) => {
+      if (kind === 'habit') return { ...current, habits: current.habits.map((h) => h.id === id ? { ...h, portable: value, updatedAt: Date.now() } : h) }
+      const mapPages = <P extends { goals: import('../types').GoalItem[] }>(pages: Record<string, P>): Record<string, P> =>
+        Object.fromEntries(Object.entries(pages).map(([k, p]) => [k, p.goals.some((g) => g.id === id) ? { ...p, goals: p.goals.map((g) => g.id === id ? { ...g, portable: value } : g) } : p]))
+      return { ...current, years: mapPages(current.years), months: mapPages(current.months), weeks: mapPages(current.weeks) }
+    })
+  }
+
+  const toggle = (id: string) => setExcluded((old) => {
+    const next = new Set(old)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  })
+
+  function applyPreview() {
+    if (!preview) return
+    const plan: TripPlan = {
+      itinerary: preview.plan.itinerary.filter((i) => !excluded.has(i.id)),
+      prep: preview.plan.prep.filter((i) => !excluded.has(i.id)),
+      packing: preview.plan.packing.filter((i) => !excluded.has(i.id)),
+    }
+    try {
+      const result = applyTripPlan(data, preview.tripId, plan)
+      updateTravelData((current) => applyTripPlan(current, preview.tripId, plan).data, 'Trip plan applied')
+      setMessage('Trip added to your planner: ' + result.boxes + ' time box' + (result.boxes === 1 ? '' : 'es') +
+        (result.dumps ? ', ' + result.dumps + ' brain dump item' + (result.dumps === 1 ? '' : 's') : '') +
+        (result.moved ? '. ' + result.moved + ' item' + (result.moved === 1 ? ' was' : 's were') + ' moved around existing time boxes.' : '.'))
+      setPreview(null)
+      setError('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not apply this trip plan.')
+    }
+  }
+
+  const portableTrip: Trip = trips[0] ?? tripOn(data, date) ?? {
+    id: '', title: '', from: '', to: '', startDate: today, endDate: today, purpose: '', goalIds: [], notes: '', status: 'planned', updatedAt: 0,
+  }
+
+  return (
+    <div className="horizon-stack travel-layout">
+      <section className="panel">
+        <div className="panel-head travel-head">
+          <h2>Trips</h2>
+          <button type="button" className="primary-btn" onClick={newTrip}>Add trip</button>
+        </div>
+        <p className="panel-lead">Plan your journeys, packing and preparations. On trip days, AI timeboxing schedules only portable habits and goals.</p>
+        <div className="travel-actions" role="group" aria-label="Show trips">
+          <button type="button" className={filter === 'upcoming' ? 'ghost-btn selected' : 'text-btn'} aria-pressed={filter === 'upcoming'} onClick={() => setFilter('upcoming')}>Upcoming</button>
+          <button type="button" className={filter === 'all' ? 'ghost-btn selected' : 'text-btn'} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All trips</button>
+        </div>
+        {message ? <p className="fine-print" role="status">{message}</p> : null}
+        {error && !editing && !preview ? <p className="form-error" role="alert">{error}</p> : null}
+      </section>
+
+      {trips.length === 0 ? (
+        <section className="panel">
+          <div className="empty-state">
+            <strong>{filter === 'upcoming' ? 'No upcoming trips' : 'No trips yet'}</strong>
+            <span>Add a trip, then let Nemotron draft your itinerary, packing list and preparation tasks.</span>
+          </div>
+        </section>
+      ) : null}
+
+      {trips.map((trip) => (
+        <article className="panel trip-card" key={trip.id} aria-label={trip.title}>
+          <div className="travel-head">
+            <h3>{trip.title}</h3>
+            <select aria-label={'Status of ' + trip.title} className={'trip-status status-' + trip.status} value={trip.status}
+              onChange={(e) => {
+                const status = e.target.value as TripStatus
+                updateTravelData((current) => {
+                  const t = current.trips?.items.find((x) => x.id === trip.id)
+                  return t ? upsertTrip(current, { ...t, status }) : current
+                })
+              }}>
+              {Object.entries(STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>
+          <p className="trip-route">{trip.from} → {trip.to}</p>
+          <p className="fine-print">
+            {formatDayLabel(trip.startDate)}{trip.endDate !== trip.startDate ? ' – ' + formatDayLabel(trip.endDate) : ''}
+            {' · '}{tripDates(trip).length} day{tripDates(trip).length === 1 ? '' : 's'}
+          </p>
+          {trip.purpose ? <p>{trip.purpose}</p> : null}
+          {trip.goalIds.length ? (
+            <div className="travel-actions">
+              {trip.goalIds.map((id) => goals.get(id) ? <span className="place-chip" key={id}>{goals.get(id)!.text}</span> : null)}
+            </div>
+          ) : null}
+          {trip.notes ? <p className="trip-notes">{trip.notes}</p> : null}
+          <div className="travel-actions">
+            <button type="button" className="primary-btn" disabled={!!busy} onClick={() => void generate(trip)}>
+              {busy === trip.id ? 'Planning trip…' : 'Plan trip with AI'}
+            </button>
+            <button type="button" className="ghost-btn" disabled={!!busy} onClick={() => { setError(''); setEditing({ ...trip, goalIds: [...trip.goalIds] }) }}>Edit</button>
+            <button type="button" className="text-btn" disabled={!!busy} onClick={() => setDeleting(deleting === trip.id ? '' : trip.id)}>Delete</button>
+          </div>
+          {deleting === trip.id ? (
+            <div className="trip-delete" role="group" aria-label="Delete trip">
+              <p>Delete this trip? Completed items will stay in your planner.</p>
+              <div className="travel-actions">
+                <button type="button" className="danger-btn" onClick={() => { updateTravelData((d) => deleteTrip(d, trip.id, true), 'Trip deleted'); setDeleting('') }}>Delete trip and its plans</button>
+                <button type="button" className="ghost-btn" onClick={() => { updateTravelData((d) => deleteTrip(d, trip.id, false), 'Trip deleted'); setDeleting('') }}>Delete trip, keep plans</button>
+                <button type="button" className="text-btn" onClick={() => setDeleting('')}>Cancel</button>
+              </div>
+            </div>
+          ) : null}
+          {trip.plan ? (
+            <div className="trip-saved">
+              <details>
+                <summary>Packing checklist ({trip.plan.packing.filter((p) => p.done).length}/{trip.plan.packing.length})</summary>
+                <ul className="trip-list">
+                  {trip.plan.packing.map((p) => (
+                    <li key={p.id}>
+                      <label className="trip-check">
+                        <input type="checkbox" checked={p.done} onChange={(e) => {
+                          const done = e.target.checked
+                          updateTravelData((current) => {
+                            const t = current.trips?.items.find((x) => x.id === trip.id)
+                            if (!t?.plan) return current
+                            return upsertTrip(current, { ...t, plan: { ...t.plan, packing: t.plan.packing.map((x) => x.id === p.id ? { ...x, done } : x) } })
+                          })
+                        }} />
+                        <span className={p.done ? 'trip-packed' : undefined}>{p.text}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+              <details>
+                <summary>Itinerary and preparations</summary>
+                {tripDates(trip).map((d) => {
+                  const items = trip.plan!.itinerary.filter((i) => i.date === d)
+                  if (!items.length) return null
+                  return (
+                    <div key={d} className="trip-day">
+                      <button type="button" className="text-btn trip-day-open" onClick={() => openDay(d)}>{formatDayLabel(d)}</button>
+                      <ul className="trip-list">
+                        {items.map((i) => (
+                          <li key={i.id} className={'trip-item kind-' + i.kind}>
+                            <div><strong>{i.title}</strong><small>{formatMinutes(i.startMinutes)} – {formatMinutes(i.startMinutes + i.durationMinutes)} · {i.kind === 'travel' ? i.from + ' → ' + i.to : i.place || trip.to}</small></div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )
+                })}
+                {trip.plan.prep.length ? (
+                  <div className="trip-day">
+                    <h4>Before the trip</h4>
+                    <ul className="trip-list">
+                      {trip.plan.prep.map((p) => <li key={p.id}><button type="button" className="text-btn" onClick={() => openDay(p.date)}>{formatDayLabel(p.date)}</button> {p.title}</li>)}
+                    </ul>
+                  </div>
+                ) : null}
+              </details>
+            </div>
+          ) : null}
+        </article>
+      ))}
+
+      <section className="panel">
+        <details>
+          <summary>Portable habits and goals</summary>
+          <p className="fine-print">Only ticked items are scheduled automatically on trip days. Goals linked to a trip, and items at its destination, are also included for that trip.</p>
+          <div className="trip-portable">
+            {data.habits.map((h) => (
+              <label className="trip-check" key={'h-' + h.id}>
+                <input type="checkbox" checked={h.portable ?? habitPortable(data, h.id, portableTrip)} onChange={(e) => setPortable('habit', h.id, e.target.checked)} />
+                <span>{h.name} <small>· Habit</small></span>
+              </label>
+            ))}
+            {[...goals.values()].filter((g) => !g.done).map((g) => (
+              <label className="trip-check" key={'g-' + g.id}>
+                <input type="checkbox" checked={g.portable ?? goalPortable(data, g.id, portableTrip)} onChange={(e) => setPortable('goal', g.id, e.target.checked)} />
+                <span>{g.text} <small>· Goal</small></span>
+              </label>
+            ))}
+            {data.habits.length === 0 && goals.size === 0 ? <p className="fine-print">Add habits or goals to choose which ones can travel with you.</p> : null}
+          </div>
+        </details>
+      </section>
+
+      <datalist id="trip-place-options">
+        {(data.places?.items ?? []).map((p) => <option key={p.id} value={p.name} />)}
+      </datalist>
+
+      {editing ? (
+        <div className="sheet-backdrop" onClick={() => { setEditing(null); setError('') }}>
+          <div className="sheet travel-sheet" role="dialog" aria-modal="true" aria-labelledby="trip-edit-title" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-head">
+              <h2 id="trip-edit-title">{data.trips?.items.some((t) => t.id === editing.id) ? 'Edit trip' : 'Add trip'}</h2>
+              <button type="button" className="icon-btn" aria-label="Close trip" onClick={() => { setEditing(null); setError('') }}>×</button>
+            </div>
+            <form className="trip-form" onSubmit={saveTrip}>
+              <label className="field"><span>Title</span><input autoFocus required maxLength={140} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></label>
+              <div className="trip-form-grid">
+                <label className="field"><span>From</span><input required list="trip-place-options" maxLength={80} value={editing.from} onChange={(e) => setEditing({ ...editing, from: e.target.value })} /></label>
+                <label className="field"><span>To</span><input required list="trip-place-options" maxLength={80} value={editing.to} onChange={(e) => setEditing({ ...editing, to: e.target.value })} /></label>
+                <label className="field"><span>Start date</span><input required type="date" value={editing.startDate} onChange={(e) => {
+                  const startDate = e.target.value
+                  setEditing({ ...editing, startDate, endDate: startDate && editing.endDate < startDate ? startDate : editing.endDate })
+                }} /></label>
+                <label className="field"><span>End date</span><input required type="date" min={editing.startDate} value={editing.endDate} onChange={(e) => setEditing({ ...editing, endDate: e.target.value })} /></label>
+              </div>
+              <label className="field"><span>Purpose</span><input maxLength={500} value={editing.purpose} onChange={(e) => setEditing({ ...editing, purpose: e.target.value })} /></label>
+              <label className="field"><span>Status</span>
+                <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value as TripStatus })}>
+                  {Object.entries(STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <fieldset className="trip-fieldset">
+                <legend>Linked goals</legend>
+                {[...goals.values()].filter((g) => !g.done || editing.goalIds.includes(g.id)).map((g) => (
+                  <label className="trip-check" key={g.id}>
+                    <input type="checkbox" checked={editing.goalIds.includes(g.id)} onChange={(e) => setEditing({
+                      ...editing, goalIds: e.target.checked ? [...editing.goalIds, g.id] : editing.goalIds.filter((id) => id !== g.id),
+                    })} />
+                    <span>{g.text}</span>
+                  </label>
+                ))}
+                {goals.size === 0 ? <p className="fine-print">No goals yet.</p> : null}
+              </fieldset>
+              <label className="field"><span>Notes</span><textarea rows={3} maxLength={2000} placeholder="Transport, dietary needs, one-way trip, priorities…" value={editing.notes} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></label>
+              {editing.plan ? <p className="fine-print">If you change dates or places, plan the trip again with AI to update its scheduled items.</p> : null}
+              {error ? <p className="form-error" role="alert">{error}</p> : null}
+              <div className="sheet-actions">
+                <button type="button" className="ghost-btn" onClick={() => { setEditing(null); setError('') }}>Cancel</button>
+                <button type="submit" className="primary-btn">Save trip</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {preview ? (() => {
+        const trip = data.trips?.items.find((t) => t.id === preview.tripId)
+        if (!trip) return null
+        const plan = preview.plan
+        return (
+          <div className="sheet-backdrop" onClick={() => setPreview(null)}>
+            <div className="sheet travel-sheet trip-preview" role="dialog" aria-modal="true" aria-labelledby="trip-preview-title" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-head">
+                <h2 id="trip-preview-title">Trip plan preview</h2>
+                <button type="button" className="icon-btn" aria-label="Close trip preview" onClick={() => setPreview(null)}>×</button>
+              </div>
+              <p className="panel-lead">{trip.title} · {trip.from} → {trip.to}. Untick anything you don't want.{trip.plan ? ' Applying replaces the unfinished items from the previous plan for this trip.' : ' Existing time boxes stay as they are.'}</p>
+              {tripDates(trip).map((d) => {
+                const items = plan.itinerary.filter((i) => i.date === d)
+                if (!items.length) return null
+                return (
+                  <section className="trip-day" key={d}>
+                    <h3>{formatDayLabel(d)}</h3>
+                    <ul className="trip-list">
+                      {items.map((i) => (
+                        <li key={i.id} className={'trip-item kind-' + i.kind}>
+                          <label className="trip-check">
+                            <input type="checkbox" aria-label={'Include ' + i.title + ' on ' + d} checked={!excluded.has(i.id)} onChange={() => toggle(i.id)} />
+                            <span className="trip-item-body">
+                              <strong>{i.title}</strong>
+                              <small>{formatMinutes(i.startMinutes)} – {formatMinutes(i.startMinutes + i.durationMinutes)} · {KIND[i.kind]} · {i.kind === 'travel' ? i.from + ' → ' + i.to : i.place || trip.to}</small>
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )
+              })}
+              <section className="trip-day">
+                <h3>Before the trip</h3>
+                {plan.prep.length === 0 ? <p className="fine-print">No preparation tasks.</p> : null}
+                <ul className="trip-list">
+                  {plan.prep.map((p) => (
+                    <li key={p.id} className="trip-prep">
+                      <label className="trip-check">
+                        <input type="checkbox" checked={!excluded.has(p.id)} onChange={() => toggle(p.id)} />
+                        <span className="trip-item-body"><strong>{p.title}</strong><small>{formatDayLabel(p.date)}</small></span>
+                      </label>
+                      <select aria-label={'Where to add ' + p.title} value={p.destination} onChange={(e) => {
+                        const destination = e.target.value === 'box' ? 'box' : 'dump'
+                        setPreview({ ...preview, plan: { ...plan, prep: plan.prep.map((x) => x.id === p.id ? { ...x, destination } : x) } })
+                      }}>
+                        <option value="dump">Brain dump</option>
+                        <option value="box">Time box</option>
+                      </select>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+              <section className="trip-day">
+                <h3>Packing checklist</h3>
+                <ul className="trip-list trip-packing">
+                  {plan.packing.map((p) => (
+                    <li key={p.id}><label className="trip-check"><input type="checkbox" checked={!excluded.has(p.id)} onChange={() => toggle(p.id)} /><span>{p.text}</span></label></li>
+                  ))}
+                </ul>
+              </section>
+              {error ? <p className="form-error" role="alert">{error}</p> : null}
+              <div className="sheet-actions trip-preview-actions">
+                <button type="button" className="ghost-btn" onClick={() => setPreview(null)}>Cancel</button>
+                <button type="button" className="primary-btn" onClick={applyPreview}>Apply trip plan</button>
+              </div>
+            </div>
+          </div>
+        )
+      })() : null}
+    </div>
+  )
+}
+
+export function QuickTravel({ blockId, onClose }: { blockId: string; onClose: () => void }) {
+  const { data, date, day, updateTravelData } = usePlanner()
+  const block = day.blocks.find((b) => b.id === blockId)
+  const trip = tripOn(data, date)
+  const blockPlace = block?.travel
+    ? data.places?.items.find((p) => p.id === block.travel?.to)?.name
+    : data.places?.items.find((p) => p.id === block?.placeId)?.name
+  const goalPlace = block?.goalId ? goalsPlace(data, block.goalId) : undefined
+  const habitPlace = block?.habitId ? data.places?.items.find((p) => p.id === data.habits.find((h) => h.id === block.habitId)?.placeId)?.name : undefined
+  const initialFrom = blockPlace || habitPlace || goalPlace || trip?.to || data.places?.items[0]?.name || ''
+  const initialTo = trip ? (initialFrom === trip.to && date === trip.endDate ? trip.from : trip.to) : ''
+  const [from, setFrom] = useState(initialFrom)
+  const [to, setTo] = useState(initialTo === initialFrom ? '' : initialTo)
+  const [duration, setDuration] = useState(() => {
+    const a = data.places?.items.find((p) => p.name === initialFrom)
+    const b = data.places?.items.find((p) => p.name === initialTo)
+    const route = a && b ? data.places?.routes.find((r) => (r.from === a.id && r.to === b.id) || (r.from === b.id && r.to === a.id)) : undefined
+    return route?.minutes || data.places?.defaultMinutes || 30
+  })
+  const [start, setStart] = useState(() => {
+    const after = block ? block.startMinutes + block.durationMinutes : data.settings.dayStartMinutes
+    return nearestSlot(day.blocks.filter((b) => !b.travel?.auto), after, duration, data.settings.dayStartMinutes, data.settings.dayEndMinutes) ?? Math.min(after, data.settings.dayEndMinutes)
+  })
+  const [error, setError] = useState('')
+
+  function changeDestination(value: string) {
+    setTo(value)
+    const a = data.places?.items.find((p) => p.name.toLowerCase() === from.trim().toLowerCase())
+    const b = data.places?.items.find((p) => p.name.toLowerCase() === value.trim().toLowerCase())
+    if (a && b && a.id !== b.id) setDuration(travelMinutes(data, a.id, b.id))
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const input = { from, to, startMinutes: start, durationMinutes: duration }
+    const result = addQuickTravel(data, date, input)
+    if ('error' in result) { setError(result.error); return }
+    updateTravelData((current) => {
+      const latest = addQuickTravel(current, date, input)
+      return 'error' in latest ? current : latest.data
+    }, 'Travel added')
+    onClose()
+  }
+
+  return (
+    <form className="trip-form quick-travel" onSubmit={submit}>
+      <h3>Add travel</h3>
+      <datalist id="quick-travel-places">{(data.places?.items ?? []).map((p) => <option key={p.id} value={p.name} />)}</datalist>
+      <div className="trip-form-grid">
+        <label className="field"><span>From</span><input required list="quick-travel-places" maxLength={80} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="field"><span>To</span><input required list="quick-travel-places" maxLength={80} value={to} onChange={(e) => changeDestination(e.target.value)} /></label>
+        <label className="field"><span>Travel starts</span><input required type="time" value={time(Math.min(1439, Math.max(0, start)))} onChange={(e) => {
+          const [h, m] = e.target.value.split(':').map(Number)
+          if (Number.isFinite(h) && Number.isFinite(m)) setStart(h * 60 + m)
+        }} /></label>
+        <label className="field"><span>Travel minutes</span><input required type="number" min={1} max={720} step={1} value={duration} onChange={(e) => setDuration(Number(e.target.value))} /></label>
+      </div>
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      <div className="travel-actions">
+        <button type="button" className="ghost-btn" onClick={onClose}>Cancel travel</button>
+        <button type="submit" className="primary-btn">Save travel</button>
+      </div>
+    </form>
+  )
+}
+
+function goalsPlace(data: import('../types').PlannerData, id: string): string | undefined {
+  const place = resolver(data).goalPlace(id)
+  return data.places?.items.find((p) => p.id === place)?.name
+}
+
+import { resolver, travelMinutes } from '../places'
+import { addQuickTravel } from '../trips'

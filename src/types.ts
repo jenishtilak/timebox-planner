@@ -37,6 +37,7 @@ export type Settings = {
 }
 
 export type DumpItem = {
+  tripId?: string
   id: string
   text: string
   done: boolean
@@ -61,7 +62,58 @@ export type PlaceBook = {
 }
 export type TravelInfo = { from: string; to: string; auto?: boolean }
 
+export type TripStatus = 'planned' | 'booked' | 'completed' | 'cancelled'
+export type TripItemKind = 'travel' | 'meeting' | 'visit' | 'free' | 'meal' | 'habit'
+
+export type TripItem = {
+  id: string
+  date: string
+  startMinutes: number
+  durationMinutes: number
+  title: string
+  kind: TripItemKind
+  place?: string
+  from?: string
+  to?: string
+  goalId?: string
+}
+
+export type TripPrep = {
+  id: string
+  date: string
+  title: string
+  destination: 'dump' | 'box'
+}
+
+export type TripPacking = { id: string; text: string; done: boolean }
+
+export type TripPlan = {
+  itinerary: TripItem[]
+  packing: TripPacking[]
+  prep: TripPrep[]
+}
+
+export type Trip = {
+  id: string
+  title: string
+  from: string
+  to: string
+  startDate: string
+  endDate: string
+  purpose: string
+  goalIds: string[]
+  notes: string
+  status: TripStatus
+  updatedAt: number
+  plan?: TripPlan
+}
+
+export type TripBook = { items: Trip[]; deleted?: string[] }
+
 export type TimeBlock = {
+  tripId?: string
+  /** Can be done anywhere, such as a portable activity during a trip. */
+  portable?: boolean
   placeId?: string
   travel?: TravelInfo
   id: string
@@ -89,13 +141,14 @@ export type DayPage = {
   skippedRecurring: string[]
 }
 
-export type PlannerView = 'year' | 'month' | 'week' | 'day' | 'habits' | 'stats'
+export type PlannerView = 'year' | 'month' | 'week' | 'day' | 'habits' | 'stats' | 'travel'
 
 export type GoalPriority = 'high' | 'medium' | 'low'
 
 export type GoalChatMessage = { role: 'user' | 'assistant'; text: string; at: string }
 
 export type GoalItem = {
+  portable?: boolean
   placeId?: string
   id: string
   text: string
@@ -142,6 +195,7 @@ export type WeeklyReview = {
 }
 
 export type Habit = {
+  portable?: boolean
   placeId?: string
   id: string
   name: string
@@ -180,6 +234,7 @@ export type PlannerData = {
   habitLog: Record<string, string[]>
   recurring: RecurringBox[]
   places?: PlaceBook
+  trips?: TripBook
 }
 
 export type DragPayload = {

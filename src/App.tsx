@@ -1,3 +1,4 @@
+import { TravelView } from './components/TravelView'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from 'react'
 import { PlannerProvider, usePlanner } from './PlannerContext'
 import { SyncProvider } from './SyncContext'
@@ -349,7 +350,7 @@ function PlannerApp() {
   function finishSwipe(x: number, y: number) {
     const start = swipeRef.current
     swipeRef.current = null
-    if (!start || view === 'stats' || view === 'habits') return
+    if (!start || view === 'stats' || view === 'habits' || view === 'travel') return
     const dx = x - start.x
     const dy = y - start.y
     if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.4) return
@@ -388,7 +389,7 @@ function PlannerApp() {
   const renderAdd = (kind: 'fab' | 'desktop-add') => {
     const inactive = view === 'stats'
     if (inactive && kind === 'desktop-add') return null
-    const text = view === 'habits' ? 'Add a habit' : view === 'year' || view === 'month' || view === 'week' ? 'Add a goal' : 'Add a brain dump item'
+    const text = view === 'travel' ? 'Add a trip' : view === 'habits' ? 'Add a habit' : view === 'year' || view === 'month' || view === 'week' ? 'Add a goal' : 'Add a brain dump item'
     return (
       <button
         type="button"
@@ -398,6 +399,11 @@ function PlannerApp() {
         aria-label={inactive ? 'Add an item (unavailable in Stats)' : text}
         onClick={() => {
           if (inactive) return
+          if (view === 'travel') {
+            window.dispatchEvent(new Event('timebox-add-trip'))
+            haptic()
+            return
+          }
           const field = document.querySelector<HTMLInputElement>(
             'input[aria-label="New brain dump item"], input[aria-label="Add a goal"], input[aria-label="Add a habit"]',
           )
@@ -497,6 +503,7 @@ function PlannerApp() {
             {view === 'month' ? <MonthView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onTimebox={(ids) => openTimebox('month', ids)} timeboxBusy={busy} /> : null}
             {view === 'week' ? <WeekView onOpenBlock={(day, id) => { planner.openDay(day); setOpenBlockId(id) }} onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onTimebox={(ids) => openTimebox('week', ids)} timeboxBusy={busy} /> : null}
             {view === 'habits' ? <HabitsView /> : null}
+            {view === 'travel' ? <TravelView /> : null}
             {view === 'stats' ? <StatsView
               reviewWeek={statsWeek ?? weekStartKey(todayKey())}
               onChangeReviewWeek={setStatsWeek}

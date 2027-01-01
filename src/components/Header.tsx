@@ -43,6 +43,7 @@ const VIEWS: Array<{ id: PlannerView; label: string }> = [
   { id: 'day', label: 'Day' },
   { id: 'habits', label: 'Habits' },
   { id: 'stats', label: 'Stats' },
+  { id: 'travel', label: 'Travel' },
 ]
 
 const KICKER: Record<PlannerView, string> = {
@@ -52,6 +53,7 @@ const KICKER: Record<PlannerView, string> = {
   day: 'Daily page',
   habits: 'Habits',
   stats: 'Stats',
+  travel: 'Travel planner',
 }
 
 const CURRENT: Record<PlannerView, string> = {
@@ -61,6 +63,7 @@ const CURRENT: Record<PlannerView, string> = {
   day: 'Today',
   habits: 'Today',
   stats: 'Today',
+  travel: 'Today',
 }
 
 export function Header({ onOpenSettings, addButton }: Props) {
@@ -127,7 +130,7 @@ export function Header({ onOpenSettings, addButton }: Props) {
           </button>
         ))}
       </div>
-      {view === 'stats' ? null : (
+      {view === 'stats' || view === 'travel' ? null : (
         <div className="date-row">
           <button
             type="button"

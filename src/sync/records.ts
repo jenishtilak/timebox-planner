@@ -1,3 +1,4 @@
+import { sanitizeTrips } from '../trips'
 import { sanitizePlaces } from '../places'
 import { sanitizePlanner } from '../storage'
 import { DEFAULT_CATEGORIES, defaultSettings, emptyDay } from '../time'
@@ -44,6 +45,7 @@ export function payloadsFromData(data: PlannerData): Record<string, unknown> {
     recurring: data.recurring,
   }
   if (data.places) payloads.places = data.places
+  if (data.trips) payloads.trips = data.trips
   for (const [date, page] of Object.entries(data.days)) payloads[`day:${date}`] = page
   for (const [year, page] of Object.entries(data.years)) payloads[`year:${year}`] = page
   for (const [month, page] of Object.entries(data.months)) payloads[`month:${month}`] = page
@@ -117,6 +119,10 @@ export function applyRecord(data: PlannerData, record: SyncRecord): PlannerData 
     if (!parsed) return data
     return { ...data, settings: { ...parsed.settings, nvidiaProxyUrl: proxy } }
   }
+  if (record.key === 'trips') {
+    const trips = sanitizeTrips(record.payload)
+    return trips ? { ...data, trips } : data
+  }
   if (record.key === 'places') {
     const places = sanitizePlaces(record.payload)
     return places ? { ...data, places } : data
@@ -166,6 +172,11 @@ export function applyRecord(data: PlannerData, record: SyncRecord): PlannerData 
 }
 
 export function removeRecord(data: PlannerData, key: string): PlannerData {
+  if (key === 'trips') {
+    const next = { ...data }
+    delete next.trips
+    return next
+  }
   if (key === 'places') {
     const next = { ...data }
     delete next.places

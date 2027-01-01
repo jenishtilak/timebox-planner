@@ -11,6 +11,7 @@ const TABS: Array<{ id: PlannerView; label: string }> = [
   { id: 'day', label: 'Day' },
   { id: 'habits', label: 'Habits' },
   { id: 'stats', label: 'Stats' },
+  { id: 'travel', label: 'Travel' },
 ]
 
 export function BottomNav({ addButton }: { addButton: ReactNode }) {

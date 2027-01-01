@@ -1,3 +1,4 @@
+import { tripOn } from '../trips'
 import { PlaceChip } from './Places'
 import { dailyTravelMinutes, formatTravel, plainBlocks, resolver, travelTransitions, travelWarning } from '../places'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
@@ -332,6 +333,12 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
           {travelTransitions(data, day.blocks).filter((t) => t.start === null).map((t) => (
             <p key={t.key} className="travel-warning" role="alert">{travelWarning(data, t)}</p>
           ))}
+        </div>
+      ) : null}
+      {tripOn(data, date) ? (
+        <div className="day-trip-banner">
+          <strong>{tripOn(data, date)!.title}</strong>
+          <span>{tripOn(data, date)!.from} → {tripOn(data, date)!.to} · Only portable habits and goals are planned automatically today.</span>
         </div>
       ) : null}
       {visibleBlocks.length === 0 ? (
