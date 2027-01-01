@@ -52,6 +52,13 @@ export type PriorityItem = {
   dumpId?: string
 }
 
+export type PeriodPriority = PriorityItem & {
+  goalId?: string
+  placeId?: string
+}
+
+export type PeriodPrioritySlots = [PeriodPriority | null, PeriodPriority | null, PeriodPriority | null]
+
 export type Place = { id: string; name: string }
 export type TravelRoute = { from: string; to: string; minutes: number }
 export type PlaceBook = {
@@ -178,6 +185,7 @@ export type YearPage = {
 
 export type MonthPage = {
   month: string
+  priorities?: PeriodPrioritySlots
   goals: GoalItem[]
   /** Overrides the Settings default for this month. */
   capacity?: MonthCapacity
@@ -185,6 +193,7 @@ export type MonthPage = {
 
 export type WeekPage = {
   weekStart: string
+  priorities?: PeriodPrioritySlots
   goals: GoalItem[]
   reviewWell: string
   reviewImprove: string

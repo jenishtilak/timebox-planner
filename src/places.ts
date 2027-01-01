@@ -115,6 +115,17 @@ export function travelMinutes(data: PlannerData, a?: string, b?: string): number
   return route ? route.minutes : book.defaultMinutes
 }
 
+export function syntheticPeriodPriority(data: PlannerData, id?: string) {
+  if (!id || !id.startsWith('priority:')) return undefined
+  const parts = id.split(':')
+  const scope = parts[1]
+  const key = parts[2]
+  if (!key || (scope !== 'week' && scope !== 'month')) return undefined
+  const itemId = parts.slice(3).join(':')
+  const page = scope === 'week' ? data.weeks[key] : data.months[key]
+  return page?.priorities?.find((p) => p?.id === itemId) ?? undefined
+}
+
 export function makeResolver(data: PlannerData) {
   const goals = new Map<string, GoalItem>()
   const habits = new Map<string, Habit>()
@@ -127,6 +138,10 @@ export function makeResolver(data: PlannerData) {
   }
   const valid = (id?: string) => id && known.has(id) ? id : undefined
   const goalPlace = (id?: string): string | undefined => {
+    if (known.size && id?.startsWith('priority:') && !goals.has(id)) {
+      const priority = syntheticPeriodPriority(data, id)
+      if (priority) return valid(priority.placeId) ?? goalPlace(priority.goalId)
+    }
     const seen = new Set<string>()
     let cur = id
     while (cur && !seen.has(cur)) {

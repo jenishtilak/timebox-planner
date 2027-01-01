@@ -1,3 +1,4 @@
+import { getPeriodPriorities, periodPriorityPlace, periodPriorityStorageKey } from './periodPriorities'
 import { goalPortable, habitPortable, tripOn } from './trips'
 import { placeName, plainBlocks, resolver, travelDay, travelMinutes } from './places'
 import { applyRecurring } from './follow'
@@ -35,6 +36,10 @@ export type SelectableGoal = {
   targetMonth?: string
   estimatedHours?: number
   brief?: string
+  /** Order of an unfinished weekly or monthly top priority. */
+  topPriority?: number
+  linkedGoalId?: string
+  placeId?: string
 }
 
 export type TimeboxOptions = {
@@ -131,6 +136,42 @@ export function monthWeeks(anchor: string, today?: string): Array<{ weekStart: s
 }
 
 export function goalsForLevel(data: PlannerData, level: TimeboxLevel, anchor: string): SelectableGoal[] {
+  const base = baseGoalsForLevel(data, level, anchor)
+  if (level === 'day') return base
+  const known = allGoals(data)
+  const top: SelectableGoal[] = []
+  const linkedIds = new Set<string>()
+  const ids = new Set<string>()
+  getPeriodPriorities(data, level, anchor).forEach((item, index) => {
+    if (!item || item.done) return
+    const linked = item.goalId ? known.get(item.goalId) : undefined
+    const synthetic = 'priority:' + periodPriorityStorageKey(level, anchor) + ':' + item.id
+    const id = linked && !linkedIds.has(linked.id) ? linked.id : synthetic
+    if (ids.has(id)) return
+    ids.add(id)
+    const duplicate = !!linked && linkedIds.has(linked.id)
+    if (linked) linkedIds.add(linked.id)
+    const place = periodPriorityPlace(data, item)
+    const brief = [linked && linked.text !== item.text ? 'Linked goal: ' + linked.text : '', linked?.brief ?? ''].filter(Boolean).join('. ')
+    top.push({
+      id,
+      text: item.text,
+      categoryId: linked?.categoryId,
+      source: 'priority',
+      done: false,
+      priority: 'high',
+      targetMonth: linked?.targetMonth,
+      estimatedHours: duplicate ? undefined : linked?.estimatedHours,
+      brief: brief ? brief.slice(0, 300) : undefined,
+      topPriority: index,
+      ...(linked ? { linkedGoalId: linked.id } : {}),
+      ...(place ? { placeId: place } : {}),
+    })
+  })
+  return [...top, ...base.filter((goal) => !ids.has(goal.id) && !linkedIds.has(goal.id))]
+}
+
+function baseGoalsForLevel(data: PlannerData, level: TimeboxLevel, anchor: string): SelectableGoal[] {
   const out: SelectableGoal[] = []
   const seen = new Set<string>()
   const push = (goal: SelectableGoal) => {
@@ -458,6 +499,21 @@ type WeekPlanInput = {
   mock: boolean
 }
 
+const topRank = (a: SelectableGoal, b: SelectableGoal) => (a.topPriority ?? 100) - (b.topPriority ?? 100)
+
+function resolveItem(item: unknown, byShort: Map<string, SelectableGoal>, byId: Map<string, SelectableGoal>): SelectableGoal | undefined {
+  if (!item || typeof item !== 'object') return undefined
+  const row = item as Record<string, unknown>
+  const ref = String(row.goalId ?? row.goal ?? '').trim()
+  return byShort.get(ref) ?? byId.get(ref)
+}
+
+function priorityFirstItems(value: unknown, byShort: Map<string, SelectableGoal>, byId: Map<string, SelectableGoal>): unknown[] {
+  const items = [...asArray(value)]
+  if (![...byId.values()].some((g) => g.topPriority !== undefined)) return items
+  return items.sort((a, b) => (resolveItem(a, byShort, byId)?.topPriority ?? 100) - (resolveItem(b, byShort, byId)?.topPriority ?? 100))
+}
+
 async function planWeekDays(input: WeekPlanInput): Promise<{ blocks: ProposedBlock[]; dropped: number; skipped: string[] }> {
   const { data, goals, options } = input
   const days = input.days.filter((day) => !options.skipWeekdays.includes(weekdayOf(day)))
@@ -501,11 +557,21 @@ async function planWeekDays(input: WeekPlanInput): Promise<{ blocks: ProposedBlo
 
   const byShort = new Map(goals.map((goal, index) => ['g' + (index + 1), goal]))
   const byId = new Map(goals.map((goal) => [goal.id, goal]))
+  const weekItems = [...asArray(raw.blocks)]
+  for (const goal of goals) {
+    if (goal.topPriority === undefined) continue
+    const exists = weekItems.some((item) => resolveItem(item, byShort, byId)?.id === goal.id &&
+      days.includes(String((item as Record<string, unknown>).date ?? '').trim()))
+    if (!exists) {
+      const day = days.find((d) => freeSlots(data, d, options).length > 0)
+      if (day) weekItems.push({ goalId: goal.id, date: day, start: hhmm(options.windowStart), minutes: 60 })
+    }
+  }
   const takenByDay = new Map<string, TakenBlock[]>()
   const usedByDay = new Map<string, number>()
   const out: ProposedBlock[] = []
   let dropped = 0
-  for (const item of asArray(raw.blocks)) {
+  for (const item of priorityFirstItems(weekItems, byShort, byId)) {
     if (!item || typeof item !== 'object') continue
     const row = item as Record<string, unknown>
     const date = String(row.date ?? '').trim()
@@ -531,6 +597,17 @@ async function planWeekDays(input: WeekPlanInput): Promise<{ blocks: ProposedBlo
         if (alternative === date || tripOn(data, alternative)) continue
         const altTaken = takenByDay.get(alternative) ?? []
         placed = placeNear(data, alternative, options, parseClock(row.start ?? row.startMinutes), Number.isFinite(minutes) ? minutes : 60, altTaken, options.minutesPerDay - (usedByDay.get(alternative) ?? 0) - (options.habitMinutes?.[alternative] ?? 0), goal.id)
+        if (placed) {
+          actualDate = alternative
+          actualTaken = altTaken
+          break
+        }
+      }
+    }
+    if (!placed && goal.topPriority !== undefined) {
+      for (const alternative of days) {
+        const altTaken = takenByDay.get(alternative) ?? []
+        placed = placeNear(data, alternative, options, options.windowStart, 60, altTaken, options.minutesPerDay - (usedByDay.get(alternative) ?? 0) - (options.habitMinutes?.[alternative] ?? 0), goal.id)
         if (placed) {
           actualDate = alternative
           actualTaken = altTaken
@@ -605,9 +682,29 @@ async function planMonthRough(
 
   const byShort = new Map(goals.map((goal, index) => ['g' + (index + 1), goal]))
   const byId = new Map(goals.map((goal) => [goal.id, goal]))
+  let monthRows = asArray(raw.weeks)
+  const topGoals = goals.filter((goal) => goal.topPriority !== undefined)
+  if (topGoals.length) {
+    monthRows = [...monthRows]
+    const first = active[0]!
+    const weekOf = (w: unknown) => w && typeof w === 'object' ? String((w as Record<string, unknown>).weekStart ?? '').trim() : ''
+    const firstIndex = monthRows.findIndex((w) => weekOf(w) === first.weekStart)
+    const firstRow = firstIndex >= 0 ? monthRows[firstIndex] as Record<string, unknown> : { weekStart: first.weekStart, items: [] }
+    const firstItems = [...asArray(firstRow.items)]
+    for (const goal of topGoals) {
+      if (!firstItems.some((item) => resolveItem(item, byShort, byId)?.id === goal.id)) {
+        firstItems.push({ goalId: goal.id, hours: 1, subGoal: 'Progress: ' + goal.text })
+      }
+    }
+    const updated = { ...firstRow, items: firstItems }
+    if (firstIndex >= 0) monthRows[firstIndex] = updated
+    else monthRows.unshift(updated)
+    const activeOrder = new Map(active.map((w, index) => [w.weekStart, index]))
+    monthRows.sort((a, b) => (activeOrder.get(weekOf(a)) ?? 1000) - (activeOrder.get(weekOf(b)) ?? 1000))
+  }
   const monthGoals = new Set(getMonth(data, monthKey(anchor)).goals.map((goal) => goal.id))
   const subGoals: ProposedSubGoal[] = []
-  for (const weekItem of asArray(raw.weeks)) {
+  for (const weekItem of monthRows) {
     if (!weekItem || typeof weekItem !== 'object') continue
     const weekRow = weekItem as Record<string, unknown>
     const weekStart = String(weekRow.weekStart ?? '').trim()
@@ -619,7 +716,7 @@ async function planMonthRough(
     const weekPlaces: string[] = []
     const normalHours = week.days.filter((day) => !tripOn(data, day)).reduce((sum, day) => sum + Math.max(0, options.minutesPerDay - (options.habitMinutes?.[day] ?? 0)), 0) / 60
     let usedNormalHours = 0
-    for (const item of asArray(weekRow.items)) {
+    for (const item of priorityFirstItems(weekRow.items, byShort, byId)) {
       if (!item || typeof item !== 'object') continue
       const row = item as Record<string, unknown>
       const ref = String(row.goalId ?? '').trim()
@@ -628,7 +725,7 @@ async function planMonthRough(
       let hours = num(row.hours)
       if (!Number.isFinite(hours) || hours <= 0) hours = 1
       hours = Math.round(hours * 2) / 2
-      const place = resolver(data).goalPlace(goal.id)
+      const place = goal.placeId ?? resolver(data).goalPlace(goal.id)
       const previousPlace = weekPlaces[weekPlaces.length - 1]
       const travelHours = place && previousPlace ? travelMinutes(data, previousPlace, place) / 60 : 0
       if (hours > budgetHours - travelHours) hours = Math.floor(Math.max(0, budgetHours - travelHours) * 2) / 2
@@ -678,7 +775,7 @@ async function planMonthRough(
 async function buildBaseTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
   const { data, level, anchor, options } = input
   const rank: Record<GoalPriority, number> = { high: 0, medium: 1, low: 2 }
-  const goals = input.goals.filter((goal) => !goal.done).sort((a, b) => rank[a.priority] - rank[b.priority] || (a.targetMonth ?? '9999-99').localeCompare(b.targetMonth ?? '9999-99'))
+  const goals = input.goals.filter((goal) => !goal.done).sort((a, b) => topRank(a, b) || rank[a.priority] - rank[b.priority] || (a.targetMonth ?? '9999-99').localeCompare(b.targetMonth ?? '9999-99'))
   const mock = input.apiKey.trim() === 'mock'
   const notes: string[] = []
   if (goals.length === 0) throw new AiError('Select at least one goal that is not done yet.')
@@ -803,7 +900,7 @@ async function buildTimeboxWithPlaces(input: BuildInput): Promise<TimeboxProposa
     const used = new Set<string>()
     rows.forEach((row, index) => {
       const n = typeof row.goalId === 'string' ? Number(row.goalId.slice(1)) - 1 : index
-      const p = r.goalPlace(goals[n]?.id)
+      const p = goals[n]?.placeId ?? r.goalPlace(goals[n]?.id)
       if (p) {
         row.place = placeName(data, p)
         used.add(p)
@@ -860,17 +957,17 @@ async function buildTimeboxWithPlaces(input: BuildInput): Promise<TimeboxProposa
   return {
     ...proposal,
     blocks: proposal.blocks.map((b) => {
-      const p = b.habitId ? r.habitPlace(b.habitId) : r.goalPlace(b.goalId);
+      const p = b.habitId ? r.habitPlace(b.habitId) : input.goals.find((g) => g.id === b.goalId)?.placeId ?? r.goalPlace(b.goalId);
       return p ? { ...b, placeId: p } : b;
     }),
     subGoals: proposal.subGoals.map((g) => {
-      const p = r.goalPlace(g.goalId);
+      const p = input.goals.find((g2) => g2.id === g.goalId)?.placeId ?? r.goalPlace(g.goalId);
       return p ? { ...g, placeId: p } : g;
     }),
   };
 }
 
-export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+async function buildTimeboxWithTrips(input: BuildInput): Promise<TimeboxProposal> {
   const data = input.data
   const days = periodDays(input.level, input.anchor, input.today);
   if (!days.some((d) => tripOn(data, d))) return buildTimeboxWithPlaces(input);
@@ -928,7 +1025,8 @@ const CHAT_RULE = ' Use each goal brief first, followed by its recentChat (oldes
 /** Adds compact chat context after habits and monthly capacity, so the budget covers the whole request. */
 async function buildTimeboxWithChat(input: BuildInput): Promise<TimeboxProposal> {
   const known = allGoals(input.data)
-  if (!input.goals.some((g) => !g.done && hasChat(known.get(g.id)?.chat))) return buildTimeboxProposalBase(input)
+  const linkedChat = (g?: SelectableGoal) => g ? known.get(g.linkedGoalId ?? g.id) : undefined
+  if (!input.goals.some((g) => !g.done && hasChat(linkedChat(g)?.chat))) return buildTimeboxProposalBase(input)
   const chat: Chat = async (messages, maxTokens, goals) => {
     if (!goals) return input.chat(messages, maxTokens, goals)
     const ui = messages.findIndex((m) => m.role === 'user')
@@ -942,7 +1040,7 @@ async function buildTimeboxWithChat(input: BuildInput): Promise<TimeboxProposal>
       let added = 0
       rows.forEach((row, index) => {
         const id = typeof row.goalId === 'string' ? Number(row.goalId.slice(1)) - 1 : index
-        const goal = known.get(goals[id]?.id ?? '')
+        const goal = linkedChat(goals[id])
         if (!goal || !hasChat(goal.chat)) return
         const previous = { ...row }
         const remaining = 1600 - added
@@ -972,7 +1070,7 @@ async function buildTimeboxWithChat(input: BuildInput): Promise<TimeboxProposal>
 
 const PRIORITY_RANK: Record<GoalPriority, number> = { high: 0, medium: 1, low: 2 }
 const byPriority = (a: SelectableGoal, b: SelectableGoal) =>
-  PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || (a.targetMonth ?? '9999-99').localeCompare(b.targetMonth ?? '9999-99')
+  topRank(a, b) || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || (a.targetMonth ?? '9999-99').localeCompare(b.targetMonth ?? '9999-99')
 
 export function capacityMonths(level: TimeboxLevel, anchor: string, today?: string): string[] {
   return [...new Set(periodDays(level, anchor, today).map(monthKey))]
@@ -1194,7 +1292,7 @@ function distributeCapacity(input: {
   for (const goal of goals) {
     const priorityWeight = goal.priority === 'high' ? 4 : goal.priority === 'medium' ? 2 : 1
     const targetIndex = targets.indexOf(goal.targetMonth ?? '9999-99')
-    weights.set(goal.id, priorityWeight / (1 + targetIndex * 0.35))
+    weights.set(goal.id, (priorityWeight + (goal.topPriority !== undefined ? 4 : 0)) / (1 + targetIndex * 0.35))
   }
 
   const build = (
@@ -1208,6 +1306,7 @@ function distributeCapacity(input: {
     const dayUsed = new Map<string, number>()
     const taken = new Map<string, TakenBlock[]>()
     let used = 0
+    const failedInitial = new Set<string>()
 
     const tryWeek = (goal: SelectableGoal, week: { start: string; days: string[] }, want: number): number => {
       if (!detailed) {
@@ -1221,9 +1320,9 @@ function distributeCapacity(input: {
         const entries = roughOut.get(week.start) ?? new Map<string, number>()
         let travel = 0
         const r = resolver(data)
-        const p = r.goalPlace(goal.id)
+        const p = goal.placeId ?? r.goalPlace(goal.id)
         if (p) {
-          const places = [...entries.keys()].map((id) => r.goalPlace(id)).filter((id): id is string => !!id)
+          const places = [...entries.keys()].map((id) => goals.find((g) => g.id === id)?.placeId ?? r.goalPlace(id)).filter((id): id is string => !!id)
           if (places.length && !places.includes(p)) travel = Math.min(...places.map((id) => travelMinutes(data, id, p)))
           travel = Math.ceil(travel / 30) * 30
         }
@@ -1235,7 +1334,7 @@ function distributeCapacity(input: {
         if (travel) weekUsed.set(week.start, (weekUsed.get(week.start) ?? 0) + travel)
         return amount
       }
-      const goalPlace = resolver(data).goalPlace(goal.id)
+      const goalPlace = goal.placeId ?? resolver(data).goalPlace(goal.id)
       const locationPenalty = (day: string): number => {
         if (!goalPlace) return 0
         const r = resolver(data)
@@ -1295,7 +1394,10 @@ function distributeCapacity(input: {
     while (budget - used >= 30) {
       // Prefer the priority tier that is furthest below its weighted share.
       let progressed = false
+      const pending = (g: SelectableGoal) => g.topPriority !== undefined && (allocated.get(g.id) ?? 0) === 0 && !failedInitial.has(g.id)
       const ranked = [...goals].sort((a, b) => {
+        if (pending(a) !== pending(b)) return pending(a) ? -1 : 1
+        if (pending(a) && pending(b)) return topRank(a, b)
         const sa = ((allocated.get(a.id) ?? 0) + 60) / (weights.get(a.id) ?? 1)
         const sb = ((allocated.get(b.id) ?? 0) + 60) / (weights.get(b.id) ?? 1)
         // Start with the highest-ranked goal, then balance by weight.
@@ -1306,7 +1408,10 @@ function distributeCapacity(input: {
         const leftGoal = (demand.get(goal.id) ?? 0) - (allocated.get(goal.id) ?? 0)
         const available = Math.min(budget - used, book.available(month, goal.categoryId), leftGoal)
         const want = Math.min(60, Math.floor(available / 30) * 30)
-        if (want < 30) continue
+        if (want < 30) {
+          if (pending(goal)) failedInitial.add(goal.id)
+          continue
+        }
         const orderedWeeks = [...weeks].sort((a, b) => {
           const la = (weekUsed.get(a.start) ?? 0) / Math.max(1, a.days.length)
           const lb = (weekUsed.get(b.start) ?? 0) / Math.max(1, b.days.length)
@@ -1322,6 +1427,7 @@ function distributeCapacity(input: {
             break
           }
         }
+        if (placed <= 0 && pending(goal)) failedInitial.add(goal.id)
         if (placed > 0) {
           allocated.set(goal.id, (allocated.get(goal.id) ?? 0) + placed)
           weekUsed.set(chosen, (weekUsed.get(chosen) ?? 0) + placed)
@@ -1396,4 +1502,65 @@ export function proposalCapacityIssues(data: PlannerData, proposal: TimeboxPropo
     }
   }
   return [...issues]
+}
+
+export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+  if (input.level === 'day' || !input.goals.some((g) => !g.done && g.topPriority !== undefined)) {
+    return buildTimeboxWithTrips(input)
+  }
+
+  // Temporary planning data lets overridden places affect travel checks without changing saved goals.
+  const overrides = new Map(input.goals.filter((g) => !g.done && g.topPriority !== undefined && g.placeId && !g.id.startsWith('priority:')).map((g) => [g.id, g.placeId!]))
+  let data = input.data
+  if (overrides.size) {
+    const apply = <T extends { goals: import('./types').GoalItem[] }>(pages: Record<string, T>): Record<string, T> =>
+      Object.fromEntries(Object.entries(pages).map(([key, page]) => [key, {
+        ...page,
+        goals: page.goals.map((g) => overrides.has(g.id) ? { ...g, placeId: overrides.get(g.id) } : g),
+      }]))
+    data = { ...data, years: apply(data.years), months: apply(data.months), weeks: apply(data.weeks) }
+  }
+
+  const chat: Chat = (messages, maxTokens, goals) => {
+    if (!goals?.some((g) => g.topPriority !== undefined)) return input.chat(messages, maxTokens, goals)
+    const rule = ' Consider the goals marked topPriority first, before every other goal, in ascending topPriority order. Include each of these top priorities whenever time and capacity allow, and use the earliest suitable time.'
+    const enriched = messages.map((message) => {
+      if (message.role === 'system') return { ...message, content: message.content + rule }
+      try {
+        const parsed = JSON.parse(message.content) as Record<string, unknown>
+        if (Array.isArray(parsed.goals)) {
+          parsed.goals = (parsed.goals as Array<Record<string, unknown>>).map((row, index) => {
+            const n = typeof row.goalId === 'string' ? Number(row.goalId.slice(1)) - 1 : index
+            const top = goals[n]?.topPriority
+            return top !== undefined ? { ...row, topPriority: top + 1 } : row
+          })
+        }
+        return { ...message, content: JSON.stringify(parsed) }
+      } catch {
+        return message
+      }
+    })
+    return input.chat(enriched, maxTokens, goals)
+  }
+  const proposal = await buildTimeboxWithTrips({ ...input, data, chat })
+  const synthetic = new Map(input.goals.filter((g) => g.topPriority !== undefined && g.id.startsWith('priority:')).map((g) => [g.id, g]))
+  const monthGoals = new Set(getMonth(input.data, monthKey(input.anchor)).goals.map((g) => g.id))
+  return {
+    ...proposal,
+    blocks: proposal.blocks.map((b) => {
+      const g = b.habitId ? undefined : synthetic.get(b.goalId)
+      if (!g) return b
+      return { ...b, ...(g.placeId && !b.portable ? { placeId: g.placeId } : {}), goalId: g.linkedGoalId ?? b.goalId }
+    }),
+    subGoals: proposal.subGoals.map((item) => {
+      const g = synthetic.get(item.goalId)
+      if (!g) return item
+      return {
+        ...item,
+        ...(g.placeId ? { placeId: g.placeId } : {}),
+        goalId: g.linkedGoalId ?? item.goalId,
+        parentId: g.linkedGoalId && monthGoals.has(g.linkedGoalId) ? g.linkedGoalId : item.parentId,
+      }
+    }),
+  }
 }

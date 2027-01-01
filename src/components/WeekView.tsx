@@ -1,3 +1,4 @@
+import { PeriodPriorities } from './PeriodPriorities'
 import { BlockedHoursSummary } from './BlockedHoursSummary'
 import { blockedHours, hours } from '../blockedHours'
 import { BlockPlaceChip } from './Places'
@@ -24,21 +25,29 @@ export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBl
     getMonth(data, month).goals.map((goal) => ({ id: goal.id, text: goal.text })),
   )
 
+  const weekGoals = (
+        <GoalList
+          scope="week"
+          heading="Week priorities"
+          lead="Name this week’s priorities. Link one to a monthly focus when it supports that focus."
+          goals={weekPage.goals}
+          parents={parentGoals}
+          parentLabel="Month focus"
+          onBreakDown={onBreakDown}
+          onChat={onChat}
+          onTimebox={onTimebox}
+          timeboxBusy={timeboxBusy}
+        />
+  )
+
   return (
     <div className="horizon-stack week-layout">
-      <HabitStrip />
-      <GoalList
-        scope="week"
-        heading="Week priorities"
-        lead="Name this week’s priorities. Link one to a monthly focus when it supports that focus."
-        goals={weekPage.goals}
-        parents={parentGoals}
-        parentLabel="Month focus"
-        onBreakDown={onBreakDown}
-        onChat={onChat}
-        onTimebox={onTimebox}
-        timeboxBusy={timeboxBusy}
-      />
+      <div className={'period-priority-row' + (data.habits.length ? '' : ' period-priority-goals')}>
+        <PeriodPriorities scope="week" onTimebox={onTimebox} timeboxBusy={timeboxBusy} />
+        {data.habits.length ? <HabitStrip /> : weekGoals}
+      </div>
+      {data.habits.length ? weekGoals : null}
+
       <section className="panel" aria-labelledby="week-days-heading">
         <div className="panel-head">
           <h2 id="week-days-heading">Seven days</h2>

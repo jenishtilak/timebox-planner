@@ -1,3 +1,5 @@
+import { getPeriodPriorities, setPeriodPriorities, type PriorityScope } from './periodPriorities'
+import type { PeriodPrioritySlots as PlannerPeriodPrioritySlots } from './types'
 import { applyScheduledHabits, reconcileScheduledHabits } from './autoHabits'
 import type { PlannerData as TripPlannerData } from './types'
 import { goalPortable, habitPortable, tripOn } from './trips'
@@ -125,6 +127,7 @@ type PlannerContextValue = {
   setDumpPlace: (id: string, placeId: string) => void
   toggleDump: (id: string) => void
   deleteDump: (id: string) => void
+  changePeriodPriorities: (scope: PriorityScope, date: string, update: (slots: PlannerPeriodPrioritySlots) => PlannerPeriodPrioritySlots) => void
   setPriorityText: (index: number, text: string) => void
   togglePriority: (index: number) => void
   clearPriority: (index: number) => void
@@ -635,6 +638,11 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         }
       }),
     )
+  }, [commit])
+
+  const changePeriodPriorities = useCallback((scope: PriorityScope, anchor: string, update: (slots: PlannerPeriodPrioritySlots) => PlannerPeriodPrioritySlots) => {
+    const current = dataRef.current
+    commit(setPeriodPriorities(current, scope, anchor, update(getPeriodPriorities(current, scope, anchor))))
   }, [commit])
 
   const clearPriority = useCallback((index: number) => {
@@ -1281,6 +1289,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       setDumpPlace,
       toggleDump,
       deleteDump,
+      changePeriodPriorities,
       setPriorityText,
       togglePriority,
       clearPriority,
@@ -1351,6 +1360,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       setDumpPlace,
       toggleDump,
       deleteDump,
+      changePeriodPriorities,
       setPriorityText,
       togglePriority,
       clearPriority,

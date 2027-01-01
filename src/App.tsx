@@ -272,7 +272,7 @@ function PlannerApp() {
   const [missedBannerDismissed, setMissedBannerDismissed] = useState(false)
   const autoRan = useRef(false)
 
-  function openTimebox(level: TimeboxLevel, ids: string[], note = '') {
+  function openTimebox(level: TimeboxLevel, ids: string[], note = '', anchor = date) {
     setTimeboxOptions((current) => ({
       ...defaultTimeboxOptions(data),
       monthMode: current.monthMode,
@@ -280,7 +280,13 @@ function PlannerApp() {
       skipWeekdays: level === 'day' ? [] : [0],
     }))
     setTimeboxError('')
-    setTimeboxSetup({ level, selected: ids })
+    let selected = ids
+    if (level === 'week' || level === 'month') {
+      const top = goalsForLevel(data, level, anchor).filter((goal) => goal.topPriority !== undefined && !goal.done)
+      const remaining = ids.map((id) => top.find((goal) => goal.id === id || goal.linkedGoalId === id)?.id ?? id)
+      selected = [...new Set([...top.map((goal) => goal.id), ...remaining])]
+    }
+    setTimeboxSetup({ level, selected })
   }
 
   function generateTimebox() {
@@ -338,11 +344,11 @@ function PlannerApp() {
     const hours = items.map((item) => item.text + ' ' + item.hours + 'h').join('; ')
     planner.setDate(next)
     planner.setView('week')
-    openTimebox('week', ids, hours ? 'Planned hours for next week: ' + hours + '.' : '')
+    openTimebox('week', ids, hours ? 'Planned hours for next week: ' + hours + '.' : '', next)
   }
 
   function swipeBlocked(target: EventTarget | null) {
-    return target instanceof HTMLElement && Boolean(target.closest('.timeline-scroll, .time-block, input, textarea, select, button'))
+    return target instanceof Element && Boolean(target.closest('.timeline-scroll, .time-block, input, textarea, select, button'))
   }
 
   function beginSwipe(x: number, y: number, target: EventTarget | null) {

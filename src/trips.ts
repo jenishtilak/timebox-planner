@@ -1,6 +1,6 @@
 import { applyRecurring } from './follow'
 import { withDay } from './model'
-import { emptyPlaces, overlap, plainBlocks, resolver, TRAVEL_CATEGORY, travelCategory, withTravel } from './places'
+import { emptyPlaces, overlap, plainBlocks, resolver, syntheticPeriodPriority, TRAVEL_CATEGORY, travelCategory, withTravel } from './places'
 import { addDays, getDay, parseDateKey, todayKey, uid } from './time'
 import type { PlannerData, TimeBlock, Trip, TripBook, TripItem, TripItemKind, TripPlan, TripPrep } from './types'
 
@@ -154,6 +154,12 @@ const PORTABLE_WORDS = /\b(read|reading|journal|journaling|meditat\w*|pray|praye
 
 export function goalPortable(data: PlannerData, goalId: string | undefined, trip: Trip): boolean {
   if (!goalId) return false
+  const priority = syntheticPeriodPriority(data, goalId)
+  if (priority) {
+    const place = resolver(data).valid(priority.placeId)
+    if (place && samePlace(data.places?.items.find((p) => p.id === place)?.name, trip.to)) return true
+    if (priority.goalId && priority.goalId !== goalId) return goalPortable(data, priority.goalId, trip)
+  }
   let id: string | undefined = goalId
   const seen = new Set<string>()
   const goals = [...Object.values(data.years), ...Object.values(data.months), ...Object.values(data.weeks)].flatMap((p) => p.goals)

@@ -1,3 +1,4 @@
+import { PeriodPriorityStats } from './PeriodPriorities'
 import { dailyTravelMinutes, formatTravel } from '../places'
 import { usePlanner } from '../PlannerContext'
 import { AnalyticsPanels } from './AnalyticsPanels'
@@ -73,6 +74,7 @@ export function StatsView({
           </ul>
         </section>
       ) : null}
+      <PeriodPriorityStats />
       <WeeklyReviewSheet
         weekStart={reviewWeek}
         apiKey={nvidiaKey}

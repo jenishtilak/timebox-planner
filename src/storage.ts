@@ -1,3 +1,4 @@
+import { sanitizePeriodPriorities } from './periodPriorities'
 import { sanitizeTrips } from './trips'
 import { sanitizePlaces } from './places'
 import { sanitizeCapacity } from './capacity'
@@ -205,6 +206,7 @@ function sanitizeMonths(value: unknown): Record<string, MonthPage> {
     if (!/^\d{4}-\d{2}$/.test(month)) continue
     const row = page && typeof page === 'object' ? (page as Record<string, unknown>) : {}
     months[month] = { month, goals: sanitizeGoals(row.goals) }
+    if (Array.isArray(row.priorities)) months[month].priorities = sanitizePeriodPriorities(row.priorities)
     const capacity = sanitizeCapacity(row.capacity)
     if (capacity) months[month].capacity = capacity
   }
@@ -219,6 +221,7 @@ function sanitizeWeeks(value: unknown): Record<string, WeekPage> {
     const row = page && typeof page === 'object' ? (page as Record<string, unknown>) : {}
     weeks[weekStart] = {
       weekStart,
+      ...(Array.isArray(row.priorities) ? { priorities: sanitizePeriodPriorities(row.priorities) } : {}),
       goals: sanitizeGoals(row.goals),
       reviewWell: asString(row.reviewWell),
       reviewImprove: asString(row.reviewImprove),

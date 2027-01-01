@@ -1,3 +1,4 @@
+import { getPeriodPriorities } from '../periodPriorities'
 import { PlaceChip, PlaceSelect } from './Places'
 import { resolver } from '../places'
 import { Fragment, useState, type FormEvent } from 'react'
@@ -62,6 +63,9 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
           : a.index - b.index,
     )
     .map((item) => item.goal)
+  const periodPriorityCount = scope === 'week' || scope === 'month'
+    ? getPeriodPriorities(data, scope, date).filter((p) => p && !p.done).length
+    : 0
   const selectedOpen = selected.filter((id) => goals.some((goal) => goal.id === id && !goal.done))
 
   function submit(event: FormEvent) {
@@ -348,12 +352,12 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
           <span>
             {selectedOpen.length > 0
               ? selectedOpen.length + (selectedOpen.length === 1 ? ' goal selected' : ' goals selected')
-              : 'Tick goals to timebox them with AI'}
+              : periodPriorityCount > 0 ? 'Timebox your ' + periodPriorityCount + (periodPriorityCount === 1 ? ' top priority' : ' top priorities') + ' first' : 'Tick goals to timebox them with AI'}
           </span>
           <button
             type="button"
             className="primary-btn"
-            disabled={selectedOpen.length === 0 || timeboxBusy}
+            disabled={(selectedOpen.length === 0 && periodPriorityCount === 0) || timeboxBusy}
             onClick={() => {
               onTimebox(selectedOpen)
               haptic()

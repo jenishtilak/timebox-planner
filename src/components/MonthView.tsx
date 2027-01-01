@@ -1,3 +1,4 @@
+import { PeriodPriorities } from './PeriodPriorities'
 import { blockedHours, hours } from '../blockedHours'
 import { BlockPlaceChip, PlaceChip } from './Places'
 import { daysInMonth, formatDayLabel, formatMinutes } from '../time'
@@ -34,8 +35,11 @@ export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenB
 
   return (
     <div className="horizon-stack month-layout">
+      <div className="period-priority-row">
+        <PeriodPriorities scope="month" onTimebox={onTimebox} timeboxBusy={timeboxBusy} />
+        <MonthCapacityPanel key={'capacity-' + month} month={month} />
+      </div>
       <HabitStrip />
-      <MonthCapacityPanel key={'capacity-' + month} month={month} />
       <GoalList
         scope="month"
         heading="Month focus"

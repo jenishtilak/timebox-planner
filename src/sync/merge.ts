@@ -1,3 +1,4 @@
+import { mergePeriodPriorities } from '../periodPriorities'
 import { mergeTrips } from '../trips'
 import { mergePlaces, plainBlocks, withTravel } from '../places'
 import { mergeCapacity } from '../capacity'
@@ -221,7 +222,8 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
       continue
     }
     const capacity = mergeCapacity(current.capacity, page.capacity)
-    months[month] = { ...page, ...current, month, goals: mergeGoals(current.goals, page.goals), ...(capacity ? { capacity } : {}) }
+    const priorities = mergePeriodPriorities(current.priorities, page.priorities)
+    months[month] = { ...page, ...current, month, goals: mergeGoals(current.goals, page.goals), ...(capacity ? { capacity } : {}), ...(priorities ? { priorities } : {}) }
   }
 
   const weeks: Record<string, WeekPage> = { ...local.weeks }
@@ -230,6 +232,7 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
     weeks[weekStart] = current
       ? {
           weekStart,
+          ...(mergePeriodPriorities(current.priorities, page.priorities) ? { priorities: mergePeriodPriorities(current.priorities, page.priorities) } : {}),
           goals: mergeGoals(current.goals, page.goals),
           reviewWell: mergeText(current.reviewWell, page.reviewWell),
           reviewImprove: mergeText(current.reviewImprove, page.reviewImprove),
