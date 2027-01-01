@@ -1,3 +1,4 @@
+import { Fragment, type ReactNode } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import type { PlannerView } from '../types'
@@ -12,24 +13,26 @@ const TABS: Array<{ id: PlannerView; label: string }> = [
   { id: 'stats', label: 'Stats' },
 ]
 
-export function BottomNav() {
+export function BottomNav({ addButton }: { addButton: ReactNode }) {
   const { view, setView } = usePlanner()
   return (
     <nav className="bottom-nav" aria-label="Planner sections">
-      {TABS.map((tab) => (
-        <button
-          key={tab.id}
-          type="button"
-          className={view === tab.id ? 'active' : ''}
-          aria-current={view === tab.id ? 'page' : undefined}
-          onClick={() => {
-            setView(tab.id)
-            haptic()
-          }}
-        >
-          <NavIcon name={tab.id} />
-          <span>{tab.label}</span>
-        </button>
+      {TABS.map((tab, index) => (
+        <Fragment key={tab.id}>
+          {index === 3 ? <div className="bottom-nav-add">{addButton}</div> : null}
+          <button
+            type="button"
+            className={view === tab.id ? 'active' : ''}
+            aria-current={view === tab.id ? 'page' : undefined}
+            onClick={() => {
+              setView(tab.id)
+              haptic()
+            }}
+          >
+            <NavIcon name={tab.id} />
+            <span>{tab.label}</span>
+          </button>
+        </Fragment>
       ))}
     </nav>
   )

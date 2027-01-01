@@ -1,3 +1,4 @@
+import { mergeCapacity } from '../capacity'
 import { defaultSettings } from '../time'
 import type { DayPage, DumpItem, GoalItem, Habit, Category, PlannerData, PriorityItem, RecurringBox, TimeBlock, WeekPage } from '../types'
 import { stableStringify, syncableSettings } from './records'
@@ -154,6 +155,21 @@ function mergeNamed<T extends { id: string }>(
   return merged
 }
 
+function mergeHabits(local: Habit[], remote: Habit[]): Habit[] {
+  const merged = mergeNamed<Habit>(local, remote, (item) => item.name)
+  return merged.map((item) => {
+    const left = local.find((h) => h.id === item.id)
+    const right = remote.find((h) => h.id === item.id) ?? remote.find((h) => sameText(h.name, item.name))
+    if (!left || !right) return item
+    if (stableStringify(left) === stableStringify(right)) return item
+    if (left.updatedAt !== undefined || right.updatedAt !== undefined) {
+      return { ...((right.updatedAt ?? 0) > (left.updatedAt ?? 0) ? right : left), id: item.id }
+    }
+    const out: Habit = { ...right, ...left, id: item.id }
+    return out
+  })
+}
+
 function settingsAreDefault(data: PlannerData): boolean {
   return stableStringify(syncableSettings(data.settings)) === stableStringify(syncableSettings(defaultSettings()))
 }
@@ -171,7 +187,13 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
 
   const months = { ...local.months }
   for (const [month, page] of Object.entries(remote.months)) {
-    months[month] = months[month] ? { month, goals: mergeGoals(months[month].goals, page.goals) } : page
+    const current = months[month]
+    if (!current) {
+      months[month] = page
+      continue
+    }
+    const capacity = mergeCapacity(current.capacity, page.capacity)
+    months[month] = { ...page, ...current, month, goals: mergeGoals(current.goals, page.goals), ...(capacity ? { capacity } : {}) }
   }
 
   const weeks: Record<string, WeekPage> = { ...local.weeks }
@@ -193,9 +215,11 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
     habitLog[date] = [...new Set([...(habitLog[date] ?? []), ...ids])]
   }
 
-  const settings = remotePresent.has('settings') && settingsAreDefault(local)
+  const mergedSettings = remotePresent.has('settings') && settingsAreDefault(local)
     ? { ...remote.settings, nvidiaProxyUrl: local.settings.nvidiaProxyUrl }
     : local.settings
+  const monthlyCapacity = mergeCapacity(local.settings.monthlyCapacity, remote.settings.monthlyCapacity)
+  const settings = monthlyCapacity ? { ...mergedSettings, monthlyCapacity } : mergedSettings
 
   return {
     version: 1,
@@ -207,9 +231,7 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
     categories: remotePresent.has('categories')
       ? mergeNamed<Category>(local.categories, remote.categories, (item) => item.name)
       : local.categories,
-    habits: remotePresent.has('habits')
-      ? mergeNamed<Habit>(local.habits, remote.habits, (item) => item.name)
-      : local.habits,
+    habits: remotePresent.has('habits') ? mergeHabits(local.habits, remote.habits) : local.habits,
     habitLog,
     recurring: remotePresent.has('recurring')
       ? mergeNamed<RecurringBox>(local.recurring, remote.recurring, (item) => item.title)

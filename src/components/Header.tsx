@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import {
@@ -17,6 +18,7 @@ import type { PlannerView } from '../types'
 
 type Props = {
   onOpenSettings: () => void
+  addButton?: ReactNode
 }
 
 function greeting(): string {
@@ -61,7 +63,7 @@ const CURRENT: Record<PlannerView, string> = {
   stats: 'Today',
 }
 
-export function Header({ onOpenSettings }: Props) {
+export function Header({ onOpenSettings, addButton }: Props) {
   const { date, setDate, view, setView, shiftPeriod, goCurrent } = usePlanner()
   const today = todayKey()
   const isCurrent =
@@ -98,6 +100,7 @@ export function Header({ onOpenSettings }: Props) {
           </div>
         </div>
         <div className="header-actions">
+          {addButton}
           <SyncChip onOpenSettings={onOpenSettings} />
           <button type="button" className="icon-btn header-btn" aria-label="Open settings" onClick={onOpenSettings}>
             <GearIcon />

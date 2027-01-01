@@ -1,3 +1,4 @@
+import { CapacityAnalytics } from './MonthCapacityPanel'
 import { useMemo, useState } from 'react'
 import {
   goalsByCategory,
@@ -181,6 +182,8 @@ export function AnalyticsPanels() {
           </p>
         ) : null}
       </section>
+
+      <CapacityAnalytics scope={scope} anchor={anchor} />
 
       <GoalProgressPanel scope={scope} anchor={anchor} />
 

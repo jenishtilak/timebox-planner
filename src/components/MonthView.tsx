@@ -1,3 +1,4 @@
+import { MonthCapacityPanel } from './MonthCapacityPanel'
 import { usePlanner } from '../PlannerContext'
 import { dayCompletion, monthGrid, monthKey, todayKey, yearKey } from '../time'
 import { GoalList } from './GoalList'
@@ -16,6 +17,7 @@ export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy }: { onB
   return (
     <div className="horizon-stack month-layout">
       <HabitStrip />
+      <MonthCapacityPanel key={'capacity-' + month} month={month} />
       <GoalList
         scope="month"
         heading="Month focus"

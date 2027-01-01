@@ -1,3 +1,5 @@
+import { CapacityLedger, capacitySummary } from './capacity'
+import { addTempBlocks, habitContext, reserveHabits } from './habitSchedule'
 import type { DayPlanDraft, PlannerData, Settings } from './types'
 import { fitPlanBlocks } from './follow'
 import { formatMinutes, getDay } from './time'
@@ -129,12 +131,15 @@ export async function chatNemotronJson(
 }
 
 export async function suggestDayPlan(data: PlannerData, date: string, apiKey: string): Promise<DayPlanDraft> {
-  const page = getDay(data, date)
+  const reserved = reserveHabits(data, date)
+  const withHabits = addTempBlocks(data, reserved.blocks.map((block) => ({ date, block })))
+  const page = getDay(withHabits, date)
+  const capacity = capacitySummary(data, date.slice(0, 7))
   const raw = await askNemotron(data.settings, apiKey, 'day-plan', [
     {
       role: 'system',
       content:
-        'You help a person plan one day. Reply with JSON only: {"priorities":["","",""],"blocks":[{"title":"","startMinutes":0,"durationMinutes":30}]}. Use at most 3 priorities. startMinutes and durationMinutes are minutes from midnight, in 30-minute steps. Do not overlap existing blocks. Stay inside the day hours.',
+        'You help a person plan one day. Reply with JSON only: {"priorities":["","",""],"blocks":[{"title":"","startMinutes":0,"durationMinutes":30}]}. Use at most 3 priorities. startMinutes and durationMinutes are minutes from midnight, in 30-minute steps. Do not overlap existing blocks. Stay inside the day hours. Take the daily habits into account; they are already reserved. If monthlyCapacity is set, do not plan more goal time than the remaining hours.',
     },
     {
       role: 'user',
@@ -151,6 +156,12 @@ export async function suggestDayPlan(data: PlannerData, date: string, apiKey: st
           startMinutes: block.startMinutes,
           durationMinutes: block.durationMinutes,
         })),
+        dailyHabits: habitContext(withHabits, [date])[0].habits,
+        monthlyCapacity: capacity.available === undefined ? undefined : {
+          availableHours: capacity.available / 60,
+          plannedHours: capacity.planned / 60,
+          remainingHours: (capacity.remaining ?? 0) / 60,
+        },
         weekGoals: data.weeks,
         monthGoals: data.months,
       }),
@@ -169,9 +180,27 @@ export async function suggestDayPlan(data: PlannerData, date: string, apiKey: st
         return [{ title, startMinutes, durationMinutes }]
       })
     : []
+  const ledger = new CapacityLedger(data)
+  const month = date.slice(0, 7)
+  const fitted = fitPlanBlocks(withHabits, date, blocks).flatMap((block) => {
+    if (!ledger.limited(month)) return [block]
+    const duration = Math.min(block.durationMinutes, Math.floor(ledger.available(month, block.categoryId) / 30) * 30)
+    if (duration < 30) return []
+    ledger.add(month, block.categoryId, duration)
+    return [{ ...block, durationMinutes: duration }]
+  })
   return {
     priorities: [priorities[0] ?? '', priorities[1] ?? '', priorities[2] ?? ''],
-    blocks: fitPlanBlocks(data, date, blocks),
+    blocks: [
+      ...reserved.blocks.map((block) => ({
+        title: block.title,
+        startMinutes: block.startMinutes,
+        durationMinutes: block.durationMinutes,
+        habitId: block.habitId,
+        ...(block.categoryId ? { categoryId: block.categoryId } : {}),
+      })),
+      ...fitted,
+    ].sort((a, b) => a.startMinutes - b.startMinutes),
   }
 }
 

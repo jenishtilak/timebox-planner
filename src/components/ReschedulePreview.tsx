@@ -10,7 +10,7 @@ type Props = {
 
 export function ReschedulePreview({ moves, onCancel, onApply }: Props) {
   const [items, setItems] = useState(moves)
-  const included = items.filter((m) => m.include && m.toDate)
+  const included = items.filter((m) => m.include && m.toDate && !m.newHabit)
   return (
     <div className="sheet-backdrop" onClick={onCancel}>
       <div className="sheet timebox-sheet reschedule-sheet" role="dialog" aria-modal="true" aria-labelledby="reschedule-title" onClick={(e) => e.stopPropagation()}>
@@ -22,7 +22,7 @@ export function ReschedulePreview({ moves, onCancel, onApply }: Props) {
         {items.length === 0 ? <p>No missed boxes in the last 7 days.</p> : null}
         <ul className="reschedule-list">
           {items.map((m) => (
-            <li key={m.key} className={m.include ? 'reschedule-item' : 'reschedule-item off'}>
+            <li key={m.key} className={(m.include ? 'reschedule-item' : 'reschedule-item off') + (m.newHabit ? ' habit-preview' : '')}>
               <label className="preview-check">
                 <input
                   type="checkbox"
@@ -34,9 +34,9 @@ export function ReschedulePreview({ moves, onCancel, onApply }: Props) {
               </label>
               <div className="reschedule-body">
                 <strong>{m.title}</strong>
-                <span className={'priority-chip static priority-' + m.priority}>{m.priority}</span>
+                {m.newHabit ? <span className="habit-badge">Habit</span> : <span className={'priority-chip static priority-' + m.priority}>{m.priority}</span>}
                 <small>
-                  {formatDayLabel(m.fromDate)} {formatMinutes(m.fromStart)} →{' '}
+                  {m.newHabit ? 'Reserve habit:' : formatDayLabel(m.fromDate) + ' ' + formatMinutes(m.fromStart) + ' →'}{' '}
                   {m.toDate && m.toStart !== null ? formatDayLabel(m.toDate) + ' ' + formatMinutes(m.toStart) : 'no free slot in the next 2 weeks'}
                 </small>
               </div>

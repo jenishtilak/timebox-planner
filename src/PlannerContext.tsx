@@ -1,3 +1,5 @@
+import { CapacityLedger } from './capacity'
+import type { MonthCapacity } from './types'
 import type { WeeklyReview } from './types'
 import { applyMoves, type RescheduleMove } from './reschedule'
 import type { BreakdownDraft } from './aiBreakdown'
@@ -15,6 +17,7 @@ import { applyRecurring } from './follow'
 import { carryUnfinished, withDay } from './model'
 import { applyRecurring as materializeRecurring } from './follow'
 import type { TimeboxProposal } from './aiTimebox'
+import type { HabitPlanItem } from './aiHabitPlan'
 import { loadNvidiaKey, loadPlanner, saveNvidiaKey, savePlanner, sanitizePlanner } from './storage'
 import {
   SLOT_MINUTES,
@@ -104,6 +107,9 @@ type PlannerContextValue = {
   deleteGoal: (scope: GoalScope, id: string) => void
   setGoalParent: (scope: 'month' | 'week', id: string, parentId: string) => void
   setWeekReview: (field: 'reviewWell' | 'reviewImprove', text: string, weekStart?: string) => void
+  setMonthCapacity: (month: string, capacity: MonthCapacity | null) => void
+  setHabitDetails: (id: string, patch: Partial<Pick<Habit, 'name' | 'categoryId' | 'durationMinutes' | 'preferredTime' | 'weekdays' | 'goalId'>>) => void
+  applyHabitPlan: (items: HabitPlanItem[]) => void
   addDump: (text: string) => void
   updateDump: (id: string, text: string) => void
   toggleDump: (id: string) => void
@@ -341,6 +347,59 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       }),
     )
   }, [mutateGoals])
+
+  const setMonthCapacity = useCallback((month: string, capacity: MonthCapacity | null) => {
+    const current = dataRef.current
+    const page = getMonth(current, month)
+    const nextCapacity: MonthCapacity = capacity
+      ? { hours: capacity.hours, ...(capacity.categories && Object.keys(capacity.categories).length ? { categories: capacity.categories } : {}), updatedAt: Date.now() }
+      : { hours: 0, useDefault: true, updatedAt: Date.now() }
+    commit({ ...current, months: { ...current.months, [month]: { ...page, capacity: nextCapacity } } })
+  }, [commit])
+
+  const setHabitDetails = useCallback((id: string, patch: Partial<Pick<Habit, 'name' | 'categoryId' | 'durationMinutes' | 'preferredTime' | 'weekdays' | 'goalId'>>) => {
+    const current = dataRef.current
+    commit({
+      ...current,
+      habits: current.habits.map((habit) => {
+        if (habit.id !== id) return habit
+        const next: Habit = { ...habit, ...patch, updatedAt: Date.now() }
+        for (const key of Object.keys(next) as Array<keyof Habit>) {
+          if (next[key] === undefined) delete next[key]
+        }
+        return next
+      }),
+    })
+  }, [commit])
+
+  const applyHabitPlan = useCallback((items: HabitPlanItem[]) => {
+    const current = dataRef.current
+    const habits = current.habits.map((habit) => ({ ...habit }))
+    let changed = 0
+    for (const item of items) {
+      if (!item.include || !item.name.trim()) continue
+      const base: Habit = {
+        id: item.habitId ?? uid(),
+        name: item.name.trim(),
+        durationMinutes: item.durationMinutes,
+        ...(item.categoryId ? { categoryId: item.categoryId } : {}),
+        ...(item.preferredTime ? { preferredTime: item.preferredTime } : {}),
+        ...(item.weekdays ? { weekdays: item.weekdays } : {}),
+        ...(item.goalId ? { goalId: item.goalId } : {}),
+        updatedAt: Date.now(),
+      }
+      if (item.habitId) {
+        const index = habits.findIndex((habit) => habit.id === item.habitId)
+        if (index < 0) continue
+        habits[index] = base
+      } else {
+        if (habits.some((habit) => habit.name.trim().toLowerCase() === base.name.toLowerCase())) continue
+        habits.push(base)
+      }
+      changed += 1
+    }
+    if (changed) commitUndoable({ ...current, habits }, 'Habit plan applied')
+  }, [commitUndoable])
 
   const setWeekReview = useCallback((field: 'reviewWell' | 'reviewImprove', text: string, forWeek?: string) => {
     const current = dataRef.current
@@ -587,23 +646,27 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     )
   }, [commitUndoable])
 
-  const markBlockDone = useCallback((id: string) => {
-    commit(
-      withDay(dataRef.current, dateRef.current, (page) => ({
-        ...page,
-        blocks: page.blocks.map((block) => (block.id === id ? { ...block, done: true } : block)),
-      })),
-    )
+  const setBlockDone = useCallback((id: string, onlyDone: boolean) => {
+    const current = dataRef.current
+    const date = dateRef.current
+    const block = getDay(current, date).blocks.find((item) => item.id === id)
+    if (!block) return
+    const done = onlyDone ? true : !block.done
+    let next = withDay(current, date, (page) => ({
+      ...page,
+      blocks: page.blocks.map((item) => (item.id === id ? { ...item, done } : item)),
+    }))
+    if (done && block.habitId && next.habits.some((habit) => habit.id === block.habitId)) {
+      const existing = next.habitLog[date] ?? []
+      if (!existing.includes(block.habitId)) {
+        next = { ...next, habitLog: { ...next.habitLog, [date]: [...existing, block.habitId] } }
+      }
+    }
+    commit(next)
   }, [commit])
 
-  const toggleBlock = useCallback((id: string) => {
-    commit(
-      withDay(dataRef.current, dateRef.current, (page) => ({
-        ...page,
-        blocks: page.blocks.map((block) => (block.id === id ? { ...block, done: !block.done } : block)),
-      })),
-    )
-  }, [commit])
+  const markBlockDone = useCallback((id: string) => setBlockDone(id, true), [setBlockDone])
+  const toggleBlock = useCallback((id: string) => setBlockDone(id, false), [setBlockDone])
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     const current = dataRef.current
@@ -641,7 +704,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const trimmed = name.trim()
     if (!trimmed) return
     const current = dataRef.current
-    commit({ ...current, habits: current.habits.map((habit) => (habit.id === id ? { ...habit, name: trimmed } : habit)) })
+    commit({ ...current, habits: current.habits.map((habit) => (habit.id === id ? { ...habit, name: trimmed, updatedAt: Date.now() } : habit)) })
   }, [commit])
 
   const deleteHabit = useCallback((id: string) => {
@@ -703,9 +766,14 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       })
       return { ...page, priorities }
     })
-    for (const block of draft.blocks) {
+    const dailyLedger = new CapacityLedger(next)
+    for (const block of [...draft.blocks].sort((a, b) => Number(!!b.habitId) - Number(!!a.habitId))) {
+      next = materializeRecurring(next, date)
       const page = getDay(next, date)
       const durationMinutes = Math.max(30, block.durationMinutes)
+      const dailyMonth = monthKey(date)
+      if (block.habitId && page.blocks.some((item) => item.habitId === block.habitId)) continue
+      if (!block.habitId && dailyLedger.available(dailyMonth, block.categoryId) < durationMinutes) continue
       if (
         block.startMinutes < next.settings.dayStartMinutes ||
         block.startMinutes + durationMinutes > next.settings.dayEndMinutes ||
@@ -714,6 +782,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         continue
       }
       const category = next.categories.find((item) => item.id === block.categoryId)
+      if (!block.habitId) dailyLedger.add(dailyMonth, block.categoryId, durationMinutes)
       next = withDay(next, date, (dayPage) => ({
         ...dayPage,
         blocks: [
@@ -723,10 +792,11 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
             title: block.title.trim() || 'Time box',
             startMinutes: block.startMinutes,
             durationMinutes,
-            color: category?.color ?? 'sage',
+            color: category?.color ?? (block.habitId ? 'teal' : 'sage'),
             done: false,
             priority: false,
             categoryId: block.categoryId,
+            ...(block.habitId ? { habitId: block.habitId } : {}),
           },
         ],
       }))
@@ -885,8 +955,12 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let next = dataRef.current
     let blocksAdded = 0
     let subGoalsAdded = 0
+    const ledger = new CapacityLedger(next)
+    const subLedger = new CapacityLedger(next)
     const byDate = new Map<string, TimeboxProposal['blocks']>()
-    for (const block of proposal.blocks) {
+    // Save habit reservations before goal boxes.
+    const ordered = [...proposal.blocks].sort((a, b) => Number(!!b.habitId) - Number(!!a.habitId))
+    for (const block of ordered) {
       if (!block.include) continue
       byDate.set(block.date, [...(byDate.get(block.date) ?? []), block])
     }
@@ -895,6 +969,14 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       for (const block of blocks) {
         const page = getDay(next, date)
         const durationMinutes = Math.max(30, block.durationMinutes)
+        const month = monthKey(date)
+        if (block.habitId) {
+          if (page.blocks.some((item) => item.habitId === block.habitId)) continue
+          if (!next.habits.some((habit) => habit.id === block.habitId)) continue
+          if ((next.habitLog[date] ?? []).includes(block.habitId)) continue
+        } else if (ledger.available(month, block.categoryId) < durationMinutes) {
+          continue
+        }
         if (
           block.startMinutes < next.settings.dayStartMinutes ||
           block.startMinutes + durationMinutes > next.settings.dayEndMinutes ||
@@ -902,7 +984,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         ) {
           continue
         }
-        const goalId = block.goalId.startsWith('priority:') ? undefined : block.goalId
+        const goalId = block.goalId.startsWith('priority:') || block.habitId ? undefined : block.goalId
+        if (!block.habitId) ledger.add(month, block.categoryId, durationMinutes)
         next = withDay(next, date, (dayPage) => ({
           ...dayPage,
           blocks: [
@@ -917,6 +1000,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
               priority: block.priority === 'high',
               ...(block.categoryId ? { categoryId: block.categoryId } : {}),
               ...(goalId ? { goalId } : {}),
+                    ...(block.habitId ? { habitId: block.habitId } : {}),
             },
           ],
         }))
@@ -926,9 +1010,14 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const subGoals = proposal.subGoals.filter((item) => item.include)
     if (subGoals.length > 0) {
       const weeks = { ...next.weeks }
+      const subMonth = monthKey(proposal.anchor)
       for (const item of subGoals) {
         const page = weeks[item.weekStart] ?? { weekStart: item.weekStart, goals: [], reviewWell: '', reviewImprove: '' }
         if (page.goals.some((goal) => goal.text.trim().toLowerCase() === item.text.trim().toLowerCase())) continue
+        if (proposal.level === 'month' && subLedger.limited(subMonth)) {
+          if (subLedger.available(subMonth, item.categoryId) < item.hours * 60) continue
+          subLedger.add(subMonth, item.categoryId, item.hours * 60)
+        }
         weeks[item.weekStart] = {
           ...page,
           goals: [
@@ -1016,6 +1105,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       deleteGoal,
       setGoalParent,
       setWeekReview,
+      setMonthCapacity,
+      setHabitDetails,
+      applyHabitPlan,
       addDump,
       updateDump,
       toggleDump,
@@ -1079,6 +1171,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       deleteGoal,
       setGoalParent,
       setWeekReview,
+      setMonthCapacity,
+      setHabitDetails,
+      applyHabitPlan,
       addDump,
       updateDump,
       toggleDump,

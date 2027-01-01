@@ -10,7 +10,19 @@ export type Category = {
   color: BlockColor
 }
 
+export type MonthCapacity = {
+  /** Hours available for goals. */
+  hours: number
+  /** Optional split per category id. */
+  categories?: Record<string, number>
+  updatedAt?: number
+  /** Saved reset marker: use the default from Settings. */
+  useDefault?: boolean
+}
+
 export type Settings = {
+  /** Default monthly hours for goals. Missing means no limit. */
+  monthlyCapacity?: MonthCapacity
   dayStartMinutes: number
   dayEndMinutes: number
   theme: ThemePreference
@@ -51,6 +63,8 @@ export type TimeBlock = {
   recurringId?: string
   /** Goal this box was planned for (AI timeboxing). */
   goalId?: string
+  /** Habit this box is reserved for. */
+  habitId?: string
 }
 
 export type DayPage = {
@@ -93,6 +107,8 @@ export type YearPage = {
 export type MonthPage = {
   month: string
   goals: GoalItem[]
+  /** Overrides the Settings default for this month. */
+  capacity?: MonthCapacity
 }
 
 export type WeekPage = {
@@ -114,6 +130,13 @@ export type Habit = {
   id: string
   name: string
   categoryId?: string
+  durationMinutes?: number
+  /** morning, afternoon, evening, or a specific HH:MM time. */
+  preferredTime?: string
+  /** 0 = Sunday ... 6 = Saturday. Missing means daily. */
+  weekdays?: number[]
+  goalId?: string
+  updatedAt?: number
 }
 
 export type RecurringBox = {
@@ -155,5 +178,6 @@ export type DayPlanDraft = {
     startMinutes: number
     durationMinutes: number
     categoryId?: string
+    habitId?: string
   }>
 }

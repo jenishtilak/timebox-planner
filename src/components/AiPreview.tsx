@@ -38,7 +38,7 @@ export function DayPlanPreview({ title, draft, onCancel, onApply }: PlanProps) {
         ))}
         <ul className="preview-list">
           {blocks.map((block, index) => (
-            <li key={`${block.title}-${index}`}>
+            <li key={`${block.title}-${index}`} className={block.habitId ? 'habit-preview' : undefined}>
               <input
                 value={block.title}
                 aria-label={`Time box ${index + 1}`}
@@ -50,6 +50,7 @@ export function DayPlanPreview({ title, draft, onCancel, onApply }: PlanProps) {
                 }}
               />
               <span>
+                {block.habitId ? <span className="habit-badge">Habit</span> : null}{' '}
                 {formatMinutes(block.startMinutes)} · {block.durationMinutes} min
               </span>
               <button

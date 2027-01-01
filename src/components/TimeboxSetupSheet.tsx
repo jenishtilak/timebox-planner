@@ -1,9 +1,13 @@
+import { periodDays } from '../aiTimebox'
+import { CapacityLedger, capacitySummary, effectiveCapacity, fmtHours } from '../capacity'
+import { formatMonthLabel, monthKey, todayKey } from '../time'
 import { useState } from 'react'
 import type { MonthMode, SelectableGoal, TimeboxLevel, TimeboxOptions } from '../aiTimebox'
 import { formatMinutes, hourOptions } from '../time'
 import type { PlannerData } from '../types'
 
 type Props = {
+  anchor: string
   level: TimeboxLevel
   goals: SelectableGoal[]
   selected: string[]
@@ -35,6 +39,7 @@ const SOURCE_LABEL: Record<SelectableGoal['source'], string> = {
 }
 
 export function TimeboxSetupSheet({
+  anchor,
   level,
   goals,
   selected,
@@ -51,6 +56,9 @@ export function TimeboxSetupSheet({
   const open = goals.filter((goal) => !goal.done)
   const hoursChoices: number[] = []
   for (let minutes = 30; minutes <= 12 * 60; minutes += 30) hoursChoices.push(minutes)
+  const capacityMonths = [...new Set(periodDays(level, anchor, todayKey()).map(monthKey))]
+    .map((month) => ({ month, summary: effectiveCapacity(data, month).capacity ? capacitySummary(data, month) : undefined }))
+    .filter((item) => item.summary !== undefined)
   const title = level === 'day' ? 'Timebox this day with AI' : level === 'week' ? 'Timebox this week with AI' : 'Timebox this month with AI'
 
   return (
@@ -128,6 +136,48 @@ export function TimeboxSetupSheet({
             </select>
           </label>
         </div>
+        {capacityMonths.length > 0 ? (
+          <div className="setup-capacity">
+            {capacityMonths.map(({ month, summary }) => {
+              const s = summary!
+              const remaining = Math.floor((s.remaining ?? 0) / 30) / 2
+              const value = options.planHours?.[month] ?? remaining
+              const ledger = new CapacityLedger(data)
+              return (
+                <div key={month} className="setup-capacity-month">
+                  <label className="field">
+                    <span>Hours to plan in {formatMonthLabel(month)}</span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={remaining}
+                      step={0.5}
+                      value={Number.isFinite(value) ? value : ''}
+                      onChange={(event) => {
+                        const raw = event.target.value
+                        const next = raw === '' ? 0 : Math.max(0, Math.min(remaining, Number(raw)))
+                        onChangeOptions({ ...options, planHours: { ...options.planHours, [month]: next } })
+                      }}
+                    />
+                  </label>
+                  <p className="fine-print">
+                    {fmtHours(s.remaining ?? 0)}h remaining of {fmtHours(s.available ?? 0)}h for {formatMonthLabel(month)}.
+                    {level === 'month' ? ' Hours will be spread across the weeks, High priority and nearest target month first.' : ' High priority and nearest target month first.'}
+                  </p>
+                  {Object.keys(s.limits).length ? (
+                    <p className="fine-print">
+                      {Object.keys(s.limits).map((id) => (data.categories.find((c) => c.id === id)?.name ?? id) + ': ' + fmtHours(ledger.available(month, id)) + 'h left').join(' · ')}
+                    </p>
+                  ) : null}
+                </div>
+              )
+            })}
+          </div>
+        ) : null}
+        {data.habits.length > 0 && !(level === 'month' && options.monthMode === 'rough') ? (
+          <p className="fine-print habit-setup-note">Habits due on each day are reserved first and count against your hours per day, but not your monthly goal capacity.</p>
+        ) : null}
         <label className="field">
           <span>Hours per day for these goals</span>
           <select

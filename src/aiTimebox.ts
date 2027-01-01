@@ -1,8 +1,12 @@
 import { applyRecurring } from './follow'
+import { CapacityLedger, allGoals, capacitySummary, effectiveCapacity, fmtHours } from './capacity'
+import { addTempBlocks, habitContext, reserveHabits } from './habitSchedule'
 import { AiError } from './nvidia'
 import {
   addDays,
   daysInMonth,
+  formatDayLabel,
+  formatMonthLabel,
   formatMinutes,
   getDay,
   getMonth,
@@ -39,6 +43,10 @@ export type TimeboxOptions = {
   skipWeekdays: number[]
   notes: string
   monthMode: MonthMode
+  /** Goal hours to plan in each month, when that month has a capacity. */
+  planHours?: Record<string, number>
+  /** Time taken by habits on each day. */
+  habitMinutes?: Record<string, number>
 }
 
 export type ProposedBlock = {
@@ -47,6 +55,7 @@ export type ProposedBlock = {
   startMinutes: number
   durationMinutes: number
   goalId: string
+  habitId?: string
   title: string
   categoryId?: string
   color: BlockColor
@@ -314,7 +323,7 @@ async function planDay(input: DayPlanInput): Promise<{ blocks: ProposedBlock[]; 
     .filter((block) => block.date === date)
     .reduce((sum, block) => sum + block.durationMinutes, 0)
   const freeMinutes = free.reduce((sum, slot) => sum + slot.end - slot.start, 0)
-  const budget = Math.min(options.minutesPerDay - usedBefore, freeMinutes)
+  const budget = Math.min(options.minutesPerDay - usedBefore - (options.habitMinutes?.[date] ?? 0), freeMinutes)
   if (budget < 30 || goals.length === 0) return { blocks: [], dropped: 0 }
 
   let raw: Record<string, unknown>
@@ -464,7 +473,7 @@ async function planWeekDays(input: WeekPlanInput): Promise<{ blocks: ProposedBlo
     const taken = takenByDay.get(date) ?? []
     const used = usedByDay.get(date) ?? 0
     const minutes = num(row.minutes ?? row.durationMinutes)
-    const placed = placeNear(data, date, options, parseClock(row.start ?? row.startMinutes), Number.isFinite(minutes) ? minutes : 60, taken, options.minutesPerDay - used)
+    const placed = placeNear(data, date, options, parseClock(row.start ?? row.startMinutes), Number.isFinite(minutes) ? minutes : 60, taken, options.minutesPerDay - used - (options.habitMinutes?.[date] ?? 0))
     if (!placed) {
       dropped += 1
       continue
@@ -520,7 +529,7 @@ async function planMonthRough(
       'Goals are listed highest priority first; schedule High goals first and give them more time, fit Low goals into what is left; after priority, nearer targetMonth comes first. If a goal has estimatedHours, aim to schedule about that much. Use each goal brief (outcome, constraints, preferred times). ' + 'Rules: use only the listed goalIds and weekStarts; hours in 0.5 steps; weekly hours at most available days times the daily budget; ' +
       'goals are listed from highest to lowest priority: give High goals more hours and place them first; give Low goals only the hours left over; after priority, goals with a nearer targetMonth come first; pace each goal so it is finished by its targetMonth, putting most of its hours in the weeks up to that month and none after it; follow the notes.'
     const user = JSON.stringify({
-      weeks: active.map((week) => ({ weekStart: week.weekStart, days: week.days.length })),
+      weeks: active.map((week) => ({ weekStart: week.weekStart, days: week.days.length, ...(options.habitMinutes ? { availableHoursAfterHabits: week.days.reduce((sum, day) => sum + Math.max(0, options.minutesPerDay - (options.habitMinutes?.[day] ?? 0)), 0) / 60 } : {}) })),
       dailyBudgetMinutes: options.minutesPerDay,
       goals: goals.map((goal, index) => ({ goalId: 'g' + (index + 1), text: goal.text.slice(0, 80), category: categoryName(data, goal.categoryId), priority: goal.priority, targetMonth: goal.targetMonth, estimatedHours: goal.estimatedHours, brief: goal.brief ? goal.brief.slice(0, 300) : undefined })),
       notes: options.notes.slice(0, 400) || undefined,
@@ -538,7 +547,7 @@ async function planMonthRough(
     const weekStart = String(weekRow.weekStart ?? '').trim()
     const week = active.find((item) => item.weekStart === weekStart)
     if (!week) continue
-    let budgetHours = (week.days.length * options.minutesPerDay) / 60
+    let budgetHours = week.days.reduce((sum, day) => sum + Math.max(0, options.minutesPerDay - (options.habitMinutes?.[day] ?? 0)), 0) / 60
     const seen = new Set<string>()
     for (const item of asArray(weekRow.items)) {
       if (!item || typeof item !== 'object') continue
@@ -570,16 +579,7 @@ async function planMonthRough(
   return { subGoals, skipped }
 }
 
-export async function buildTimeboxProposal(input: {
-  data: PlannerData
-  level: TimeboxLevel
-  anchor: string
-  goals: SelectableGoal[]
-  options: TimeboxOptions
-  apiKey: string
-  today?: string
-  chat: Chat
-}): Promise<TimeboxProposal> {
+async function buildBaseTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
   const { data, level, anchor, options } = input
   const rank: Record<GoalPriority, number> = { high: 0, medium: 1, low: 2 }
   const goals = input.goals.filter((goal) => !goal.done).sort((a, b) => rank[a.priority] - rank[b.priority] || (a.targetMonth ?? '9999-99').localeCompare(b.targetMonth ?? '9999-99'))
@@ -659,4 +659,420 @@ export function nudgeBlock(
     ...proposal,
     blocks: proposal.blocks.map((block) => (block.key === key ? { ...block, startMinutes: start, durationMinutes: duration } : block)),
   }
+}
+
+
+type BuildInput = {
+  data: PlannerData
+  level: TimeboxLevel
+  anchor: string
+  goals: SelectableGoal[]
+  options: TimeboxOptions
+  apiKey: string
+  today?: string
+  chat: Chat
+}
+
+const PRIORITY_RANK: Record<GoalPriority, number> = { high: 0, medium: 1, low: 2 }
+const byPriority = (a: SelectableGoal, b: SelectableGoal) =>
+  PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || (a.targetMonth ?? '9999-99').localeCompare(b.targetMonth ?? '9999-99')
+
+export function capacityMonths(level: TimeboxLevel, anchor: string, today?: string): string[] {
+  return [...new Set(periodDays(level, anchor, today).map(monthKey))]
+}
+
+/** Reserve habits first, then fit goals into the remaining time and monthly capacity. */
+export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxProposal> {
+  const original = input.data
+  const { level, anchor, options } = input
+  const days = periodDays(level, anchor, input.today).filter((day) => !options.skipWeekdays.includes(weekdayOf(day)))
+  const months = capacityMonths(level, anchor, input.today)
+  const limited = months.filter((month) => effectiveCapacity(original, month).capacity !== undefined)
+  if (original.habits.length === 0 && limited.length === 0) return buildBaseTimeboxProposal(input)
+
+  const goals = input.goals.filter((goal) => !goal.done).sort(byPriority)
+  if (goals.length === 0) throw new AiError('Select at least one goal that is not done yet.')
+
+  const roughMonth = level === 'month' && options.monthMode === 'rough'
+  const habitBlocks: ProposedBlock[] = []
+  const habitMinutes: Record<string, number> = {}
+  const notes: string[] = []
+  let data = original
+  for (const day of days) {
+    const past = !!input.today && day < input.today
+    const reserved = past ? { blocks: [], unplaced: [] } : reserveHabits(data, day, { start: options.windowStart, end: options.windowEnd })
+    const existing = getDay(applyRecurring(data, day), day).blocks
+      .filter((block) => block.habitId)
+      .reduce((sum, block) => sum + block.durationMinutes, 0)
+    habitMinutes[day] = existing + reserved.blocks.reduce((sum, block) => sum + block.durationMinutes, 0)
+    for (const block of reserved.blocks) {
+      habitBlocks.push({
+        key: nextKey('h'),
+        date: day,
+        startMinutes: block.startMinutes,
+        durationMinutes: block.durationMinutes,
+        goalId: 'habit:' + block.habitId!,
+        habitId: block.habitId,
+        title: block.title,
+        categoryId: block.categoryId,
+        color: block.color,
+        priority: 'medium',
+        include: true,
+      })
+    }
+    if (reserved.unplaced.length) notes.push('No free time on ' + formatDayLabel(day) + ' for: ' + reserved.unplaced.join(', ') + '.')
+    data = addTempBlocks(data, reserved.blocks.map((block) => ({ date: day, block })))
+  }
+
+  const ledger = new CapacityLedger(original)
+  const budgets = new Map<string, number>()
+  for (const month of limited) {
+    const requested = options.planHours?.[month]
+    const remaining = ledger.total(month)
+    const wanted = requested !== undefined && Number.isFinite(requested) ? Math.max(0, requested * 60) : remaining
+    budgets.set(month, Math.min(remaining, wanted))
+  }
+  const savedHabits = roughMonth ? [] : habitBlocks
+  const allExhausted = months.length > 0 && months.every((month) => limited.includes(month) && (budgets.get(month) ?? 0) < 30)
+
+  if (allExhausted) {
+    const message = 'There are no monthly goal hours left for this plan. Increase the monthly capacity or choose another period.'
+    if (savedHabits.length === 0) throw new AiError(message)
+    return { level, anchor, blocks: savedHabits, subGoals: [], notes: [message, ...notes] }
+  }
+
+  const capacityContext = limited.map((month) => {
+    const s = capacitySummary(original, month)
+    return {
+      month,
+      availableHours: (s.available ?? 0) / 60,
+      alreadyPlannedHours: s.planned / 60,
+      remainingHours: (s.remaining ?? 0) / 60,
+      hoursToPlan: (budgets.get(month) ?? 0) / 60,
+      categories: Object.entries(s.limits).map(([id, hours]) => ({
+        category: categoryName(original, id),
+        limitHours: hours / 60,
+        remainingHours: ledger.available(month, id) / 60,
+      })),
+    }
+  })
+
+  const chat: Chat = async (messages, maxTokens) => {
+    const enriched = messages.map((message) => {
+      if (message.role === 'system') {
+        return {
+          ...message,
+          content:
+            message.content +
+            ' Daily habits are already reserved and count against the daily available time; do not schedule goals over them.' +
+            (limited.length
+              ? ' Respect monthlyCapacity: across all days or weeks, never plan more than hoursToPlan for each month or exceed category limits. Spread the hours across the available weeks. Allocate to High priority first, then Medium, then Low; within each priority, nearer targetMonth comes first. Habit hours do not count against monthly goal capacity.'
+              : ''),
+        }
+      }
+      if (message.role !== 'user') return message
+      try {
+        const parsed = JSON.parse(message.content) as Record<string, unknown>
+        const messageDays: string[] =
+          typeof parsed.date === 'string'
+            ? [parsed.date]
+            : Array.isArray(parsed.days)
+              ? (parsed.days as Array<{ date: string }>).map((d) => d.date).filter(Boolean)
+              : days
+        parsed.dailyHabits = habitContext(data, messageDays).filter((d) => d.habits.length > 0)
+        if (limited.length) parsed.monthlyCapacity = capacityContext
+        return { ...message, content: JSON.stringify(parsed) }
+      } catch {
+        return message
+      }
+    })
+    return input.chat(enriched, maxTokens)
+  }
+
+  let base: TimeboxProposal
+  try {
+    base = await buildBaseTimeboxProposal({
+      ...input,
+      data,
+      goals,
+      options: { ...options, habitMinutes },
+      chat,
+    })
+  } catch (error) {
+    if (savedHabits.length && error instanceof AiError && /No free time was found|did not return a usable monthly allocation/.test(error.message)) {
+      base = { level, anchor, blocks: [], subGoals: [], notes: [error.message] }
+    } else {
+      throw error
+    }
+  }
+
+  let blocks = base.blocks.filter((block) => !limited.includes(monthKey(block.date)))
+  let subGoals = base.subGoals.filter(() => !(level === 'month' && limited.includes(monthKey(anchor))))
+
+  for (const month of limited) {
+    const monthDays = days.filter((day) => monthKey(day) === month && (!input.today || level !== 'month' || day >= input.today))
+    const budget = budgets.get(month) ?? 0
+    const result = distributeCapacity({
+      data,
+      original,
+      level,
+      month,
+      days: monthDays,
+      goals,
+      options: { ...options, habitMinutes },
+      budget,
+      base,
+      detailed: !roughMonth,
+      rough: level === 'month',
+    })
+    blocks.push(...result.blocks)
+    subGoals.push(...result.subGoals)
+    const used = roughMonth
+      ? result.subGoals.reduce((sum, item) => sum + item.hours * 60, 0)
+      : result.blocks.reduce((sum, item) => sum + item.durationMinutes, 0)
+    notes.push(
+      formatMonthLabel(month) + ': ' + fmtHours(used) + 'h of goal time planned; ' +
+      fmtHours(ledger.total(month)) + 'h of monthly capacity remained before this plan. Habits are separate.',
+    )
+  }
+
+  blocks = [...savedHabits, ...blocks].sort((a, b) => a.date.localeCompare(b.date) || a.startMinutes - b.startMinutes)
+  subGoals.sort((a, b) => a.weekStart.localeCompare(b.weekStart))
+  if (blocks.length === 0 && subGoals.length === 0) {
+    throw new AiError('No time could be planned within your monthly capacity and free time.')
+  }
+  return { level, anchor, blocks, subGoals, notes: [...new Set([...base.notes, ...notes])] }
+}
+
+function distributeCapacity(input: {
+  data: PlannerData
+  original: PlannerData
+  level: TimeboxLevel
+  month: string
+  days: string[]
+  goals: SelectableGoal[]
+  options: TimeboxOptions
+  budget: number
+  base: TimeboxProposal
+  detailed: boolean
+  rough: boolean
+}): { blocks: ProposedBlock[]; subGoals: ProposedSubGoal[] } {
+  const { data, original, month, days, goals, options, budget, base } = input
+  const ledger = new CapacityLedger(original)
+  const roughLedger = new CapacityLedger(original)
+  const weeks = [...new Set(days.map(weekStartKey))].map((start) => ({ start, days: days.filter((day) => weekStartKey(day) === start) }))
+
+  // Priority decides which goal gets limited hours. Estimated goals stop once their remaining estimate is planned.
+  const goalMap = allGoals(original)
+  const linkedTo = (id: string | undefined, parent: string): boolean => {
+    const seen = new Set<string>()
+    let current = id
+    while (current && !seen.has(current)) {
+      if (current === parent) return true
+      seen.add(current)
+      current = goalMap.get(current)?.parentId
+    }
+    return false
+  }
+  const demand = new Map<string, number>()
+  for (const goal of goals) {
+    if (goal.estimatedHours && goal.estimatedHours > 0) {
+      let scheduled = 0
+      for (const [date, page] of Object.entries(original.days)) {
+        if (monthKey(date) !== month) continue
+        for (const block of page.blocks) {
+          if (!block.habitId && linkedTo(block.goalId, goal.id)) scheduled += block.durationMinutes
+        }
+      }
+      demand.set(goal.id, Math.max(0, Math.round((goal.estimatedHours * 60 - scheduled) / 30) * 30))
+    } else {
+      demand.set(goal.id, Infinity)
+    }
+  }
+
+  // Share of each goal. Higher priority and nearer targets receive more; goals without estimates
+  // receive a weighted share so that one goal does not consume the whole month.
+  const targets = [...new Set(goals.map((goal) => goal.targetMonth ?? '9999-99'))].sort()
+  const weights = new Map<string, number>()
+  for (const goal of goals) {
+    const priorityWeight = goal.priority === 'high' ? 4 : goal.priority === 'medium' ? 2 : 1
+    const targetIndex = targets.indexOf(goal.targetMonth ?? '9999-99')
+    weights.set(goal.id, priorityWeight / (1 + targetIndex * 0.35))
+  }
+
+  const build = (
+    detailed: boolean,
+    book: CapacityLedger,
+  ): { blocks: ProposedBlock[]; rough: Map<string, Map<string, number>> } => {
+    const out: ProposedBlock[] = []
+    const roughOut = new Map<string, Map<string, number>>()
+    const allocated = new Map<string, number>()
+    const weekUsed = new Map<string, number>()
+    const dayUsed = new Map<string, number>()
+    const taken = new Map<string, Array<{ startMinutes: number; durationMinutes: number }>>()
+    let used = 0
+
+    const tryWeek = (goal: SelectableGoal, week: { start: string; days: string[] }, want: number): number => {
+      if (!detailed) {
+        let weekly = 0
+        for (const day of week.days) {
+          const free = freeSlots(data, day, options).reduce((sum, slot) => sum + slot.end - slot.start, 0)
+          weekly += Math.min(free, Math.max(0, options.minutesPerDay - (options.habitMinutes?.[day] ?? 0)))
+        }
+        const left = Math.floor((weekly - (weekUsed.get(week.start) ?? 0)) / 30) * 30
+        const amount = Math.min(want, left)
+        if (amount < 30) return 0
+        const entries = roughOut.get(week.start) ?? new Map<string, number>()
+        entries.set(goal.id, (entries.get(goal.id) ?? 0) + amount)
+        roughOut.set(week.start, entries)
+        return amount
+      }
+      const orderedDays = [...week.days].sort(
+        (a, b) => (dayUsed.get(a) ?? 0) - (dayUsed.get(b) ?? 0) || a.localeCompare(b),
+      )
+      for (const day of orderedDays) {
+        const current = dayUsed.get(day) ?? 0
+        const dailyLeft = Math.max(0, options.minutesPerDay - (options.habitMinutes?.[day] ?? 0)) - current
+        if (dailyLeft < 30) continue
+        const suggestion =
+          base.blocks.find((block) => block.date === day && block.goalId === goal.id) ??
+          base.blocks.find((block) => block.goalId === goal.id)
+        const preferred = suggestion?.startMinutes ?? Math.max(9 * 60, options.windowStart)
+        const dayTaken = taken.get(day) ?? []
+        const duration = Math.min(want, dailyLeft)
+        const placed = placeNear(data, day, options, preferred, duration, dayTaken, duration)
+        if (!placed) continue
+        // Merge adjacent chunks of the same goal to keep the preview readable.
+        const adjacent = out.find(
+          (block) => block.date === day && block.goalId === goal.id &&
+            (block.startMinutes + block.durationMinutes === placed.startMinutes || placed.startMinutes + placed.durationMinutes === block.startMinutes) &&
+            block.durationMinutes + placed.durationMinutes <= 120,
+        )
+        if (adjacent) {
+          adjacent.startMinutes = Math.min(adjacent.startMinutes, placed.startMinutes)
+          adjacent.durationMinutes += placed.durationMinutes
+        } else {
+          out.push({
+            key: nextKey('b'),
+            date: day,
+            ...placed,
+            goalId: goal.id,
+            title: goal.text,
+            categoryId: goal.categoryId,
+            color: goalColor(data, goal.categoryId),
+            priority: goal.priority,
+            include: true,
+          })
+        }
+        taken.set(day, [...dayTaken, placed])
+        dayUsed.set(day, current + placed.durationMinutes)
+        return placed.durationMinutes
+      }
+      return 0
+    }
+
+    while (budget - used >= 30) {
+      // Prefer the priority tier that is furthest below its weighted share.
+      let progressed = false
+      const ranked = [...goals].sort((a, b) => {
+        const sa = ((allocated.get(a.id) ?? 0) + 60) / (weights.get(a.id) ?? 1)
+        const sb = ((allocated.get(b.id) ?? 0) + 60) / (weights.get(b.id) ?? 1)
+        // Start with the highest-ranked goal, then balance by weight.
+        if ((allocated.get(a.id) ?? 0) === 0 && (allocated.get(b.id) ?? 0) === 0) return byPriority(a, b)
+        return sa - sb || byPriority(a, b)
+      })
+      for (const goal of ranked) {
+        const leftGoal = (demand.get(goal.id) ?? 0) - (allocated.get(goal.id) ?? 0)
+        const available = Math.min(budget - used, book.available(month, goal.categoryId), leftGoal)
+        const want = Math.min(60, Math.floor(available / 30) * 30)
+        if (want < 30) continue
+        const orderedWeeks = [...weeks].sort((a, b) => {
+          const la = (weekUsed.get(a.start) ?? 0) / Math.max(1, a.days.length)
+          const lb = (weekUsed.get(b.start) ?? 0) / Math.max(1, b.days.length)
+          return la - lb || a.start.localeCompare(b.start)
+        })
+        // Keep a goal before or during its target month when scheduling a weekly plan across months.
+        let placed = 0
+        let chosen = ''
+        for (const week of orderedWeeks) {
+          placed = tryWeek(goal, week, want)
+          if (placed > 0) {
+            chosen = week.start
+            break
+          }
+        }
+        if (placed > 0) {
+          allocated.set(goal.id, (allocated.get(goal.id) ?? 0) + placed)
+          weekUsed.set(chosen, (weekUsed.get(chosen) ?? 0) + placed)
+          book.add(month, goal.categoryId, placed)
+          used += placed
+          progressed = true
+          break
+        }
+      }
+      if (!progressed) break
+    }
+    return { blocks: out, rough: roughOut }
+  }
+
+  const detailed = input.detailed ? build(true, ledger) : { blocks: [] as ProposedBlock[], rough: new Map<string, Map<string, number>>() }
+  let rough = new Map<string, Map<string, number>>()
+  if (input.rough) {
+    if (input.detailed) {
+      for (const block of detailed.blocks) {
+        const start = weekStartKey(block.date)
+        const entries = rough.get(start) ?? new Map<string, number>()
+        entries.set(block.goalId, (entries.get(block.goalId) ?? 0) + block.durationMinutes)
+        rough.set(start, entries)
+      }
+    } else {
+      rough = build(false, roughLedger).rough
+    }
+  }
+  const monthGoalIds = new Set(getMonth(original, month).goals.map((goal) => goal.id))
+  const subGoals: ProposedSubGoal[] = []
+  for (const [weekStart, entries] of rough) {
+    for (const [goalId, minutes] of entries) {
+      const goal = goals.find((item) => item.id === goalId)
+      if (!goal) continue
+      const suggestion = base.subGoals.find((item) => item.weekStart === weekStart && item.goalId === goalId)
+        ?? base.subGoals.find((item) => item.goalId === goalId)
+      subGoals.push({
+        key: nextKey('s'),
+        weekStart,
+        goalId,
+        text: suggestion?.text ?? goal.text,
+        hours: minutes / 60,
+        categoryId: goal.categoryId,
+        parentId: monthGoalIds.has(goalId) ? goalId : undefined,
+        priority: goal.priority,
+        include: true,
+      })
+    }
+  }
+  return { blocks: detailed.blocks, subGoals }
+}
+
+/** Warnings for a preview that would exceed monthly capacity after edits or synced changes. */
+export function proposalCapacityIssues(data: PlannerData, proposal: TimeboxProposal): string[] {
+  const issues = new Set<string>()
+  const blocks = new CapacityLedger(data)
+  const subs = new CapacityLedger(data)
+  const check = (ledger: CapacityLedger, month: string, categoryId: string | undefined, minutes: number) => {
+    if (!ledger.limited(month)) return
+    if (ledger.available(month, categoryId) < minutes) {
+      const category = categoryId ? data.categories.find((c) => c.id === categoryId)?.name : undefined
+      issues.add(formatMonthLabel(month) + (category ? ' (' + category + ')' : '') + ' exceeds the monthly capacity. Untick or shorten some items.')
+    }
+    ledger.add(month, categoryId, minutes)
+  }
+  for (const block of proposal.blocks) {
+    if (block.include && !block.habitId) check(blocks, monthKey(block.date), block.categoryId, block.durationMinutes)
+  }
+  if (proposal.level === 'month') {
+    for (const item of proposal.subGoals) {
+      if (item.include) check(subs, monthKey(proposal.anchor), item.categoryId, item.hours * 60)
+    }
+  }
+  return [...issues]
 }

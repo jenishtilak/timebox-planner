@@ -1,3 +1,4 @@
+import { CapacityEditor } from './CapacityEditor'
 import { useRef, useState, type ChangeEvent } from 'react'
 import { usePlanner } from '../PlannerContext'
 import { requestReminderPermission } from '../reminders'
@@ -121,6 +122,9 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
               ))}
             </select>
           </label>
+        </div>
+        <div className="settings-capacity">
+          <CapacityEditor initial={data.settings.monthlyCapacity} />
         </div>
         <label className="field">
           <span>Focus length</span>

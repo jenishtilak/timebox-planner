@@ -1,4 +1,4 @@
-import { nudgeBlock, type TimeboxOptions, type TimeboxProposal } from '../aiTimebox'
+import { nudgeBlock, proposalCapacityIssues, type TimeboxOptions, type TimeboxProposal } from '../aiTimebox'
 import { formatDayLabel, formatMinutes, formatWeekLabel, hoursFromMinutes } from '../time'
 import type { PlannerData } from '../types'
 
@@ -20,7 +20,9 @@ function colorOf(color: string): string {
 export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack, onCancel, onApply }: Props) {
   const dates = [...new Set(proposal.blocks.map((block) => block.date))].sort()
   const weeks = [...new Set(proposal.subGoals.map((item) => item.weekStart))].sort()
-  const includedBlocks = proposal.blocks.filter((block) => block.include)
+  const includedBlocks = proposal.blocks.filter((block) => block.include && !block.habitId)
+  const habitIncluded = proposal.blocks.filter((block) => block.include && block.habitId)
+  const capacityIssues = proposalCapacityIssues(data, proposal)
   const includedSubs = proposal.subGoals.filter((item) => item.include)
   const minutes = includedBlocks.reduce((sum, block) => sum + block.durationMinutes, 0)
   const highMinutes = includedBlocks.filter((block) => block.priority === 'high').reduce((sum, block) => sum + block.durationMinutes, 0)
@@ -42,6 +44,12 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
             <span>
               <strong>{includedBlocks.length}</strong> boxes · <strong>{hoursFromMinutes(minutes)}h</strong>
               {highMinutes ? <> · {hoursFromMinutes(highMinutes)}h high priority</> : null}
+            </span>
+          ) : null}
+          {proposal.blocks.some((block) => block.habitId) ? (
+            <span className="habit-badge">
+              {habitIncluded.length} habit box{habitIncluded.length === 1 ? '' : 'es'} ·{' '}
+              {hoursFromMinutes(habitIncluded.reduce((sum, block) => sum + block.durationMinutes, 0))}h
             </span>
           ) : null}
           {proposal.subGoals.length > 0 ? (
@@ -110,7 +118,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
                   {proposal.blocks
                     .filter((block) => block.date === date)
                     .map((block) => (
-                      <li key={block.key} className={block.include ? 'preview-block' : 'preview-block off'}>
+                      <li key={block.key} className={(block.include ? 'preview-block' : 'preview-block off') + (block.habitId ? ' habit-preview' : '')}>
                         <label className="preview-check">
                           <input
                             type="checkbox"
@@ -140,7 +148,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
                         >
                           <span className="preview-block-title">
                             <strong>{block.title}</strong>
-                            <span className={'priority-chip static priority-' + block.priority}>{block.priority}</span>
+                            {block.habitId ? <span className="habit-badge">Habit</span> : <span className={'priority-chip static priority-' + block.priority}>{block.priority}</span>}
                           </span>
                           <small>
                             {formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)} ·{' '}
@@ -189,6 +197,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
           </div>
         ) : null}
 
+        {capacityIssues.map((issue) => <p key={issue} className="capacity-warning" role="alert">{issue}</p>)}
         <div className="sheet-actions">
           <button type="button" className="ghost-btn" onClick={onBack}>
             Back
@@ -196,7 +205,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
           <button
             type="button"
             className="primary-btn"
-            disabled={includedBlocks.length + includedSubs.length === 0}
+            disabled={includedBlocks.length + habitIncluded.length + includedSubs.length === 0 || capacityIssues.length > 0}
             onClick={onApply}
           >
             Apply

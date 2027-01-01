@@ -341,7 +341,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated }: Props) {
               return (
                 <div
                   key={block.id}
-                  className={`time-block color-${shown.color}${shown.priority ? ' priority' : ''}${shown.done ? ' done' : ''}${isMissed(block) ? ' missed' : ''}${preview?.id === block.id ? ' lifting' : ''}`}
+                  className={`time-block color-${shown.color}${shown.priority ? ' priority' : ''}${shown.done ? ' done' : ''}${isMissed(block) ? ' missed' : ''}${preview?.id === block.id ? ' lifting' : ''}${shown.habitId ? ' habit-box' : ''}`}
                   style={{ top, height: Math.max(height - 4, 28) }}
                   onPointerDown={(event) => onBlockPointerDown(event, block)}
                 >

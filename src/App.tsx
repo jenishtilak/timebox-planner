@@ -385,12 +385,42 @@ function PlannerApp() {
 
   const focusBlock = focusId ? day.blocks.find((block) => block.id === focusId) : null
 
+  const renderAdd = (kind: 'fab' | 'desktop-add') => {
+    const inactive = view === 'stats'
+    if (inactive && kind === 'desktop-add') return null
+    const text = view === 'habits' ? 'Add a habit' : view === 'year' || view === 'month' || view === 'week' ? 'Add a goal' : 'Add a brain dump item'
+    return (
+      <button
+        type="button"
+        className={kind}
+        disabled={inactive}
+        title={inactive ? 'Open another section to add an item' : text}
+        aria-label={inactive ? 'Add an item (unavailable in Stats)' : text}
+        onClick={() => {
+          if (inactive) return
+          const field = document.querySelector<HTMLInputElement>(
+            'input[aria-label="New brain dump item"], input[aria-label="Add a goal"], input[aria-label="Add a habit"]',
+          )
+          field?.focus()
+          field?.scrollIntoView({
+            block: 'center',
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+          })
+          haptic()
+        }}
+      >
+        <span className="add-plus" aria-hidden="true">+</span>
+        {kind === 'desktop-add' ? <span>{text}</span> : null}
+      </button>
+    )
+  }
+
   return (
     <div className={`app-shell theme-${theme}${view === 'stats' ? ' view-stats' : ''}`}>
       <a className="skip-link" href="#main-content">
         Skip to planner
       </a>
-      <Header onOpenSettings={() => setSettingsOpen(true)} />
+      <Header onOpenSettings={() => setSettingsOpen(true)} addButton={renderAdd("desktop-add")} />
       {bannerWeek && !reviewBannerDismissed ? (
         <div className="app-banner" role="status">
           <span>{new Date().getDay() === 0 ? 'It is Sunday. Review your week?' : 'You missed Sunday\'s weekly review.'}</span>
@@ -481,31 +511,7 @@ function PlannerApp() {
           </main>
         )}
       </div>
-      <button
-        type="button"
-        className="fab"
-        hidden={view === 'stats'}
-        aria-label={view === 'habits' ? 'Add a habit' : view === 'year' || view === 'month' || view === 'week' ? 'Add a goal' : 'Add a brain dump item'}
-        onClick={() => {
-          if (view === 'stats') planner.setView('day')
-          const focusField = () => {
-            const field = document.querySelector<HTMLInputElement>(
-              'input[aria-label="New brain dump item"], input[aria-label="Add a goal"], input[aria-label="Add a habit"]',
-            )
-            field?.focus()
-            field?.scrollIntoView({
-              block: 'center',
-              behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-            })
-          }
-          if (view === 'stats') window.setTimeout(focusField, 40)
-          else focusField()
-          haptic()
-        }}
-      >
-        +
-      </button>
-      <BottomNav />
+      <BottomNav addButton={renderAdd("fab")} />
       {openBlockId ? (
         <BlockSheet key={openBlockId} blockId={openBlockId} onClose={() => setOpenBlockId(null)} onFocus={setFocusId} />
       ) : null}
@@ -514,6 +520,7 @@ function PlannerApp() {
       ) : null}
       {timeboxSetup && !timeboxProposal ? (
         <TimeboxSetupSheet
+          anchor={date}
           level={timeboxSetup.level}
           goals={goalsForLevel(data, timeboxSetup.level, date)}
           selected={timeboxSetup.selected}

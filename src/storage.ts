@@ -1,3 +1,5 @@
+import { sanitizeCapacity } from './capacity'
+import { sanitizeHabitSchedule } from './habitSchedule'
 import { DEFAULT_CATEGORIES, DEFAULT_HABITS, DEFAULT_NVIDIA_MODEL, defaultData, defaultSettings, emptyDay } from './time'
 import type { BlockColor, Category, DayPage, DumpItem, GoalItem, Habit, MonthPage, PlannerData, PriorityItem, Recurrence, RecurringBox, Settings, TimeBlock, WeekPage, YearPage } from './types'
 
@@ -140,6 +142,7 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   if (typeof row.categoryId === 'string' && row.categoryId) block.categoryId = row.categoryId
   if (typeof row.recurringId === 'string' && row.recurringId) block.recurringId = row.recurringId
   if (typeof row.goalId === 'string' && row.goalId) block.goalId = row.goalId
+  if (typeof row.habitId === 'string' && row.habitId) block.habitId = row.habitId
   return block
 }
 
@@ -191,6 +194,8 @@ function sanitizeMonths(value: unknown): Record<string, MonthPage> {
     if (!/^\d{4}-\d{2}$/.test(month)) continue
     const row = page && typeof page === 'object' ? (page as Record<string, unknown>) : {}
     months[month] = { month, goals: sanitizeGoals(row.goals) }
+    const capacity = sanitizeCapacity(row.capacity)
+    if (capacity) months[month].capacity = capacity
   }
   return months
 }
@@ -274,6 +279,9 @@ function sanitizeHabits(value: unknown, missing: boolean): Habit[] {
     if (!name) return []
     const habit: Habit = { id: asString(row.id) || crypto.randomUUID(), name }
     if (typeof row.categoryId === 'string' && row.categoryId) habit.categoryId = row.categoryId
+    Object.assign(habit, sanitizeHabitSchedule(row))
+    if (typeof row.goalId === 'string' && row.goalId) habit.goalId = row.goalId
+    if (typeof row.updatedAt === 'number' && Number.isFinite(row.updatedAt)) habit.updatedAt = row.updatedAt
     return [habit]
   })
 }
@@ -347,6 +355,7 @@ function sanitizeSettings(value: unknown): Settings {
     planReminderMinutes,
     focusMinutes,
     ...(row.autoRescheduleMissed === true ? { autoRescheduleMissed: true } : {}),
+    ...(sanitizeCapacity(row.monthlyCapacity) ? { monthlyCapacity: sanitizeCapacity(row.monthlyCapacity) } : {}),
   }
 }
 

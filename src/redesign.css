@@ -1011,12 +1011,6 @@ input, select, textarea { border-radius: 14px; }
 .reschedule-body { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .reschedule-body small { flex-basis: 100%; color: var(--muted); }
 
-/* Keep Stats category figures clear of the floating add button on phones */
-@media (max-width: 959px) {
-  .analytics-layout .cat-bars .cat-bar-head,
-  .analytics-layout .cat-total,
-  .analytics-layout .stat-list li { padding-right: 64px; }
-}
 @media (max-width: 480px) {
   .app-banner { flex-wrap: wrap; }
   .app-banner span { flex-basis: calc(100% - 44px); }
@@ -1036,13 +1030,170 @@ input, select, textarea { border-radius: 14px; }
   .analytics-layout > .weekly-review { grid-column: 1 / -1; }
 }
 
-/* FAB: hidden on Stats; keep the end of every view scrollable clear of it */
-.fab[hidden] { display: none; }
+/* Add button: raised centre of the mobile nav; in the desktop header */
+.desktop-add { display: none; }
 @media (max-width: 959px) {
   .app-shell { padding-bottom: calc(var(--nav-h) + 108px + env(safe-area-inset-bottom)); }
+  .bottom-nav {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) 56px repeat(3, minmax(0, 1fr));
+    padding: 6px 4px;
+    background: var(--card);
+  }
+  .bottom-nav button { min-width: 0; padding: 4px 0; align-content: center; }
+  .bottom-nav-add { display: flex; justify-content: center; align-items: flex-start; position: relative; }
+  .bottom-nav .bottom-nav-add .fab {
+    position: relative;
+    inset: auto;
+    top: -22px;
+    z-index: 2;
+    flex: 0 0 54px;
+    width: 54px;
+    height: 54px;
+    min-height: 54px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border: 4px solid var(--card);
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff;
+    box-shadow: 0 10px 22px -8px color-mix(in srgb, var(--accent) 80%, transparent);
+  }
+  .bottom-nav .bottom-nav-add .fab .add-plus {
+    font-size: 2rem;
+    line-height: 1;
+    font-weight: 500;
+    margin-top: -2px;
+  }
+  :root[data-theme='dark'] .bottom-nav .bottom-nav-add .fab { color: #14112a; }
+  .bottom-nav .bottom-nav-add .fab:disabled,
+  :root[data-theme='dark'] .bottom-nav .bottom-nav-add .fab:disabled {
+    background: var(--paper-2);
+    color: var(--muted);
+    box-shadow: none;
+    cursor: default;
+    opacity: 0.75;
+    transform: none;
+  }
+  .toast { right: 16px; bottom: calc(var(--nav-h) + 32px + env(safe-area-inset-bottom)); }
 }
-/* Phones: reserve a right gutter beside the content so the FAB never covers controls */
-@media (max-width: 959px) {
-  .app-shell:not(.view-stats) .swipe-surface { padding-right: 66px; }
-  .app-shell:not(.view-stats) .fab { right: 8px; width: 52px; height: 52px; }
+@media (min-width: 960px) {
+  .app-header .header-actions .desktop-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    border-radius: 14px;
+    background: #fff;
+    color: #4b2fd1;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: 0 6px 16px -8px rgba(20, 10, 60, 0.5);
+  }
+  .desktop-add .add-plus { font-size: 1.4rem; line-height: 1; }
+  .desktop-add:hover { background: #efeaff; }
+  .desktop-add:active { transform: scale(0.98); }
 }
+
+
+/* ---------- Monthly capacity and habit schedules ---------- */
+.month-capacity, .capacity-analytics { grid-column: 1 / -1; }
+.capacity-head, .habit-panel-head { justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.capacity-head > h2, .habit-panel-head > h2 { margin-right: auto; }
+.capacity-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.capacity-figures > div { background: var(--paper-2); border: 1px solid var(--rule); border-radius: 14px; padding: 10px 8px; min-width: 0; }
+.capacity-figures strong { display: block; font-size: 1.2rem; color: var(--ink); font-weight: 800; }
+.capacity-figures span { display: block; color: var(--muted); font-size: 0.75rem; line-height: 1.3; margin-top: 2px; }
+.capacity-bar { position: relative; height: 14px; border-radius: 999px; overflow: hidden; background: var(--rule); margin: 10px 0; }
+.capacity-bar > span { position: absolute; left: 0; top: 0; bottom: 0; }
+.capacity-bar .capacity-estimated { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent-2) 45%, var(--card)) 0 5px, color-mix(in srgb, var(--accent-2) 20%, var(--card)) 5px 10px); }
+.capacity-bar .capacity-planned { top: 4px; bottom: 4px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-radius: 999px; }
+.capacity-bar.over .capacity-planned { background: var(--danger); }
+.capacity-bar .capacity-limit { width: 2px; background: var(--ink); }
+.capacity-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; color: var(--muted); font-size: 0.78rem; }
+.capacity-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
+.capacity-legend .legend-planned { background: var(--accent); }
+.capacity-legend .legend-estimated { background: color-mix(in srgb, var(--accent-2) 35%, var(--card)); }
+.capacity-habits { color: var(--ink); }
+.capacity-warning { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--danger) 12%, var(--card)); color: var(--ink); border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--card)); font-size: 0.85rem; }
+.capacity-warning p { margin: 2px 0; }
+.capacity-categories { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.capacity-categories li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 0.82rem; }
+.capacity-categories li > div span { color: var(--muted); }
+.capacity-categories .capacity-bar { height: 9px; margin: 4px 0; }
+.capacity-categories .capacity-bar .capacity-planned { top: 2px; bottom: 2px; }
+.capacity-editor { display: grid; gap: 10px; margin: 10px 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.capacity-editor p { margin: 0; }
+.capacity-editor summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 6px 0; }
+.capacity-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.capacity-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.capacity-editor .field-row > *, .habit-schedule-fields .field { min-width: 0; }
+.capacity-editor input, .habit-schedule-fields select, .habit-editor select, .habit-plan-item select {
+  width: 100%; min-width: 0; min-height: 42px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--paper-2); color: var(--ink); padding: 0 10px;
+}
+.habit-schedule-fields .field, .habit-editor .field, .habit-plan-item .field, .capacity-editor .field { font-size: 0.85rem; min-width: 0; }
+.habit-schedule-fields .field-row, .habit-editor .field-row, .habit-plan-item .field-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.capacity-analytics-main { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
+.capacity-analytics-main strong { font-size: 2rem; color: var(--accent); font-weight: 800; }
+.capacity-analytics-main span { color: var(--muted); }
+.setup-capacity { display: grid; gap: 8px; margin: 12px 0; }
+.setup-capacity-month { display: grid; gap: 4px; padding: 12px; border-radius: 14px; background: var(--accent-soft); }
+.setup-capacity-month p { margin: 0; }
+
+.habit-schedule-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 8px; font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
+.habit-schedule-row .text-btn { min-height: 34px; padding: 0 4px; font-weight: 700; }
+.habit-editor, .habit-schedule-fields { display: grid; gap: 10px; margin-top: 6px; }
+.habit-editor { padding-top: 8px; border-top: 1px solid var(--line); }
+.habit-days-mode { display: grid; gap: 6px; }
+.habit-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.habit-day { min-width: 0; min-height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--muted); font-size: 0.7rem; }
+.habit-day.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+
+.habit-grid { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 2px; font-size: 0.75rem; }
+.habit-grid th, .habit-grid td { padding: 3px 0; text-align: center; font-weight: 600; }
+.habit-grid thead th { color: var(--muted); font-size: 0.68rem; }
+.habit-grid thead th:first-child, .habit-grid tbody th { width: 27%; text-align: left; overflow-wrap: anywhere; }
+.habit-grid small, .habit-grid th > span { display: block; }
+.habit-grid small { font-weight: 400; color: var(--muted); font-size: 0.65rem; line-height: 1.2; }
+.habit-grid .current { background: var(--accent-soft); border-radius: 8px; }
+.habit-grid-cell { display: grid; place-items: center; min-height: 30px; border-radius: 8px; background: var(--paper-2); color: var(--muted); font-size: 0.65rem; }
+.habit-grid-cell.due { background: color-mix(in srgb, var(--teal) 22%, var(--card)); color: var(--ink); border: 1px dashed var(--teal); font-weight: 700; }
+.habit-grid-cell.done { background: var(--accent); color: var(--accent-ink); font-weight: 800; }
+
+.habit-badge { display: inline-flex; align-items: center; width: fit-content; padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, var(--teal) 20%, var(--card)); color: var(--ink); border: 1px solid color-mix(in srgb, var(--teal) 55%, var(--card)); font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+.preview-block.habit-preview .preview-block-body,
+.reschedule-item.habit-preview,
+.preview-list li.habit-preview {
+  border: 1px dashed var(--teal);
+  border-left: 5px solid var(--teal) !important;
+  background: color-mix(in srgb, var(--teal) 12%, var(--card)) !important;
+  border-radius: 12px;
+}
+.time-block.habit-box { outline: 2px dashed var(--teal); outline-offset: -2px; }
+.habit-plan-list { display: grid; gap: 12px; }
+.habit-plan-item { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-left: 4px solid var(--teal); border-radius: 16px; background: var(--card); min-width: 0; }
+.habit-plan-item.off { opacity: 0.5; }
+.habit-plan-item p { margin: 0; }
+.habit-plan-head { display: flex; align-items: center; gap: 10px; }
+.habit-plan-head input { width: 20px; height: 20px; accent-color: var(--accent); }
+.habit-plan-item > .habit-schedule-fields { margin-top: 0; }
+
+@media (min-width: 960px) {
+  .capacity-split { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .habit-grid { font-size: 0.85rem; }
+  .habit-grid-cell { min-height: 36px; font-size: 0.78rem; }
+  .habit-grid small, .habit-grid thead th { font-size: 0.75rem; }
+}
+
+@media (max-width: 420px) {
+  .capacity-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .capacity-figures > div { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; }
+  .capacity-figures strong { font-size: 1.1rem; }
+  .capacity-figures span { margin: 0; }
+}
+.capacity-bar .capacity-planned { top: 0; bottom: 0; }
+.capacity-legend .legend-estimated { background: color-mix(in srgb, var(--accent-2) 65%, var(--card)); }
