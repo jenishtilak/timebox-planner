@@ -1,40 +1,80 @@
 import { usePlanner } from '../PlannerContext'
 import { AnalyticsPanels } from './AnalyticsPanels'
+import { DaySummary } from './DaySummary'
+import { WeeklyReviewSheet } from './WeeklyReviewSheet'
 import { dayStats, habitStreak, hoursByCategory, recentWeekStarts, weekDates } from '../follow'
-import { hoursFromMinutes, todayKey, weekStartKey } from '../time'
+import { addDays, formatDayLabel, getWeek, hoursFromMinutes, todayKey, weekStartKey } from '../time'
+import type { WeeklyReview } from '../types'
 
-export function StatsView({ onOpenReview }: { onOpenReview?: (weekStart: string) => void }) {
-  const { data } = usePlanner()
+type Props = {
+  reviewWeek: string
+  onChangeReviewWeek: (weekStart: string) => void
+  onTimeboxNextWeek: (items: WeeklyReview['nextFocus']) => void
+  onNotice: (message: string) => void
+  onReviewDay: () => void
+  onReviewWeek: () => void
+  onReschedule: () => void
+  missedCount: number
+  onEveningRitual: () => void
+}
+
+export function StatsView({
+  reviewWeek,
+  onChangeReviewWeek,
+  onTimeboxNextWeek,
+  onNotice,
+  onReviewDay,
+  onReviewWeek,
+  onReschedule,
+  missedCount,
+  onEveningRitual,
+}: Props) {
+  const { data, date, setDate, setWeekReview, nvidiaKey } = usePlanner()
   const today = todayKey()
   const week = weekDates(weekStartKey(today))
-  const weekStats = week.map((date) => dayStats(data, date))
+  const weekStats = week.map((d) => dayStats(data, d))
   const planned = weekStats.reduce((sum, item) => sum + item.planned, 0)
   const done = weekStats.reduce((sum, item) => sum + item.done, 0)
   const rate = planned === 0 ? 0 : Math.round((done / planned) * 100)
   const categories = hoursByCategory(data, week)
   const trend = recentWeekStarts(today).map((start) => {
-    const stats = weekDates(start).map((date) => dayStats(data, date))
+    const stats = weekDates(start).map((d) => dayStats(data, d))
     const weekPlanned = stats.reduce((sum, item) => sum + item.planned, 0)
     const weekDone = stats.reduce((sum, item) => sum + item.done, 0)
-    return {
-      start,
-      rate: weekPlanned === 0 ? 0 : weekDone / weekPlanned,
-    }
+    return { start, rate: weekPlanned === 0 ? 0 : weekDone / weekPlanned }
   })
   const maxRate = Math.max(0.01, ...trend.map((item) => item.rate))
+  const reviewPage = getWeek(data, reviewWeek)
 
   return (
     <div className="horizon-stack stats-layout analytics-layout">
-      <AnalyticsPanels />
-      <section className="panel weekly-review-entry">
-        <div className="panel-head">
-          <h2>Weekly review</h2>
+      <section className="stats-end-of-day" id="stats-end-of-day" aria-label="Today and end of day">
+        <div className="stats-day-nav panel">
+          <button type="button" className="icon-btn" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}>‹</button>
+          <span>
+            <strong>{date === today ? 'Today' : formatDayLabel(date)}</strong>
+            <small>{formatDayLabel(date)}</small>
+          </span>
+          <button type="button" className="icon-btn" aria-label="Next day" onClick={() => setDate(addDays(date, 1))}>›</button>
+          {date !== today ? (
+            <button type="button" className="text-btn" onClick={() => setDate(today)}>Today</button>
+          ) : null}
         </div>
-        <p className="panel-lead">Plan vs done for this week, missed boxes, habits, goals at risk, and an AI review with next week's focus.</p>
-        <button type="button" className="primary-btn" onClick={() => onOpenReview?.(weekStartKey(today))}>
-          Open weekly review
-        </button>
+        <DaySummary onNotice={onNotice} onReview={onReviewDay} onReschedule={onReschedule} missedCount={missedCount} onEveningRitual={onEveningRitual} />
       </section>
+      <WeeklyReviewSheet
+        weekStart={reviewWeek}
+        apiKey={nvidiaKey}
+        onTimeboxNextWeek={onTimeboxNextWeek}
+        onChangeWeek={onChangeReviewWeek}
+        manualReview={{
+          well: reviewPage.reviewWell,
+          improve: reviewPage.reviewImprove,
+          onChange: (field, text) => setWeekReview(field, text, reviewWeek),
+        }}
+        onAiReview={onReviewWeek}
+      />
+      <AnalyticsPanels />
       <section className="panel">
         <div className="panel-head">
           <h2>This week</h2>
@@ -97,7 +137,7 @@ export function StatsView({ onOpenReview }: { onOpenReview?: (weekStart: string)
         <div className="trend-chart" aria-label="Completion rate for the last six weeks">
           {trend.map((item) => (
             <div key={item.start} className="trend-bar">
-              <span style={{ height: `${Math.round((item.rate / maxRate) * 100)}%` }} />
+              <span style={{ height: Math.round((item.rate / maxRate) * 100) + '%' }} />
               <small>{Math.round(item.rate * 100)}%</small>
             </div>
           ))}
@@ -106,3 +146,4 @@ export function StatsView({ onOpenReview }: { onOpenReview?: (weekStart: string)
     </div>
   )
 }
+

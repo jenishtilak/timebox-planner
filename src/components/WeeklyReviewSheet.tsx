@@ -7,11 +7,10 @@ import type { WeeklyReview } from '../types'
 type Props = {
   weekStart: string
   apiKey: string
-  onClose: () => void
   onTimeboxNextWeek: (items: WeeklyReview['nextFocus']) => void
 }
 
-export function WeeklyReviewSheet({ weekStart, apiKey, onClose, onTimeboxNextWeek }: Props) {
+export function WeeklyReviewSheet({ weekStart, apiKey, onTimeboxNextWeek, onChangeWeek, manualReview, onAiReview }: Props & { onChangeWeek?: (weekStart: string) => void; manualReview?: { well: string; improve: string; onChange: (field: 'reviewWell' | 'reviewImprove', text: string) => void }; onAiReview?: () => void }) {
   const { data, saveWeeklyReview } = usePlanner()
   const stats = computeReviewStats(data, weekStart)
   const saved = data.weeks[weekStart]?.aiReview
@@ -37,13 +36,15 @@ export function WeeklyReviewSheet({ weekStart, apiKey, onClose, onTimeboxNextWee
   }
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet timebox-sheet weekly-review" role="dialog" aria-modal="true" aria-labelledby="weekly-review-title" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-head">
+    <section className="panel weekly-review" id="stats-weekly-review" aria-labelledby="weekly-review-title">
+        <div className="panel-head">
           <h2 id="weekly-review-title">Weekly review</h2>
-          <button type="button" className="icon-btn" aria-label="Close weekly review" onClick={onClose}>×</button>
         </div>
-        <p className="panel-lead">Week of {formatWeekLabel(weekStart)}</p>
+        <div className="stats-day-nav">
+          <button type="button" className="icon-btn" aria-label="Previous week" onClick={() => onChangeWeek?.(addDays(weekStart, -7))}>‹</button>
+          <span>Week of {formatWeekLabel(weekStart)}</span>
+          <button type="button" className="icon-btn" aria-label="Next week" onClick={() => onChangeWeek?.(addDays(weekStart, 7))}>›</button>
+        </div>
         <div className="summary-grid review-kpis">
           <div><strong>{hoursFromMinutes(stats.plannedMinutes)}h</strong><span>Planned</span></div>
           <div><strong>{hoursFromMinutes(stats.doneMinutes)}h</strong><span>Done · {rate}%</span></div>
@@ -98,6 +99,21 @@ export function WeeklyReviewSheet({ weekStart, apiKey, onClose, onTimeboxNextWee
           </section>
         ) : null}
 
+        {manualReview ? (
+          <section className="review-section">
+            <label className="review-field">
+              <span>What went well</span>
+              <textarea value={manualReview.well} rows={3} onChange={(e) => manualReview.onChange('reviewWell', e.target.value)} />
+            </label>
+            <label className="review-field">
+              <span>What to improve</span>
+              <textarea value={manualReview.improve} rows={3} onChange={(e) => manualReview.onChange('reviewImprove', e.target.value)} />
+            </label>
+            {onAiReview ? (
+              <button type="button" className="ghost-btn" onClick={onAiReview}>AI review</button>
+            ) : null}
+          </section>
+        ) : null}
         <section className="review-section">
           <h3>AI review</h3>
           {saved ? <p className="review-text">{saved.text}</p> : <p className="fine-print">Nemotron writes wins, what slipped, and 3 suggestions, then proposes next week's focus.</p>}
@@ -137,7 +153,6 @@ export function WeeklyReviewSheet({ weekStart, apiKey, onClose, onTimeboxNextWee
           </section>
         ) : null}
         <p className="fine-print">Next week starts {addDays(weekStart, 7)}.</p>
-      </div>
-    </div>
+    </section>
   )
 }

@@ -103,7 +103,7 @@ type PlannerContextValue = {
   toggleGoal: (scope: GoalScope, id: string) => void
   deleteGoal: (scope: GoalScope, id: string) => void
   setGoalParent: (scope: 'month' | 'week', id: string, parentId: string) => void
-  setWeekReview: (field: 'reviewWell' | 'reviewImprove', text: string) => void
+  setWeekReview: (field: 'reviewWell' | 'reviewImprove', text: string, weekStart?: string) => void
   addDump: (text: string) => void
   updateDump: (id: string, text: string) => void
   toggleDump: (id: string) => void
@@ -342,9 +342,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     )
   }, [mutateGoals])
 
-  const setWeekReview = useCallback((field: 'reviewWell' | 'reviewImprove', text: string) => {
+  const setWeekReview = useCallback((field: 'reviewWell' | 'reviewImprove', text: string, forWeek?: string) => {
     const current = dataRef.current
-    const weekStart = weekStartKey(dateRef.current)
+    const weekStart = forWeek ?? weekStartKey(dateRef.current)
     const page = getWeek(current, weekStart)
     commit({
       ...current,

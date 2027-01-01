@@ -1022,3 +1022,16 @@ input, select, textarea { border-radius: 14px; }
   .app-banner span { flex-basis: calc(100% - 44px); }
   .app-banner .icon-btn { margin-left: auto; }
 }
+
+/* End of day and weekly review on Stats */
+.stats-end-of-day { display: grid; gap: var(--space-3, 12px); }
+.stats-day-nav { display: flex; align-items: center; gap: 8px; }
+.stats-day-nav.panel { padding: 8px 12px; }
+.stats-day-nav > span { flex: 1; display: grid; text-align: center; }
+.stats-day-nav small { color: var(--muted); font-size: var(--text-xs, 0.75rem); }
+.stats-day-nav .icon-btn { min-width: 40px; min-height: 40px; font-size: 1.3rem; }
+.weekly-review .stats-day-nav { margin-bottom: 8px; }
+@media (min-width: 960px) {
+  .stats-end-of-day { grid-column: 1 / -1; }
+  .analytics-layout > .weekly-review { grid-column: 1 / -1; }
+}

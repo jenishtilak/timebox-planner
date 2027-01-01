@@ -4,7 +4,6 @@ import { SyncProvider } from './SyncContext'
 import { BrainDump } from './components/BrainDump'
 import { Priorities } from './components/Priorities'
 import { Timeline } from './components/Timeline'
-import { DaySummary } from './components/DaySummary'
 import { Header } from './components/Header'
 import { BlockSheet } from './components/BlockSheet'
 import { SettingsSheet } from './components/SettingsSheet'
@@ -24,7 +23,6 @@ import { DayPlanPreview, ListPreview, ReviewPreview } from './components/AiPrevi
 import { startPlanReminderLoop, startReminderLoop } from './reminders'
 import { suggestGoalBreakdown, type BreakdownDraft } from './aiBreakdown'
 import { BreakdownPreview } from './components/BreakdownPreview'
-import { WeeklyReviewSheet } from './components/WeeklyReviewSheet'
 import { ReschedulePreview } from './components/ReschedulePreview'
 import { reviewBannerWeek } from './weeklyReview'
 import { findMissed, planReschedule, type RescheduleMove } from './reschedule'
@@ -263,7 +261,8 @@ function PlannerApp() {
   const [chatGoalId, setChatGoalId] = useState<string | null>(null)
   const [breakdownDraft, setBreakdownDraft] = useState<BreakdownDraft | null>(null)
   const [timeboxError, setTimeboxError] = useState('')
-  const [reviewWeek, setReviewWeek] = useState<string | null>(null)
+  const [eveningBannerDismissed, setEveningBannerDismissed] = useState(false)
+  const [statsWeek, setStatsWeek] = useState<string | null>(null)
   const [reviewBannerDismissed, setReviewBannerDismissed] = useState(false)
   const [rescheduleMoves, setRescheduleMoves] = useState<RescheduleMove[] | null>(null)
   const [missedBannerDismissed, setMissedBannerDismissed] = useState(false)
@@ -333,7 +332,6 @@ function PlannerApp() {
     const next = addDays(weekStart, 7)
     const ids = ensureWeekGoals(next, items)
     const hours = items.map((item) => item.text + ' ' + item.hours + 'h').join('; ')
-    setReviewWeek(null)
     planner.setDate(next)
     planner.setView('week')
     openTimebox('week', ids, hours ? 'Planned hours for next week: ' + hours + '.' : '')
@@ -396,8 +394,15 @@ function PlannerApp() {
       {bannerWeek && !reviewBannerDismissed ? (
         <div className="app-banner" role="status">
           <span>{new Date().getDay() === 0 ? 'It is Sunday. Review your week?' : 'You missed Sunday\'s weekly review.'}</span>
-          <button type="button" className="primary-btn" onClick={() => setReviewWeek(bannerWeek)}>Weekly review</button>
+          <button type="button" className="primary-btn" onClick={() => { setStatsWeek(bannerWeek); planner.setView('stats'); setReviewBannerDismissed(true); window.setTimeout(() => document.getElementById('stats-weekly-review')?.scrollIntoView({ block: 'start' }), 60) }}>Weekly review</button>
           <button type="button" className="icon-btn" aria-label="Dismiss weekly review banner" onClick={() => setReviewBannerDismissed(true)}>×</button>
+        </div>
+      ) : null}
+      {view === 'day' && date === todayKey() && new Date().getHours() >= 15 && !eveningBannerDismissed ? (
+        <div className="app-banner evening-banner" role="status">
+          <span>Evening shutdown: see how today went.</span>
+          <button type="button" className="primary-btn" onClick={() => { planner.setView('stats'); setEveningBannerDismissed(true); window.setTimeout(() => document.getElementById('stats-end-of-day')?.scrollIntoView({ block: 'start' }), 60) }}>End of day</button>
+          <button type="button" className="icon-btn" aria-label="Dismiss evening banner" onClick={() => setEveningBannerDismissed(true)}>×</button>
         </div>
       ) : null}
       {missedRecent.length > 0 && !missedBannerDismissed && !data.settings.autoRescheduleMissed ? (
@@ -452,7 +457,6 @@ function PlannerApp() {
                 />
               </div>
               <div className="area-summary">
-                <DaySummary onNotice={setNotice} onReview={() => review('day')} onReschedule={openReschedule} missedCount={missedRecent.length} />
                 <RecurringPanel />
               </div>
             </main>
@@ -461,9 +465,19 @@ function PlannerApp() {
           <main className="horizon-main">
             {view === 'year' ? <YearView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} /> : null}
             {view === 'month' ? <MonthView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onTimebox={(ids) => openTimebox('month', ids)} timeboxBusy={busy} /> : null}
-            {view === 'week' ? <WeekView onOpenReview={(week) => setReviewWeek(week)} onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onReview={() => review('week')} onTimebox={(ids) => openTimebox('week', ids)} timeboxBusy={busy} /> : null}
+            {view === 'week' ? <WeekView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onTimebox={(ids) => openTimebox('week', ids)} timeboxBusy={busy} /> : null}
             {view === 'habits' ? <HabitsView /> : null}
-            {view === 'stats' ? <StatsView onOpenReview={(week) => setReviewWeek(week)} /> : null}
+            {view === 'stats' ? <StatsView
+              reviewWeek={statsWeek ?? weekStartKey(todayKey())}
+              onChangeReviewWeek={setStatsWeek}
+              onTimeboxNextWeek={(items: WeeklyReview['nextFocus']) => timeboxNextWeek(statsWeek ?? weekStartKey(todayKey()), items)}
+              onNotice={setNotice}
+              onReviewDay={() => review('day')}
+              onReviewWeek={() => review('week')}
+              onReschedule={openReschedule}
+              missedCount={missedRecent.length}
+              onEveningRitual={() => setRitual('evening')}
+            /> : null}
           </main>
         )}
       </div>
@@ -536,14 +550,6 @@ function PlannerApp() {
         />
       ) : null}
       {settingsOpen ? <SettingsSheet onClose={() => setSettingsOpen(false)} onNotice={setNotice} /> : null}
-      {reviewWeek ? (
-        <WeeklyReviewSheet
-          weekStart={reviewWeek}
-          apiKey={nvidiaKey}
-          onClose={() => setReviewWeek(null)}
-          onTimeboxNextWeek={(items) => timeboxNextWeek(reviewWeek, items)}
-        />
-      ) : null}
       {rescheduleMoves ? (
         <ReschedulePreview
           moves={rescheduleMoves}

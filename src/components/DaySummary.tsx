@@ -7,9 +7,10 @@ type Props = {
   onReview: () => void
   onReschedule?: () => void
   missedCount?: number
+  onEveningRitual?: () => void
 }
 
-export function DaySummary({ onNotice, onReview, onReschedule, missedCount = 0 }: Props) {
+export function DaySummary({ onNotice, onReview, onReschedule, missedCount = 0, onEveningRitual }: Props) {
   const { date, day, setDate, carryOver } = usePlanner()
   const [confirming, setConfirming] = useState(false)
   const priorities = day.priorities.filter(Boolean)
@@ -25,8 +26,7 @@ export function DaySummary({ onNotice, onReview, onReschedule, missedCount = 0 }
   return (
     <section className="panel summary-panel" aria-labelledby="summary-heading">
       <div className="panel-head">
-        <p className="eyebrow">04</p>
-        <h2 id="summary-heading">End of day</h2>
+                <h2 id="summary-heading">End of day</h2>
       </div>
       <div className="summary-hero">
         <div
@@ -91,6 +91,11 @@ export function DaySummary({ onNotice, onReview, onReschedule, missedCount = 0 }
           <button type="button" className="ghost-btn" onClick={onReview}>
             AI review
           </button>
+          {onEveningRitual ? (
+            <button type="button" className="ghost-btn evening-ritual" onClick={onEveningRitual}>
+              Evening shutdown
+            </button>
+          ) : null}
           {onReschedule && missedCount > 0 ? (
             <button type="button" className="ghost-btn reschedule-open" onClick={onReschedule}>
               Reschedule missed ({missedCount})

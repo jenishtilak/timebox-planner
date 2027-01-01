@@ -13,8 +13,8 @@ import { GoalList } from './GoalList'
 import { HabitStrip } from './HabitStrip'
 import type { GoalItem } from '../types'
 
-export function WeekView({ onOpenReview, onBreakDown, onChat, onReview, onTimebox, timeboxBusy }: { onOpenReview?: (weekStart: string) => void; onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onReview: () => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean }) {
-  const { data, date, weekPage, openDay, setWeekReview } = usePlanner()
+export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy }: { onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean }) {
+  const { data, date, weekPage, openDay } = usePlanner()
   const weekStart = weekStartKey(date)
   const today = todayKey()
   const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index))
@@ -71,34 +71,6 @@ export function WeekView({ onOpenReview, onBreakDown, onChat, onReview, onTimebo
             )
           })}
         </div>
-      </section>
-      <section className="panel" aria-labelledby="week-review-heading">
-        <div className="panel-head">
-          <h2 id="week-review-heading">Weekly review</h2>
-        </div>
-        <label className="review-field">
-          <span>What went well</span>
-          <textarea
-            value={weekPage.reviewWell}
-            rows={3}
-            onChange={(event) => setWeekReview('reviewWell', event.target.value)}
-          />
-        </label>
-        <label className="review-field">
-          <span>What to improve</span>
-          <textarea
-            value={weekPage.reviewImprove}
-            rows={3}
-            onChange={(event) => setWeekReview('reviewImprove', event.target.value)}
-          />
-        </label>
-        <button type="button" className="ghost-btn" onClick={onReview}>
-          AI review
-        </button>
-        <button type="button" className="primary-btn weekly-review-open" onClick={() => onOpenReview?.(weekStart)}>
-          Weekly review
-        </button>
-        {weekPage.aiReview ? <p className="review-text saved-review">{weekPage.aiReview.text}</p> : null}
       </section>
     </div>
   )
