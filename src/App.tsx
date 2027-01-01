@@ -1,10 +1,10 @@
 import { BookedPeriodGoals } from './components/BookedPeriods'
 import { rootGoalId } from './parentAllocation'
-import { TimeboxWorkspace, type WorkspaceRequest, type WorkspaceAction } from './components/TimeboxWorkspace'
-import type { WorkspaceScope } from './timeboxWorkspace'
+import { PeriodTimeboxWorkspace, TimeboxWorkspace, type WorkspaceRequest, type WorkspaceAction } from './components/TimeboxWorkspace'
 import './v29.css'
 import './v36.css'
 import './v37.css'
+import './v38.css'
 import { QuickAddSheet } from './components/QuickAddSheet'
 import { shouldIgnoreQuickAddShortcut } from './quickAdd'
 import { evaluateSwipe, shouldIgnoreSwipeTarget } from './swipeNav'
@@ -114,6 +114,7 @@ function PlannerApp() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const [skipManageOpen, setSkipManageOpen] = useState(false)
+  const [periodPlanOpen, setPeriodPlanOpen] = useState(false)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -471,20 +472,6 @@ function PlannerApp() {
   }
 
 
-  function openWorkspace() {
-    const today = todayKey()
-    let scope: WorkspaceScope = { kind: 'today' }
-    if (view === 'timebox') return
-    if (view === 'week') scope = { kind: 'week', day: date }
-    else if (view === 'month') scope = { kind: 'month', day: date }
-    else if (view === 'year') scope = { kind: 'month', day: today }
-    else if (view === 'day' && date !== today && date > today) scope = { kind: 'day', day: date }
-    setWorkspaceRequest((old) => ({ version: (old?.version ?? 0) + 1, scope }))
-    setWorkspaceMounted(true)
-    planner.setView('timebox')
-    window.scrollTo({ top: 0 })
-  }
-
   function showWeeklyReview(week: string) {
     setStatsWeek(week)
     planner.setView('stats')
@@ -623,9 +610,12 @@ function PlannerApp() {
     }
   }
 
-  if (view !== 'timebox') {
-    aiActions.push({ id: 'timebox-workspace', label: 'Timebox', hint: 'Open the AI planning workspace', run: openWorkspace })
-  }
+  aiActions.push({
+    id: 'ai-plan-period',
+    label: view === 'week' ? 'AI plan this week' : view === 'month' ? 'AI plan this month' : 'AI plan this day',
+    hint: 'Open AI period planner',
+    run: () => setPeriodPlanOpen(true),
+  })
   if (view === 'day') {
     const manualSkip = data.settings.skipDays?.[date]
     const setSkip = (reason: 'sick' | 'holiday' | 'travel' | null) => {
@@ -870,6 +860,34 @@ function PlannerApp() {
       {habitPlan ? <HabitPlanSheet items={habitPlan} onClose={() => setHabitPlan(null)} /> : null}
       {settingsOpen ? <SettingsSheet onClose={() => setSettingsOpen(false)} onNotice={setNotice} /> : null}
       <QuickAddSheet open={quickAddOpen} onClose={() => setQuickAddOpen(false)} onAdded={setNotice} />
+      {periodPlanOpen ? (
+        <div className="sheet-backdrop" onClick={() => setPeriodPlanOpen(false)}>
+          <div className="sheet period-plan-sheet" role="dialog" aria-modal="true" aria-labelledby="period-plan-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') setPeriodPlanOpen(false) }}>
+            <div className="sheet-head">
+              <h2 id="period-plan-title">AI period planner</h2>
+              <button type="button" className="icon-btn" aria-label="Close AI period planner" onClick={() => setPeriodPlanOpen(false)}>×</button>
+            </div>
+            <PeriodTimeboxWorkspace
+                  request={workspaceRequest}
+                  actions={[
+                    { id: 'reschedule', label: 'Reschedule missed', description: missedRecent.length ? missedRecent.length + ' missed boxes' : 'No missed boxes', run: openReschedule, disabled: missedRecent.length === 0 },
+                    { id: 'habits', label: 'Plan habits', description: data.habits.length ? 'Suggest a schedule for your habits' : 'Add a habit first', disabled: data.habits.length === 0,
+                      run: () => { void runAi(async () => { setHabitPlan(await suggestHabitPlan(data, date, nvidiaKey)) }) } },
+                    { id: 'weekly-review', label: 'Weekly review', description: 'Review your week and choose the next focus', run: () => showWeeklyReview(weekStartKey(date)) },
+                  ] satisfies WorkspaceAction[]}
+                  breakdownGoals={[
+                    ...Object.entries(data.years).filter(([k]) => k >= todayKey().slice(0, 4)).flatMap(([, p]) => p.goals.map((goal) => ({ scope: 'year' as const, goal }))),
+                    ...Object.entries(data.months).filter(([k]) => k >= monthKey(todayKey())).flatMap(([, p]) => p.goals.map((goal) => ({ scope: 'month' as const, goal }))),
+                    ...Object.entries(data.weeks).filter(([k]) => k >= weekStartKey(todayKey())).flatMap(([, p]) => p.goals.map((goal) => ({ scope: 'week' as const, goal }))),
+                  ].filter((g) => !g.goal.done)}
+                  onBreakDown={(scope, goal) => {
+                    void runAi(async () => { setBreakdownDraft(await suggestGoalBreakdown(data, scope, goal, date, nvidiaKey)) })
+                  }}
+                  onNextWeek={() => window.scrollTo({ top: 0 })}
+                />
+          </div>
+        </div>
+      ) : null}
       {skipManageOpen ? (
         <div className="sheet-backdrop" onClick={() => setSkipManageOpen(false)}>
           <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="day-skip-manage-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') setSkipManageOpen(false) }}>

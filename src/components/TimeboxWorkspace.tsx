@@ -1,6 +1,5 @@
 import { InfoTip } from './InfoTip'
-import { TermQueue } from './TermPlanning'
-import { TermPlanning } from './TermPlanning'
+import { TermBoard } from './TermBoard'
 import { CapacityLedger } from '../capacity'
 import { WeekCapacityLedger } from '../weekCapacity'
 import { AllocationList } from './ParentAllocations'
@@ -57,22 +56,11 @@ function periodLabel(level: string, period: string): string {
   return 'Priority'
 }
 
-export function TimeboxWorkspace(props: Props) {
-  const [entire, setEntire] = useState(false)
-  useEffect(() => { if (props.request) setEntire(false) }, [props.request])
-  return (
-    <>
-      <div className="term-row term-mode" role="group" aria-label="Timebox planning mode">
-        <button type="button" className={!entire ? 'primary-btn' : 'ghost-btn'} aria-pressed={!entire} onClick={() => setEntire(false)}>Plan a period</button>
-        <button type="button" className={entire ? 'primary-btn' : 'ghost-btn'} aria-pressed={entire} onClick={() => setEntire(true)}>Plan entire term</button>
-      </div>
-      <div hidden={entire}><PeriodTimeboxWorkspace {...props} /></div>
-      {entire ? <TermPlanning /> : <div className="term-mode"><TermQueue compact /></div>}
-    </>
-  )
+export function TimeboxWorkspace(_props: Props) {
+  return <TermBoard />
 }
 
-function PeriodTimeboxWorkspace({ request, actions, breakdownGoals, onBreakDown, onNextWeek }: Props) {
+export function PeriodTimeboxWorkspace({ request, actions, breakdownGoals, onBreakDown, onNextWeek }: Props) {
   const planner = usePlanner()
   const { data, nvidiaKey } = planner
   const now = usePlannerClock()

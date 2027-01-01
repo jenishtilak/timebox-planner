@@ -1,128 +1,222 @@
-import { useEffect, useState } from 'react'
-import { JourneyBadge } from './JourneyBadge'
-import { ParentAllocations } from './ParentAllocations'
-import { BookedPeriodGoals } from './BookedPeriods'
-import { topPrioritySlots, topPriorityCount } from '../prioritySlots'
-import { useCapacityClock } from './TimeCapacity'
-import { WeekCapacityPanel } from './WeekCapacityPanel'
-import { PriorityLayout } from './PriorityQueue'
-import { BlockGoalNumber } from './GoalNumber'
-import { PeriodPriorities } from './PeriodPriorities'
-import { BlockedHoursSummary } from './BlockedHoursSummary'
-import { blockedHours, hours } from '../blockedHours'
-import { BlockPlaceChip } from './Places'
+import { useEffect, useState, type DragEvent } from 'react'
 import { usePlanner } from '../PlannerContext'
-import {
-  addDays,
-  formatMinutes,
-  formatDayLabel,
-  getMonth,
-  monthKey,
-  todayKey,
-  weekStartKey, nowMinutes} from '../time'
-import { GoalList } from './GoalList'
-import { HabitStrip } from './HabitStrip'
+import { formatDayLabel, formatMinutes, nowMinutes } from '../time'
 import type { GoalItem } from '../types'
+import { buildWeekGrid, buildWeekHabitMatrix, type WeekDayColumn } from '../weekGrid'
+import { PriorityQueue } from './PriorityQueue'
 
-export function WeekView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBlock }: { onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean; onOpenBlock?: (date: string, id: string) => void }) {
-  const { data, date, weekPage, openDay } = usePlanner()
-  const now = useCapacityClock()
-  const weekStart = weekStartKey(date)
+type Props = {
+  onBreakDown?: (goal: GoalItem) => void
+  onChat?: (goal: GoalItem) => void
+  onTimebox?: (ids: string[]) => void
+  timeboxBusy?: boolean
+  onOpenBlock?: (date: string, id: string) => void
+}
+
+export function WeekView({ onOpenBlock }: Props) {
+  const { data, date, openDay, moveBlockToDay, toggleHabit } = usePlanner()
   const [clock, setClock] = useState(() => new Date())
+  const [dragOverDate, setDragOverDate] = useState<string | null>(null)
+  const [dragging, setDragging] = useState<{ fromDate: string; blockId: string } | null>(null)
+
   useEffect(() => {
     const id = window.setInterval(() => setClock(new Date()), 60000)
     return () => window.clearInterval(id)
   }, [])
-  const today = todayKey(clock)
-  const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index))
-  const parentGoals = [...new Set(days.map((day) => monthKey(day)))].flatMap((month) =>
-    getMonth(data, month).goals.map((goal) => ({ id: goal.id, text: goal.text })),
+
+  const columns = buildWeekGrid(data, date, clock)
+  const habits = buildWeekHabitMatrix(data, date)
+  const nowMin = nowMinutes(clock)
+
+  const handleDragStart = (e: DragEvent, fromDate: string, blockId: string) => {
+    setDragging({ fromDate, blockId })
+    e.dataTransfer.setData('text/plain', JSON.stringify({ fromDate, blockId }))
+    e.dataTransfer.effectAllowed = 'move'
+  }
+
+  const handleDrop = (e: DragEvent, toDate: string) => {
+    e.preventDefault()
+    setDragOverDate(null)
+    let payload = dragging
+    if (!payload) {
+      try {
+        payload = JSON.parse(e.dataTransfer.getData('text/plain')) as { fromDate: string; blockId: string }
+      } catch {
+        payload = null
+      }
+    }
+    setDragging(null)
+    if (payload && payload.fromDate !== toDate) {
+      moveBlockToDay(payload.fromDate, payload.blockId, toDate)
+    }
+  }
+
+  const renderColumnContent = (col: WeekDayColumn) => (
+    <>
+      <div className="week-col-hours">
+        <span><strong>{String(Math.round((col.bookedMinutes / 60) * 10) / 10)}h</strong> booked</span>
+        <span className="fine-print">{String(Math.round((col.freeMinutes / 60) * 10) / 10)}h free</span>
+      </div>
+      {col.skipLabel ? <span className="week-col-badge is-skip">{col.skipLabel}</span> : null}
+      {col.tripTitle ? <span className="week-col-badge is-trip">✈ {col.tripTitle}</span> : null}
+      {col.isToday ? (
+        <div className="week-now-line" aria-label={'Current time ' + formatMinutes(nowMin)}>
+          <span className="now-dot" aria-hidden="true" />
+          <span className="week-now-rule" aria-hidden="true" />
+          <span className="week-now-time">{formatMinutes(nowMin)}</span>
+        </div>
+      ) : null}
+      <div
+        className="week-col-blocks"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) openDay(col.date)
+        }}
+      >
+        {col.blocks.length === 0 ? (
+          <button type="button" className="week-col-empty" onClick={() => openDay(col.date)}>
+            + Add box
+          </button>
+        ) : (
+          col.blocks.map(({ block, colorSpec, goalCode }) => (
+            <button
+              key={block.id}
+              type="button"
+              draggable={!block.travel && !block.journey}
+              onDragStart={(e) => handleDragStart(e, col.date, block.id)}
+              onDragEnd={() => { setDragging(null); setDragOverDate(null) }}
+              className={'week-block-card' + (block.done ? ' done' : '') + (block.travel ? ' is-travel' : '')}
+              style={
+                colorSpec
+                  ? { borderLeftColor: colorSpec.accent, backgroundColor: colorSpec.soft }
+                  : undefined
+              }
+              aria-label={'Edit ' + block.title + ' on ' + formatDayLabel(col.date)}
+              onClick={() => (onOpenBlock ? onOpenBlock(col.date, block.id) : openDay(col.date))}
+            >
+              <span className="week-block-time">
+                {formatMinutes(block.startMinutes)}–{formatMinutes(block.startMinutes + block.durationMinutes)}
+              </span>
+              <span className="week-block-title">
+                {goalCode ? <span className="week-block-code">{goalCode}</span> : null}
+                {block.title}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+    </>
   )
 
-  const weekGoals = (
-        <GoalList
-          scope="week"
-          heading="Week priorities"
-          lead="Name this week’s priorities. Link one to a monthly focus when it supports that focus."
-          goals={weekPage.goals}
-          parents={parentGoals}
-          parentLabel="Month focus"
-          onBreakDown={onBreakDown}
-          onChat={onChat}
-          onTimebox={onTimebox}
-          timeboxBusy={timeboxBusy}
-        />
-  )
+  // On mobile, order today first so it's expanded at the top
+  const mobileOrdered = [...columns].sort((a, b) => Number(b.isToday) - Number(a.isToday))
 
   return (
-    <div className="horizon-stack week-layout">
-      <PriorityLayout scope="week" date={date}
-        top={<PeriodPriorities scope="week" onTimebox={onTimebox} timeboxBusy={timeboxBusy} />}
-        extra={data.habits.length ? <HabitStrip /> : weekGoals} />
-      {data.habits.length ? weekGoals : null}
-
-      <BookedPeriodGoals scope="week" />
-      <section className="panel" aria-labelledby="week-days-heading">
-        <div className="panel-head">
-          <h2 id="week-days-heading">Seven days</h2>
-        </div>
-        <BlockedHoursSummary dates={days} period="week" />
-        <WeekCapacityPanel key={weekStart} weekStart={weekStart} />
-        <p className="panel-lead">Each day shows its {topPriorityCount(data, 'day') === 3 ? 'top three' : 'top ' + topPriorityCount(data, 'day')} and time boxes. Tap a time box to edit it, or tap a day to open it.</p>
-        <div className="week-days">
-          {days.map((day) => {
-            const dayHours = blockedHours(data, [day], now)
-            const priorities = topPrioritySlots(data, 'day', data.days[day] ?? {})
-            return (
-              <div key={day} className="week-day-group">
-              <button
-                type="button"
-                className={`week-day${day === today ? ' current' : ''}`}
-                onClick={() => openDay(day)}
+    <div className="week-v38-layout" data-week-grid>
+      <div className="week-v38-main">
+        {/* Desktop 7-column grid */}
+        <section className="panel week-grid-panel" aria-label="Seven-day schedule">
+          <div className="week-seven-grid">
+            {columns.map((col) => (
+              <div
+                key={col.date}
+                className={
+                  'week-day-col' +
+                  (col.isToday ? ' is-today' : '') +
+                  (col.skipLabel ? ' is-skip' : '') +
+                  (col.tripTitle ? ' is-trip' : '') +
+                  (dragOverDate === col.date ? ' is-drag-over' : '')
+                }
+                data-week-day={col.date}
+                onDragOver={(e) => { e.preventDefault(); setDragOverDate(col.date) }}
+                onDragLeave={() => setDragOverDate((cur) => (cur === col.date ? null : cur))}
+                onDrop={(e) => handleDrop(e, col.date)}
               >
-                <span className="week-day-head">
-                  <strong>{formatDayLabel(day)}</strong>
-                  <span className="week-blocked-hours"><strong>{hours(dayHours.blocked)} h blocked</strong> · {hours(dayHours.free)} h free</span>
-                </span>
-                <ol className="week-priorities">
-                  {priorities.map((_, index) => {
-                    const item = priorities[index]
-                    return (
-                      <li key={index} className={item?.done ? 'done' : ''}>
-                        {item?.text || '—'}
-                      </li>
-                    )
-                  })}
-                </ol>
-              </button>
-              {day === today ? (
-                <div className="week-now-line" aria-label={'Current time ' + formatMinutes(nowMinutes(clock))}>
-                  <span className="now-dot" aria-hidden="true" />
-                  <span className="week-now-rule" aria-hidden="true" />
-                  <span className="week-now-time">{formatMinutes(nowMinutes(clock))}</span>
+                <div className="week-col-head">
+                  <button type="button" className="week-col-day-btn" onClick={() => openDay(col.date)}>
+                    <span className="week-col-wd">{col.weekday}</span>
+                    <span className={'week-col-num' + (col.isToday ? ' is-today' : '')}>{col.dayNum}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn week-col-add"
+                    aria-label={'Add box on ' + formatDayLabel(col.date)}
+                    title="Open day to add box"
+                    onClick={() => openDay(col.date)}
+                  >
+                    +
+                  </button>
                 </div>
-              ) : null}
-              {(data.days[day]?.blocks.length ?? 0) > 0 ? (
-                <ul className="week-box-list" aria-label={'Time boxes for ' + formatDayLabel(day)}>
-                  {[...data.days[day]!.blocks].sort((x, y) => x.startMinutes - y.startMinutes).map((block) => (
-                    <li key={block.id}>
-                      <button type="button" className={'day-box-item' + (block.done ? ' done' : '')} aria-label={'Edit ' + block.title + ' on ' + formatDayLabel(day)} onClick={() => onOpenBlock ? onOpenBlock(day, block.id) : openDay(day)}>
-                        <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
-                        <strong><BlockGoalNumber block={block} date={day} />{block.title}</strong>
-                        <BlockPlaceChip data={data} block={block} date={day} />
-                        <ParentAllocations date={day} boxId={block.id} />
-                        <JourneyBadge block={block} />
-                        <span className="day-box-edit">Edit</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
+                {renderColumnContent(col)}
               </div>
-            )
-          })}
-        </div>
-      </section>
+            ))}
+          </div>
+
+          {/* Mobile stacked day list (today first & expanded) */}
+          <div className="week-mobile-stack">
+            {mobileOrdered.map((col) => (
+              <details key={col.date} className={'week-mobile-day' + (col.isToday ? ' is-today' : '')} open={col.isToday}>
+                <summary className="week-mobile-day-head">
+                  <span>
+                    <strong>{col.weekday} {col.dayNum}</strong>
+                    {col.isToday ? <span className="week-today-pill">Today</span> : null}
+                    {col.skipLabel ? <span className="week-col-badge is-skip">{col.skipLabel}</span> : null}
+                    {col.tripTitle ? <span className="week-col-badge is-trip">✈</span> : null}
+                  </span>
+                  <span className="fine-print">{String(Math.round((col.bookedMinutes / 60) * 10) / 10)}h · {String(Math.round((col.freeMinutes / 60) * 10) / 10)}h free</span>
+                </summary>
+                <div className="week-mobile-day-body">
+                  {renderColumnContent(col)}
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        {/* Compact habit tick matrix (habit x 7 days) */}
+        {habits.length > 0 ? (
+          <section className="panel week-habits-matrix" aria-label="Weekly habits">
+            <div className="week-habits-head">
+              <strong>Habits</strong>
+              <div className="week-habits-days-header">
+                {columns.map((c) => (
+                  <span key={c.date} className={c.isToday ? 'is-today' : ''}>{c.weekday.slice(0, 1)}</span>
+                ))}
+              </div>
+            </div>
+            <ul className="week-habits-list">
+              {habits.map((h) => (
+                <li key={h.habitId} className="week-habit-row">
+                  <span className="week-habit-name">
+                    <span className="cat-dot-inline" style={{ backgroundColor: h.colorSpec?.accent ?? '#2f6bff' }} aria-hidden="true" />
+                    {h.name}
+                    <small className="fine-print">{h.doneCount}/7</small>
+                  </span>
+                  <div className="week-habit-ticks">
+                    {h.days.map((d) => (
+                      <button
+                        key={d.date}
+                        type="button"
+                        className={'week-habit-tick' + (d.done ? ' done' : '')}
+                        style={d.done ? { backgroundColor: h.colorSpec?.accent ?? '#2f6bff', borderColor: h.colorSpec?.accent ?? '#2f6bff' } : undefined}
+                        aria-pressed={d.done}
+                        aria-label={h.name + ' on ' + formatDayLabel(d.date) + (d.done ? ' done' : ' not done')}
+                        onClick={() => toggleHabit(h.habitId, d.date)}
+                      >
+                        {d.done ? '✓' : ''}
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </div>
+
+      {/* Side panel: ONE unified priorities list */}
+      <aside className="week-v38-side" aria-label="Week priorities">
+        <PriorityQueue scope="week" date={date} />
+      </aside>
     </div>
   )
 }

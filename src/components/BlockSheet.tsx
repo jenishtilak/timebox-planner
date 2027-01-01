@@ -36,7 +36,8 @@ export function BlockSheet(props: Props) {
 }
 
 function SingleBlockSheet({ blockId, onClose, onFocus }: Props) {
-  const { data, day, view, updateBlock, deleteBlock, toggleBlock } = usePlanner()
+  const { data, day, view, updateBlock, deleteBlock, toggleBlock, moveBlockToDay } = usePlanner()
+  const [moveDate, setMoveDate] = useState(day.date)
   const block = day.blocks.find((item) => item.id === blockId)
   const [title, setTitle] = useState(block?.title ?? '')
   const [color, setColor] = useState<BlockColor>(block?.color ?? 'sage')
@@ -76,6 +77,25 @@ function SingleBlockSheet({ blockId, onClose, onFocus }: Props) {
             <span>Mark done</span>
           </label>
           {quickTravel}
+          {!block.travel && !block.journey ? (
+            <label className="field move-day-field">
+              <span>Move to day</span>
+              <div className="move-day-row">
+                <input type="date" aria-label="Move box to day" value={moveDate} onChange={(e) => setMoveDate(e.target.value)} />
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  disabled={!moveDate || moveDate === day.date}
+                  onClick={() => {
+                    if (moveBlockToDay(day.date, block.id, moveDate)) onClose()
+                    else setSaveError('No free slot available on ' + moveDate + '.')
+                  }}
+                >
+                  Move
+                </button>
+              </div>
+            </label>
+          ) : null}
           <div className="sheet-actions">
             <button type="button" className="primary-btn" onClick={onClose}>Done</button>
           </div>

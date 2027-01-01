@@ -159,7 +159,7 @@ export function PriorityToQueue({ scope, date, item, index }: { scope: PriorityS
 type Draft = { links: LinkDraft; original?: PeriodPriority; text: string; goalId?: string; placeIds: string[] }
 
 export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: string }) {
-  const { data, updatePriorityQueue } = usePlanner()
+  const { data, updatePriorityQueue, enqueueDayPriorityItem, removeQueuedDayPriorityItem } = usePlanner()
   const onlyUnplanned = useUnplannedFilter() && (scope === 'month' || scope === 'week')
   const heading = useId()
   const page = priorityPage(data, scope, date)
@@ -267,7 +267,7 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
               type="button"
               className="text-btn not-boxed-btn"
               onClick={() => {
-                updatePriorityQueue('day', date, { type: 'move', id: item.id, rank: all.length - 1 })
+                enqueueDayPriorityItem(date, item)
               }}
             >
               Move to Queue
@@ -344,6 +344,22 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
           ) : null}
         </>
       )}
+      {scope === 'day' && (data.queuedDayPriorities?.length ?? 0) > 0 ? (
+        <div className="real-queue-panel" role="region" aria-label="Priority Queue">
+          <div className="real-queue-head">
+            <strong>Queue ({data.queuedDayPriorities!.length})</strong>
+            <span className="fine-print">Auto-boxes when time frees up</span>
+          </div>
+          <ul className="real-queue-list">
+            {data.queuedDayPriorities!.map((q) => (
+              <li key={q.id} className="real-queue-item" data-queued-priority={q.id}>
+                <span>{q.text} <small className="fine-print">({q.durationMinutes}m)</small></span>
+                <button type="button" className="text-btn" aria-label={'Remove ' + q.text + ' from Queue'} onClick={() => removeQueuedDayPriorityItem(q.id)}>Remove</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <DonePriorities scope={scope} date={date} />
     </section>
   )

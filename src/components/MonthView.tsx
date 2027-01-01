@@ -1,134 +1,207 @@
-import { JourneyBadge } from './JourneyBadge'
-import { ParentAllocations } from './ParentAllocations'
-import { BookedPeriodGoals } from './BookedPeriods'
-import { LaterWeeks } from './SubgoalVisibility'
-import { PriorityLayout } from './PriorityQueue'
-import { blockPlaceOnDay } from "./Places"
-import { BlockGoalNumber } from './GoalNumber'
-import { PeriodPriorities } from './PeriodPriorities'
+import { useMemo, useState } from 'react'
 import { blockedHours, hours } from '../blockedHours'
-import { BlockPlaceChip, PlaceChip } from './Places'
-import { daysInMonth, formatDayLabel, formatMinutes } from '../time'
-import { placeName } from '../places'
-import { tripOn } from '../trips'
-import { MonthCapacityPanel } from './MonthCapacityPanel'
+import { buildMonthCalendar, buildMonthHabitSummary, type MonthDayCell } from '../monthGrid'
 import { usePlanner } from '../PlannerContext'
-import { dayCompletion, monthGrid, monthKey, todayKey, yearKey } from '../time'
-import { GoalList } from './GoalList'
-import { MonthTargetSuggestions } from './MonthTargetSuggestions'
-import { HabitStrip } from './HabitStrip'
+import { daysInMonth, formatDayLabel, formatMinutes, monthKey } from '../time'
 import type { GoalItem } from '../types'
+import { InfoTip } from './InfoTip'
+import { PriorityQueue } from './PriorityQueue'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
-export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenBlock }: {
-  onOpenBlock?: (date: string, id: string) => void; onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean }) {
-  const { data, date, monthPage, yearPage, openDay } = usePlanner()
+type Props = {
+  onOpenBlock?: (date: string, id: string) => void
+  onBreakDown?: (goal: GoalItem) => void
+  onChat?: (goal: GoalItem) => void
+  onTimebox?: (ids: string[]) => void
+  timeboxBusy?: boolean
+}
+
+export function MonthView({ onOpenBlock }: Props) {
+  const { data, date, openDay, updateSettings } = usePlanner()
   const month = monthKey(date)
-  const today = todayKey()
-  const cells = monthGrid(month)
-  const dayPlaces = (day: string) => [...new Set((data.days[day]?.blocks ?? []).flatMap((block) => {
-    if (block.travel) {
-      const to = placeName(data, block.travel.to) || block.travel.to
-      return to ? [to] : []
+  const now = useMemo(() => new Date(), [])
+  const weeks = useMemo(() => buildMonthCalendar(data, date, now), [data, date, now])
+  const habits = useMemo(() => buildMonthHabitSummary(data, date), [data, date])
+  const monthStats = useMemo(() => blockedHours(data, daysInMonth(month), now), [data, month, now])
+
+  const [selectedCell, setSelectedCell] = useState<MonthDayCell | null>(null)
+  const [editingCap, setEditingCap] = useState(false)
+  const capHours = data.months[month]?.capacity?.hours ?? data.settings.monthlyCapacity?.hours ?? null
+  const [capInput, setCapInput] = useState(capHours ? String(capHours) : '')
+
+  const targetHours = capHours ?? Math.round(monthStats.available / 60)
+  const bookedHours = Math.round((monthStats.blocked / 60) * 10) / 10
+  const pct = targetHours > 0 ? Math.min(100, Math.round((bookedHours / targetHours) * 100)) : 0
+
+  const selectedBlocks = selectedCell
+    ? [...(data.days[selectedCell.date]?.blocks ?? [])].sort((a, b) => a.startMinutes - b.startMinutes)
+    : []
+
+  function saveCapacity() {
+    const num = Number(capInput)
+    if (capInput.trim() === '' || !Number.isFinite(num) || num <= 0) {
+      updateSettings({ monthlyCapacity: undefined })
+    } else {
+      updateSettings({ monthlyCapacity: { hours: Math.round(num * 10) / 10, updatedAt: Date.now() } })
     }
-    const trip = block.portable ? tripOn(data, day) : undefined
-    const id = blockPlaceOnDay(data, block, day)
-    if (id) return [placeName(data, id)]
-    return trip ? [trip.to] : []
-  }).filter(Boolean))]
-  const monthDays = daysInMonth(month).filter((day) => (data.days[day]?.blocks.length ?? 0) > 0)
+    setEditingCap(false)
+  }
 
   return (
-    <div className="horizon-stack month-layout">
-      <PriorityLayout scope="month" date={date}
-        top={<PeriodPriorities scope="month" onTimebox={onTimebox} timeboxBusy={timeboxBusy} />}
-        extra={<MonthCapacityPanel key={'capacity-' + month} month={month} />} />
-      <HabitStrip />
-      <BookedPeriodGoals scope="month" />
-      <GoalList
-        scope="month"
-        heading="Month focus"
-        lead="Choose what this month is for. Link a focus to a year goal when it belongs to one."
-        goals={monthPage.goals}
-        parents={yearPage.goals.map((goal) => ({ id: goal.id, text: goal.text }))}
-        parentLabel="Year goal"
-        onBreakDown={onBreakDown}
-        onChat={onChat}
-        onTimebox={onTimebox}
-        timeboxBusy={timeboxBusy}
-      />
-      <LaterWeeks />
-      <MonthTargetSuggestions onTimebox={onTimebox} />
-      <section className="panel" aria-labelledby="month-calendar-heading">
-        <div className="panel-head">
-          <h2 id="month-calendar-heading">Calendar</h2>
-        </div>
-        <p className="panel-lead">Days with priorities or time boxes show how complete they are. Tap a day to open it.</p>
-        <div className="calendar-weekdays" aria-hidden="true">
-          {WEEKDAYS.map((day) => (
-            <span key={day}>{day}</span>
-          ))}
-        </div>
-        <div className="calendar-grid">
-          {cells.map((day, index) => {
-            if (!day) return <span key={`blank-${index}`} className="calendar-blank" />
-            const completion = dayCompletion(data.days[day])
-            const number = Number(day.slice(8))
-            const blocked = blockedHours(data, [day]).blocked
-            return (
-              <button
-                key={day}
-                type="button"
-                className={`calendar-day${day === today ? ' current' : ''}${completion.planned ? ' planned' : ''}`}
-                aria-label={`${day}${completion.planned ? `, ${Math.round(completion.ratio * 100)} percent complete` : ', no plans'}, ${hours(blocked)} hours blocked`}
-                onClick={() => openDay(day)}
-              >
-                <span>{number}</span>
-                <span className={'calendar-blocked-hours' + (blocked ? ' has-hours' : '')}>{hours(blocked)}h</span>
-                {completion.planned ? (
-                  <span className="progress-track" aria-hidden="true">
-                    <span className="progress-fill" style={{ width: `${Math.round(completion.ratio * 100)}%` }} />
-                  </span>
-                ) : (
-                  <span className="calendar-empty" aria-hidden="true" />
-                )}
-                {dayPlaces(day).length ? (
-                  <span className="calendar-places">
-                    {dayPlaces(day).slice(0, 2).map((name) => <PlaceChip key={name} data={data} name={name} />)}
-                    {dayPlaces(day).length > 2 ? <small>+{dayPlaces(day).length - 2}</small> : null}
-                  </span>
-                ) : null}
-              </button>
-            )
-          })}
-        </div>
-        <p className="fine-print">Year {yearKey(date)}</p>
-      </section>
-      {monthDays.length ? (
-        <section className="panel" aria-labelledby="month-boxes-heading">
-          <div className="panel-head"><h2 id="month-boxes-heading">Time boxes this month</h2></div>
-          {monthDays.map((day) => (
-            <div className="month-box-day" key={day}>
-              <button type="button" className="text-btn" onClick={() => openDay(day)}>{formatDayLabel(day)}</button>
-              <ul className="week-box-list month-box-list" aria-label={'Time boxes for ' + formatDayLabel(day)}>
-                {[...data.days[day]!.blocks].sort((a, b) => a.startMinutes - b.startMinutes).map((block) => (
-                  <li key={block.id}>
-                    <button type="button" className={'day-box-item' + (block.done ? ' done' : '')} aria-label={'Edit ' + block.title + ' on ' + formatDayLabel(day)} onClick={() => onOpenBlock ? onOpenBlock(day, block.id) : openDay(day)}>
-                      <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
-                      <strong><BlockGoalNumber block={block} date={day} />{block.title}</strong>
-                      <BlockPlaceChip data={data} block={block} date={day} />
-                      <ParentAllocations date={day} boxId={block.id} />
-                        <JourneyBadge block={block} />
-                      <span className="day-box-edit">Edit</span>
+    <div className="month-v38-layout" data-month-calendar>
+      <div className="month-v38-main">
+        <section className="panel month-cal-panel" aria-label="Monthly calendar">
+          <div className="month-cal-head-row">
+            {WEEKDAYS.map((wd) => (
+              <span key={wd} className="month-cal-wd">{wd}</span>
+            ))}
+            <span className="month-cal-wk-col">Week</span>
+          </div>
+          <div className="month-cal-rows">
+            {weeks.map((row) => (
+              <div key={row.weekStart} className="month-cal-row">
+                {row.cells.map((cell) => {
+                  const isSelected = selectedCell?.date === cell.date
+                  return (
+                    <button
+                      key={cell.date}
+                      type="button"
+                      className={
+                        'month-cal-cell' +
+                        (cell.inMonth ? '' : ' is-outside') +
+                        (cell.isToday ? ' is-today' : '') +
+                        (cell.skipLabel ? ' is-skip' : '') +
+                        (isSelected ? ' is-selected' : '')
+                      }
+                      aria-label={
+                        formatDayLabel(cell.date) +
+                        (cell.bookedMinutes > 0 ? ', ' + hours(cell.bookedMinutes) + 'h booked' : '') +
+                        (cell.tripTitle ? ', Trip: ' + cell.tripTitle : '') +
+                        (cell.skipLabel ? ', ' + cell.skipLabel : '')
+                      }
+                      onClick={() => setSelectedCell((cur) => (cur?.date === cell.date ? null : cell))}
+                    >
+                      <span className="month-cell-top">
+                        <span className={'month-cell-num' + (cell.isToday ? ' is-today' : '')}>{cell.dayNum}</span>
+                        {cell.tripTitle ? <span className="month-cell-trip" title={cell.tripTitle} aria-hidden="true">✈</span> : null}
+                      </span>
+                      {cell.categoryColors.length > 0 ? (
+                        <span className="month-cell-bars" aria-hidden="true">
+                          {cell.categoryColors.map((hex, i) => (
+                            <span key={i} className="month-cell-bar" style={{ backgroundColor: hex }} />
+                          ))}
+                        </span>
+                      ) : null}
+                      {cell.bookedMinutes > 0 ? (
+                        <span className="month-cell-hrs">{hours(cell.bookedMinutes)}h</span>
+                      ) : null}
                     </button>
-                  </li>
-                ))}
-              </ul>
+                  )
+                })}
+                <div className="month-cal-wk-total" title={'Week of ' + formatDayLabel(row.weekStart)}>
+                  <strong>{hours(row.weekBookedMinutes)}h</strong>
+                  {row.weekCapacityHours ? <span className="fine-print">/{row.weekCapacityHours}h</span> : null}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Day quick popover when a day cell is tapped */}
+          {selectedCell ? (
+            <div className="month-day-popover" role="region" aria-label={'Details for ' + formatDayLabel(selectedCell.date)}>
+              <div className="month-day-pop-head">
+                <div>
+                  <strong>{formatDayLabel(selectedCell.date)}</strong>
+                  <span className="fine-print">
+                    {' · '}{hours(selectedCell.bookedMinutes)}h booked · {hours(selectedCell.freeMinutes)}h free
+                  </span>
+                </div>
+                <div className="month-day-pop-actions">
+                  <button type="button" className="primary-btn" onClick={() => openDay(selectedCell.date)}>
+                    Open day
+                  </button>
+                  <button type="button" className="icon-btn" aria-label="Close day preview" onClick={() => setSelectedCell(null)}>
+                    ×
+                  </button>
+                </div>
+              </div>
+              {selectedCell.skipLabel ? <p className="fine-print">Skip day: {selectedCell.skipLabel}</p> : null}
+              {selectedCell.tripTitle ? <p className="fine-print">✈ Trip: {selectedCell.tripTitle}</p> : null}
+              {selectedBlocks.length > 0 ? (
+                <ul className="month-day-pop-list">
+                  {selectedBlocks.slice(0, 5).map((b) => (
+                    <li key={b.id}>
+                      <button
+                        type="button"
+                        className="text-btn"
+                        onClick={() => (onOpenBlock ? onOpenBlock(selectedCell.date, b.id) : openDay(selectedCell.date))}
+                      >
+                        {formatMinutes(b.startMinutes)} · {b.title}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="fine-print">No boxes scheduled yet.</p>
+              )}
             </div>
-          ))}
+          ) : null}
         </section>
-      ) : null}
+
+        {/* Compact monthly habits completion strip */}
+        {habits.length > 0 ? (
+          <section className="panel month-habits-strip" aria-label="Monthly habits">
+            <span className="month-habits-label">Habits</span>
+            <div className="month-habits-chips">
+              {habits.map((h) => (
+                <span key={h.habitId} className="month-habit-chip">
+                  <span className="cat-dot-inline" style={{ backgroundColor: h.accent }} aria-hidden="true" />
+                  <span>{h.name}</span>
+                  <strong>{h.doneDays}/{h.totalDays}</strong>
+                </span>
+              ))}
+            </div>
+          </section>
+        ) : null}
+      </div>
+
+      {/* Side panel: Capacity (single line + bar + InfoTip + Set hours) + ONE unified priorities list */}
+      <aside className="month-v38-side" aria-label="Month priorities and capacity">
+        <section className="panel month-capacity-compact" aria-label="Monthly capacity">
+          <div className="blocked-hours-line">
+            <span><strong>{bookedHours}h booked</strong></span>
+            <span className="blocked-hours-of">of {targetHours}h {capHours ? 'target' : 'available'}</span>
+            <InfoTip
+              label="Monthly capacity breakdown"
+              text={`Booked: ${bookedHours}h (${pct}%). Free: ${hours(monthStats.free)}h. ${capHours ? 'Monthly target set to ' + capHours + 'h.' : 'No custom monthly cap set.'}`}
+            />
+            <button type="button" className="text-btn month-cap-btn" onClick={() => { setCapInput(capHours ? String(capHours) : ''); setEditingCap((v) => !v) }}>
+              Set hours
+            </button>
+          </div>
+          <div className="hours-bar-single" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+            <div className="hours-bar-fill" style={{ width: pct + '%' }} />
+          </div>
+          {editingCap ? (
+            <form className="month-cap-form" onSubmit={(e) => { e.preventDefault(); saveCapacity() }}>
+              <input
+                type="number"
+                min={0}
+                max={744}
+                step={1}
+                aria-label="Monthly target hours"
+                placeholder="Hours (blank = auto)"
+                value={capInput}
+                onChange={(e) => setCapInput(e.target.value)}
+              />
+              <button type="submit" className="primary-btn">Save</button>
+              <button type="button" className="text-btn" onClick={() => setEditingCap(false)}>Cancel</button>
+            </form>
+          ) : null}
+        </section>
+        <PriorityQueue scope="month" date={date} />
+      </aside>
     </div>
   )
 }

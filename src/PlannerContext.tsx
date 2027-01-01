@@ -6,6 +6,7 @@ import { syncBookedPeriods } from './bookedPeriods'
 import { applyWorkspacePlan as buildAppliedWorkspace, revalidateWorkspacePlan, type WorkspacePlan } from './timeboxWorkspace'
 import { syncAutoPriorities } from './autoPriorities'
 import { isAutoPriorityBox, syncDayPriorityBoxes } from './dayPriorityBoxer'
+import { enqueueDayPriority, promoteQueuedDayPriorities, removeQueuedDayPriority } from './dayPriorityQueue'
 import { trackAutoPriorityChanges } from './recovery'
 import { mergeById } from './recovery'
 import { collectItems, enforceTombstones, isGenerated, mergeRecovery, trackLocalChanges, restoreEntries, type ItemEntry } from './recovery'
@@ -189,6 +190,9 @@ type PlannerContextValue = {
   updateBlock: (id: string, patch: Partial<TimeBlock>) => boolean
   deleteBlock: (id: string) => void
   toggleBlock: (id: string) => void
+  moveBlockToDay: (fromDate: string, blockId: string, toDate: string) => boolean
+  enqueueDayPriorityItem: (date: string, item: PeriodPriority) => void
+  removeQueuedDayPriorityItem: (id: string) => void
   updateSettings: (patch: Partial<Settings>) => void
   replaceData: (raw: unknown) => boolean
   restoreMissing: (entries: ItemEntry[]) => Promise<void>
@@ -266,6 +270,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           trackManual: reason !== 'import',
         }))
         synced = syncDayPriorityBoxes(synced, [dateRef.current, todayKey()])
+        synced = promoteQueuedDayPriorities(synced, dateRef.current)
       }
     }
 
@@ -376,7 +381,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     void loadPlanner().then((loaded) => {
       if (cancelled) return
-      const withRecurring = syncDayPriorityBoxes(syncAutoPriorities(assignGoalNumbers(migrateSubgoalTimeboxes(withTravel(applyRecurring(loaded, todayKey())))), { dates: [dateRef.current] }), [dateRef.current, todayKey()])
+      const withRecurring = promoteQueuedDayPriorities(syncDayPriorityBoxes(syncAutoPriorities(assignGoalNumbers(migrateSubgoalTimeboxes(withTravel(applyRecurring(loaded, todayKey())))), { dates: [dateRef.current] }), [dateRef.current, todayKey()]), dateRef.current)
       dataRef.current = withRecurring
       setData(withRecurring)
       setNvidiaKeyState(loadNvidiaKey())
@@ -1122,6 +1127,50 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const markBlockDone = useCallback((id: string) => setBlockDone(id, true), [setBlockDone])
   const toggleBlock = useCallback((id: string) => setBlockDone(id, false), [setBlockDone])
 
+  const moveBlockToDay = useCallback((fromDate: string, blockId: string, toDate: string): boolean => {
+    if (!fromDate || !toDate || fromDate === toDate) return false
+    const current = dataRef.current
+    const fromDay = getDay(current, fromDate)
+    const block = fromDay.blocks.find((b) => b.id === blockId)
+    if (!block || block.travel || block.journey) return false
+    const toDay = getDay(current, toDate)
+    let targetStart = block.startMinutes
+    const occupied = toDay.blocks.filter((b) => !b.travel)
+    if (!canPlace(occupied, { startMinutes: targetStart, durationMinutes: block.durationMinutes })) {
+      let found: number | null = null
+      for (let m = current.settings.dayStartMinutes; m + block.durationMinutes <= current.settings.dayEndMinutes; m += SLOT_MINUTES) {
+        if (canPlace(occupied, { startMinutes: m, durationMinutes: block.durationMinutes })) { found = m; break }
+      }
+      if (found === null) return false
+      targetStart = found
+    }
+    const moved: TimeBlock = {
+      ...block,
+      startMinutes: targetStart,
+      ...(isAutoPriorityBox(block) ? { autoPriorityMoved: true } : {}),
+    }
+    commitUndoable(
+      {
+        ...current,
+        days: {
+          ...current.days,
+          [fromDate]: { ...fromDay, blocks: fromDay.blocks.filter((b) => b.id !== blockId) },
+          [toDate]: { ...toDay, blocks: [...toDay.blocks, moved].sort((a, b) => a.startMinutes - b.startMinutes) },
+        },
+      },
+      'Box moved to ' + toDate,
+    )
+    return true
+  }, [commitUndoable])
+
+  const enqueueDayPriorityItem = useCallback((d: string, item: PeriodPriority) => {
+    commitUndoable(enqueueDayPriority(dataRef.current, d, item), 'Moved to Queue')
+  }, [commitUndoable])
+
+  const removeQueuedDayPriorityItem = useCallback((id: string) => {
+    commitUndoable(removeQueuedDayPriority(dataRef.current, id), 'Removed from Queue')
+  }, [commitUndoable])
+
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     const current = dataRef.current
     const settings = { ...current.settings, ...patch }
@@ -1708,6 +1757,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       updateBlock,
       deleteBlock,
       toggleBlock,
+      moveBlockToDay,
+      enqueueDayPriorityItem,
+      removeQueuedDayPriorityItem,
       updateSettings,
       replaceData,
       restoreMissing,

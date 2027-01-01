@@ -252,11 +252,16 @@ export function UnplannedControls() {
   const only = useUnplannedFilter()
   if (view !== 'year' && view !== 'month' && view !== 'week') return null
   const count = unplannedItems(data, view as Horizon, date).length
+  if (count === 0 && !only) return null
   return (
-    <div className="unplanned-controls" aria-label="Unplanned items filter">
-      <span className={'unplanned-count' + (count ? ' has-items' : '')}>Unplanned: {count}</span>
-      <label><input type="checkbox" checked={only} onChange={(e) => setUnplannedFilter(e.target.checked)} />Show unplanned only</label>
-    </div>
+    <button
+      type="button"
+      className={'unplanned-chip' + (only ? ' active' : '')}
+      aria-pressed={only}
+      onClick={() => setUnplannedFilter(!only)}
+    >
+      Unplanned: {count}{only ? ' · Filtered' : ''}
+    </button>
   )
 }
 

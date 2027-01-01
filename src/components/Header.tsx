@@ -1,6 +1,6 @@
 import '../v28.css'
 import { UnplannedControls } from './GoalHealth'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import {
@@ -40,15 +40,12 @@ function heroDate(view: PlannerView, date: string): string {
   return formatLongDay(date)
 }
 
-const PRIMARY_VIEWS: Array<{ id: PlannerView; label: string }> = [
+const ALL_VIEWS: Array<{ id: PlannerView; label: string }> = [
   { id: 'year', label: 'Year' },
   { id: 'month', label: 'Month' },
   { id: 'week', label: 'Week' },
   { id: 'day', label: 'Day' },
   { id: 'timebox', label: 'Timebox' },
-]
-
-const MORE_VIEWS: Array<{ id: PlannerView; label: string }> = [
   { id: 'habits', label: 'Habits' },
   { id: 'stats', label: 'Stats' },
   { id: 'travel', label: 'Travel' },
@@ -78,16 +75,6 @@ const CURRENT: Record<PlannerView, string> = {
 
 export function Header({ onOpenSettings, addButton, planningActions, notifications }: Props) {
   const history = usePlanner()
-  const [moreOpen, setMoreOpen] = useState(false)
-  const moreRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!moreOpen) return
-    const onDown = (e: MouseEvent) => { if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false) }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMoreOpen(false) }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
-  }, [moreOpen])
   const { date, setDate, view, setView, shiftPeriod, goCurrent } = usePlanner()
   const today = todayKey()
   const isCurrent =
@@ -147,7 +134,7 @@ export function Header({ onOpenSettings, addButton, planningActions, notificatio
       <p className="hero-greeting">{greeting()}</p>
       <p className="hero-date">{heroDate(view, date)}</p>
       <div className="view-switch header-switch" role="tablist" aria-label="Planner view">
-        {PRIMARY_VIEWS.map((item) => (
+        {ALL_VIEWS.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -156,7 +143,6 @@ export function Header({ onOpenSettings, addButton, planningActions, notificatio
             className={view === item.id ? 'active' : ''}
             onClick={() => {
               setView(item.id)
-              setMoreOpen(false)
               haptic()
             }}
           >
@@ -164,38 +150,6 @@ export function Header({ onOpenSettings, addButton, planningActions, notificatio
             {item.label}
           </button>
         ))}
-        <div className="header-more-wrap" ref={moreRef}>
-          <button
-            type="button"
-            className={'header-more-btn' + (MORE_VIEWS.some((m) => m.id === view) ? ' active' : '')}
-            aria-haspopup="menu"
-            aria-expanded={moreOpen}
-            aria-label="More views"
-            onClick={() => setMoreOpen((v) => !v)}
-          >
-            {MORE_VIEWS.find((m) => m.id === view)?.label ? 'More · ' + MORE_VIEWS.find((m) => m.id === view)!.label : 'More'} ▾
-          </button>
-          {moreOpen ? (
-            <div className="header-more-menu" role="menu" aria-label="More views">
-              {MORE_VIEWS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="menuitem"
-                  className={view === item.id ? 'active' : ''}
-                  onClick={() => {
-                    setView(item.id)
-                    setMoreOpen(false)
-                    haptic()
-                  }}
-                >
-                  <NavIcon name={item.id} />
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </div>
       </div>
       {view === 'stats' || view === 'travel' || view === 'timebox' ? null : (
         <div className="date-row">

@@ -360,7 +360,18 @@ export type GoalNumberBook = {
   pending?: string[]
 }
 
+export type QueuedDayPriority = {
+  id: string
+  priorityId: string
+  text: string
+  goalId?: string
+  sourceDate: string
+  durationMinutes: number
+  addedAt: number
+}
+
 export type PlannerData = {
+  queuedDayPriorities?: QueuedDayPriority[]
   recovery?: import('./recovery').RecoveryBook
   goalNumbers?: GoalNumberBook,
   version: 1
