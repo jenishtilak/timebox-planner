@@ -22,9 +22,26 @@ import { RitualSheet } from './components/RitualSheet'
 import { FocusTimer } from './components/FocusTimer'
 import { DayPlanPreview, ListPreview, ReviewPreview } from './components/AiPreview'
 import { startPlanReminderLoop, startReminderLoop } from './reminders'
-import { AiError, suggestBreakdown, suggestDayPlan, suggestReview } from './nvidia'
+import { suggestGoalBreakdown, type BreakdownDraft } from './aiBreakdown'
+import { BreakdownPreview } from './components/BreakdownPreview'
+import { GoalChatSheet } from './components/GoalChatSheet'
+import { findGoal } from './aiGoalChat'
+import { weeksOfMonth } from './aiBreakdown'
+import { AiError, chatNemotronJson, suggestDayPlan, suggestReview } from './nvidia'
+import {
+  buildTimeboxProposal,
+  defaultTimeboxOptions,
+  goalsForLevel,
+  type SelectableGoal,
+  type TimeboxLevel,
+  type TimeboxOptions,
+  type TimeboxProposal,
+} from './aiTimebox'
+import { TimeboxSetupSheet } from './components/TimeboxSetupSheet'
+import { TimeboxPreviewSheet } from './components/TimeboxPreviewSheet'
+import { DayTimeboxPanel } from './components/DayTimeboxPanel'
 import { dayStats, weekDates } from './follow'
-import { SLOT_MINUTES, formatLongDay, todayKey, weekStartKey } from './time'
+import { SLOT_MINUTES, formatLongDay, monthKey, todayKey, weekStartKey } from './time'
 import { haptic } from './haptic'
 import type { DayPlanDraft, DragPayload, GoalItem } from './types'
 
@@ -50,6 +67,8 @@ function PlannerApp() {
     promoteDump,
     placeOnTimeline,
     applyDayPlan,
+    applyAiTimebox,
+    applyGoalBreakdown,
     applyBreakdown,
     setWeekReview,
     shiftPeriod,
@@ -209,19 +228,9 @@ function PlannerApp() {
   }
 
   function breakDown(goal: GoalItem) {
-    const scope = view === 'year' ? 'month' : view === 'month' ? 'week' : 'day'
+    const breakScope = view === 'year' ? 'year' : view === 'month' ? 'month' : 'week'
     void runAi(async () => {
-      const items = await suggestBreakdown(data, nvidiaKey, {
-        level: view === 'year' ? 'year' : view === 'month' ? 'month' : 'week',
-        text: goal.text,
-        target: date,
-      })
-      setListDraft({
-        title: scope === 'month' ? 'Monthly focus preview' : scope === 'week' ? 'Weekly priority preview' : 'Daily task preview',
-        items,
-        scope,
-        parentId: goal.id,
-      })
+      setBreakdownDraft(await suggestGoalBreakdown(data, breakScope, goal, date, nvidiaKey))
     })
   }
 
@@ -237,6 +246,54 @@ function PlannerApp() {
         text,
         scope,
       })
+    })
+  }
+
+  const [timeboxSetup, setTimeboxSetup] = useState<{ level: TimeboxLevel; selected: string[] } | null>(null)
+  const [timeboxOptions, setTimeboxOptions] = useState<TimeboxOptions>(() => defaultTimeboxOptions(data))
+  const [timeboxProposal, setTimeboxProposal] = useState<TimeboxProposal | null>(null)
+  const [chatGoalId, setChatGoalId] = useState<string | null>(null)
+  const [breakdownDraft, setBreakdownDraft] = useState<BreakdownDraft | null>(null)
+  const [timeboxError, setTimeboxError] = useState('')
+
+  function openTimebox(level: TimeboxLevel, ids: string[], note = '') {
+    setTimeboxOptions((current) => ({
+      ...defaultTimeboxOptions(data),
+      monthMode: current.monthMode,
+      notes: note,
+      skipWeekdays: level === 'day' ? [] : [0],
+    }))
+    setTimeboxError('')
+    setTimeboxSetup({ level, selected: ids })
+  }
+
+  function generateTimebox() {
+    if (!timeboxSetup) return
+    const level = timeboxSetup.level
+    const all = goalsForLevel(data, level, date)
+    const goals: SelectableGoal[] = all.filter((goal) => timeboxSetup.selected.includes(goal.id))
+    if (timeboxOptions.windowEnd - timeboxOptions.windowStart < 30) {
+      setTimeboxError('The latest end must be after the earliest start.')
+      return
+    }
+    setTimeboxError('')
+    void runAi(async () => {
+      try {
+        const proposal = await buildTimeboxProposal({
+          data,
+          level,
+          anchor: date,
+          goals,
+          options: timeboxOptions,
+          apiKey: nvidiaKey,
+          today: todayKey(),
+          chat: (messages, maxTokens) => chatNemotronJson(data.settings, nvidiaKey, messages, maxTokens),
+        })
+        setTimeboxProposal(proposal)
+      } catch (error) {
+        setTimeboxError(error instanceof AiError ? error.message : 'The AI helper could not finish that request.')
+        throw error
+      }
     })
   }
 
@@ -328,6 +385,9 @@ function PlannerApp() {
               <div className="area-priorities">
                 <Priorities dropSlot={dropSlot} onDragStart={startDrag} onNotice={setNotice} />
               </div>
+              <div className="area-timebox">
+                <DayTimeboxPanel onTimebox={(ids) => openTimebox('day', ids)} busy={busy} />
+              </div>
               <div className="area-timeline">
                 <Timeline
                   dropMinutes={dropMinutes === null ? null : Math.round(dropMinutes / SLOT_MINUTES) * SLOT_MINUTES}
@@ -343,9 +403,9 @@ function PlannerApp() {
           </>
         ) : (
           <main className="horizon-main">
-            {view === 'year' ? <YearView onBreakDown={breakDown} /> : null}
-            {view === 'month' ? <MonthView onBreakDown={breakDown} /> : null}
-            {view === 'week' ? <WeekView onBreakDown={breakDown} onReview={() => review('week')} /> : null}
+            {view === 'year' ? <YearView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} /> : null}
+            {view === 'month' ? <MonthView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onTimebox={(ids) => openTimebox('month', ids)} timeboxBusy={busy} /> : null}
+            {view === 'week' ? <WeekView onBreakDown={breakDown} onChat={(goal) => setChatGoalId(goal.id)} onReview={() => review('week')} onTimebox={(ids) => openTimebox('week', ids)} timeboxBusy={busy} /> : null}
             {view === 'habits' ? <HabitsView /> : null}
             {view === 'stats' ? <StatsView /> : null}
           </main>
@@ -380,6 +440,44 @@ function PlannerApp() {
       ) : null}
       {focusBlock ? (
         <FocusTimer blockId={focusBlock.id} title={focusBlock.title} onClose={() => setFocusId(null)} onNotice={setNotice} />
+      ) : null}
+      {timeboxSetup && !timeboxProposal ? (
+        <TimeboxSetupSheet
+          level={timeboxSetup.level}
+          goals={goalsForLevel(data, timeboxSetup.level, date)}
+          selected={timeboxSetup.selected}
+          options={timeboxOptions}
+          data={data}
+          busy={busy}
+          error={timeboxError}
+          onChangeSelected={(ids) => setTimeboxSetup({ ...timeboxSetup, selected: ids })}
+          onChangeOptions={setTimeboxOptions}
+          onCancel={() => setTimeboxSetup(null)}
+          onGenerate={generateTimebox}
+        />
+      ) : null}
+      {timeboxSetup && timeboxProposal ? (
+        <TimeboxPreviewSheet
+          proposal={timeboxProposal}
+          data={data}
+          options={timeboxOptions}
+          onChange={setTimeboxProposal}
+          onBack={() => setTimeboxProposal(null)}
+          onCancel={() => {
+            setTimeboxProposal(null)
+            setTimeboxSetup(null)
+          }}
+          onApply={() => {
+            const result = applyAiTimebox(timeboxProposal)
+            setTimeboxProposal(null)
+            setTimeboxSetup(null)
+            const parts = [
+              result.blocks ? result.blocks + ' time box' + (result.blocks === 1 ? '' : 'es') : '',
+              result.subGoals ? result.subGoals + ' weekly sub-goal' + (result.subGoals === 1 ? '' : 's') : '',
+            ].filter(Boolean)
+            setNotice(parts.length ? 'Added ' + parts.join(' and ') + '.' : 'Nothing new was added.')
+          }}
+        />
       ) : null}
       {settingsOpen ? <SettingsSheet onClose={() => setSettingsOpen(false)} onNotice={setNotice} /> : null}
       {ritual ? (
@@ -417,6 +515,52 @@ function PlannerApp() {
             applyBreakdown(listDraft.scope, items, listDraft.parentId)
             setListDraft(null)
             setNotice('Added after preview.')
+          }}
+        />
+      ) : null}
+      {chatGoalId ? (
+        <GoalChatSheet
+          goalId={chatGoalId}
+          apiKey={nvidiaKey}
+          onClose={() => setChatGoalId(null)}
+          onSubgoals={(goalId, items) => {
+            const parent = findGoal(data, goalId)
+            if (!parent) return
+            const scope = data.years[date.slice(0, 4)]?.goals.some((g) => g.id === goalId) || Object.values(data.years).some((page) => page.goals.some((g) => g.id === goalId))
+              ? 'year'
+              : Object.values(data.months).some((page) => page.goals.some((g) => g.id === goalId))
+                ? 'month'
+                : 'week'
+            const weeks = weeksOfMonth(monthKey(date))
+            setChatGoalId(null)
+            setBreakdownDraft({
+              scope,
+              parent,
+              anchor: date,
+              destination: 'week',
+              items: items.map((item, index) => ({
+                key: 'chat-' + index,
+                text: item.text,
+                estimatedHours: item.estimatedHours ?? 2,
+                target: scope === 'year' ? parent.targetMonth ?? monthKey(date) : scope === 'month' ? weeks[Math.min(index, weeks.length - 1)] ?? weekStartKey(date) : '',
+                include: true,
+              })),
+            })
+          }}
+          onTimebox={(goalId, hours) => {
+            setChatGoalId(null)
+            openTimebox('week', [goalId], hours ? 'Schedule about ' + hours + ' hours this week for the selected goal.' : '')
+          }}
+        />
+      ) : null}
+      {breakdownDraft ? (
+        <BreakdownPreview
+          draft={breakdownDraft}
+          onCancel={() => setBreakdownDraft(null)}
+          onApply={(draft) => {
+            const added = applyGoalBreakdown(draft)
+            setBreakdownDraft(null)
+            setNotice(added ? added + ' sub-goal' + (added === 1 ? '' : 's') + ' added.' : 'Nothing new to add.')
           }}
         />
       ) : null}

@@ -24,7 +24,7 @@ function monthProgress(data: ReturnType<typeof usePlanner>['data'], month: strin
   return { ratio: score / planned, label: planned === 1 ? '1 planned day' : `${planned} planned days` }
 }
 
-export function YearView({ onBreakDown }: { onBreakDown: (goal: GoalItem) => void }) {
+export function YearView({ onBreakDown, onChat }: { onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void }) {
   const { data, date, yearPage, openMonth } = usePlanner()
   const year = yearKey(date)
   const currentMonth = monthKey(todayKey())
@@ -37,6 +37,7 @@ export function YearView({ onBreakDown }: { onBreakDown: (goal: GoalItem) => voi
         lead="Set the year’s direction. Check a goal off when it is done."
         goals={yearPage.goals}
         onBreakDown={onBreakDown}
+        onChat={onChat}
       />
       <section className="panel" aria-labelledby="year-months-heading">
         <div className="panel-head">

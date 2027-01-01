@@ -1,3 +1,4 @@
+import type { BreakdownDraft } from './aiBreakdown'
 import {
   createContext,
   useCallback,
@@ -10,6 +11,8 @@ import {
 } from 'react'
 import { applyRecurring } from './follow'
 import { carryUnfinished, withDay } from './model'
+import { applyRecurring as materializeRecurring } from './follow'
+import type { TimeboxProposal } from './aiTimebox'
 import { loadNvidiaKey, loadPlanner, saveNvidiaKey, savePlanner, sanitizePlanner } from './storage'
 import {
   SLOT_MINUTES,
@@ -30,12 +33,14 @@ import {
   yearKey,
 } from './time'
 import type {
+  GoalPriority,
   BlockColor,
   Category,
   DayPage,
   DayPlanDraft,
   DragPayload,
   GoalItem,
+  GoalChatMessage,
   Habit,
   MonthPage,
   PlannerData,
@@ -69,6 +74,8 @@ type PlannerContextValue = {
   setNvidiaKey: (key: string) => void
   addGoal: (scope: GoalScope, text: string, parentId?: string, categoryId?: string) => void
   setGoalCategory: (scope: GoalScope, id: string, categoryId: string) => void
+  setGoalPriority: (scope: GoalScope, id: string, priority: GoalPriority) => void
+  setGoalTargetMonth: (scope: GoalScope, id: string, targetMonth: string) => void
   addHabit: (name: string, categoryId?: string) => void
   updateHabit: (id: string, name: string) => void
   deleteHabit: (id: string) => void
@@ -78,6 +85,10 @@ type PlannerContextValue = {
   addRecurring: (box: Omit<RecurringBox, 'id'>) => void
   deleteRecurring: (id: string) => void
   applyDayPlan: (draft: DayPlanDraft) => void
+  applyAiTimebox: (proposal: TimeboxProposal) => { blocks: number; subGoals: number }
+  applyGoalBreakdown: (draft: BreakdownDraft) => number
+  setGoalBrief: (goalId: string, brief: string) => void
+  appendGoalChat: (goalId: string, messages: GoalChatMessage[]) => void
   applyBreakdown: (scope: 'month' | 'week' | 'day', items: string[], parentId?: string) => void
   markBlockDone: (id: string) => void
   undoLabel: string
@@ -264,6 +275,34 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           return next
         }
         return { ...goal, categoryId }
+      }),
+    )
+  }, [mutateGoals])
+
+  const setGoalPriority = useCallback((scope: GoalScope, id: string, priority: GoalPriority) => {
+    mutateGoals(scope, (goals) =>
+      goals.map((goal) => {
+        if (goal.id !== id) return goal
+        if (priority === 'medium') {
+          const next = { ...goal }
+          delete next.priority
+          return next
+        }
+        return { ...goal, priority }
+      }),
+    )
+  }, [mutateGoals])
+
+  const setGoalTargetMonth = useCallback((scope: GoalScope, id: string, targetMonth: string) => {
+    mutateGoals(scope, (goals) =>
+      goals.map((goal) => {
+        if (goal.id !== id) return goal
+        if (!targetMonth) {
+          const next = { ...goal }
+          delete next.targetMonth
+          return next
+        }
+        return { ...goal, targetMonth }
       }),
     )
   }, [mutateGoals])
@@ -690,6 +729,170 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     commit(next)
   }, [commit])
 
+  const applyGoalBreakdown = useCallback((draft: BreakdownDraft) => {
+    const items = draft.items.filter((item) => item.include && item.text.trim())
+    if (items.length === 0) return 0
+    let next = dataRef.current
+    const parent = draft.parent
+    let added = 0
+    const make = (item: BreakdownDraft['items'][number]): GoalItem => ({
+      id: uid(),
+      text: item.text.trim(),
+      done: false,
+      parentId: parent.id,
+      ...(parent.categoryId ? { categoryId: parent.categoryId } : {}),
+      ...(parent.priority && parent.priority !== 'medium' ? { priority: parent.priority } : {}),
+      ...(item.estimatedHours > 0 ? { estimatedHours: item.estimatedHours } : {}),
+      ...(draft.scope === 'year' && item.target ? { targetMonth: item.target } : {}),
+    })
+    if (draft.scope === 'year') {
+      const months = { ...next.months }
+      for (const item of items) {
+        const month = item.target || monthKey(draft.anchor)
+        const page = months[month] ?? { month, goals: [] }
+        if (page.goals.some((goal) => goal.parentId === parent.id && goal.text.trim().toLowerCase() === item.text.trim().toLowerCase())) continue
+        months[month] = { ...page, goals: [...page.goals, make(item)] }
+        added += 1
+      }
+      next = { ...next, months }
+    } else if (draft.scope === 'month' || draft.destination === 'week') {
+      const weeks = { ...next.weeks }
+      const fallback = weekStartKey(draft.anchor)
+      for (const item of items) {
+        const weekStart = draft.scope === 'month' && item.target ? item.target : fallback
+        const page = weeks[weekStart] ?? { weekStart, goals: [], reviewWell: '', reviewImprove: '' }
+        if (page.goals.some((goal) => goal.parentId === parent.id && goal.text.trim().toLowerCase() === item.text.trim().toLowerCase())) continue
+        weeks[weekStart] = { ...page, goals: [...page.goals, make(item)] }
+        added += 1
+      }
+      next = { ...next, weeks }
+    } else {
+      const day = dateRef.current
+      const page = getDay(next, day)
+      const fresh = items.filter((item) => !page.dump.some((entry) => entry.text.trim().toLowerCase() === item.text.trim().toLowerCase()))
+      next = withDay(next, day, (dayPage) => ({
+        ...dayPage,
+        dump: [...dayPage.dump, ...fresh.map((item) => ({ id: uid(), text: item.text.trim(), done: false }))],
+      }))
+      added = fresh.length
+    }
+    // Store the parent's estimated hours as the sum of its sub-goals when it has none yet.
+    const totalHours = items.reduce((sum, item) => sum + item.estimatedHours, 0)
+    if (!parent.estimatedHours && totalHours > 0) {
+      const patch = (goals: GoalItem[]) => goals.map((goal) => (goal.id === parent.id ? { ...goal, estimatedHours: Math.round(totalHours * 2) / 2 } : goal))
+      next = {
+        ...next,
+        years: Object.fromEntries(Object.entries(next.years).map(([k, page]) => [k, { ...page, goals: patch(page.goals) }])),
+        months: Object.fromEntries(Object.entries(next.months).map(([k, page]) => [k, { ...page, goals: patch(page.goals) }])),
+        weeks: Object.fromEntries(Object.entries(next.weeks).map(([k, page]) => [k, { ...page, goals: patch(page.goals) }])),
+      }
+    }
+    if (added) commitUndoable(next, 'AI breakdown applied')
+    return added
+  }, [commitUndoable])
+
+  const appendGoalChat = useCallback((goalId: string, messages: GoalChatMessage[]) => {
+    if (messages.length === 0) return
+    const patch = (goals: GoalItem[]) =>
+      goals.map((goal) => (goal.id === goalId ? { ...goal, chat: [...(goal.chat ?? []), ...messages].slice(-50) } : goal))
+    const current = dataRef.current
+    commit({
+      ...current,
+      years: Object.fromEntries(Object.entries(current.years).map(([k, page]) => [k, { ...page, goals: patch(page.goals) }])),
+      months: Object.fromEntries(Object.entries(current.months).map(([k, page]) => [k, { ...page, goals: patch(page.goals) }])),
+      weeks: Object.fromEntries(Object.entries(current.weeks).map(([k, page]) => [k, { ...page, goals: patch(page.goals) }])),
+    })
+  }, [commit])
+
+  const setGoalBrief = useCallback((goalId: string, brief: string) => {
+    const trimmed = brief.trim().slice(0, 1200)
+    const patch = (goals: GoalItem[]) =>
+      goals.map((goal) => {
+        if (goal.id !== goalId) return goal
+        const copy = { ...goal }
+        if (trimmed) copy.brief = trimmed
+        else delete copy.brief
+        return copy
+      })
+    const current = dataRef.current
+    commit({
+      ...current,
+      years: Object.fromEntries(Object.entries(current.years).map(([k, page]) => [k, { ...page, goals: patch(page.goals) }])),
+      months: Object.fromEntries(Object.entries(current.months).map(([k, page]) => [k, { ...page, goals: patch(page.goals) }])),
+      weeks: Object.fromEntries(Object.entries(current.weeks).map(([k, page]) => [k, { ...page, goals: patch(page.goals) }])),
+    })
+  }, [commit])
+
+  const applyAiTimebox = useCallback((proposal: TimeboxProposal) => {
+    let next = dataRef.current
+    let blocksAdded = 0
+    let subGoalsAdded = 0
+    const byDate = new Map<string, TimeboxProposal['blocks']>()
+    for (const block of proposal.blocks) {
+      if (!block.include) continue
+      byDate.set(block.date, [...(byDate.get(block.date) ?? []), block])
+    }
+    for (const [date, blocks] of byDate) {
+      next = materializeRecurring(next, date)
+      for (const block of blocks) {
+        const page = getDay(next, date)
+        const durationMinutes = Math.max(30, block.durationMinutes)
+        if (
+          block.startMinutes < next.settings.dayStartMinutes ||
+          block.startMinutes + durationMinutes > next.settings.dayEndMinutes ||
+          !canPlace(page.blocks, { startMinutes: block.startMinutes, durationMinutes })
+        ) {
+          continue
+        }
+        const goalId = block.goalId.startsWith('priority:') ? undefined : block.goalId
+        next = withDay(next, date, (dayPage) => ({
+          ...dayPage,
+          blocks: [
+            ...dayPage.blocks,
+            {
+              id: uid(),
+              title: block.title.trim() || 'Time box',
+              startMinutes: block.startMinutes,
+              durationMinutes,
+              color: block.color,
+              done: false,
+              priority: block.priority === 'high',
+              ...(block.categoryId ? { categoryId: block.categoryId } : {}),
+              ...(goalId ? { goalId } : {}),
+            },
+          ],
+        }))
+        blocksAdded += 1
+      }
+    }
+    const subGoals = proposal.subGoals.filter((item) => item.include)
+    if (subGoals.length > 0) {
+      const weeks = { ...next.weeks }
+      for (const item of subGoals) {
+        const page = weeks[item.weekStart] ?? { weekStart: item.weekStart, goals: [], reviewWell: '', reviewImprove: '' }
+        if (page.goals.some((goal) => goal.text.trim().toLowerCase() === item.text.trim().toLowerCase())) continue
+        weeks[item.weekStart] = {
+          ...page,
+          goals: [
+            ...page.goals,
+            {
+              id: uid(),
+              text: item.text.trim(),
+              done: false,
+              ...(item.parentId ? { parentId: item.parentId } : {}),
+              ...(item.categoryId ? { categoryId: item.categoryId } : {}),
+              ...(item.priority !== 'medium' ? { priority: item.priority } : {}),
+            },
+          ],
+        }
+        subGoalsAdded += 1
+      }
+      next = { ...next, weeks }
+    }
+    if (blocksAdded || subGoalsAdded) commitUndoable(next, 'AI timebox applied')
+    return { blocks: blocksAdded, subGoals: subGoalsAdded }
+  }, [commitUndoable])
+
   const applyBreakdown = useCallback((scope: 'month' | 'week' | 'day', items: string[], parentId?: string) => {
     const cleaned = items.map((item) => item.trim()).filter(Boolean)
     if (cleaned.length === 0) return
@@ -775,6 +978,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       nvidiaKey,
       setNvidiaKey,
       setGoalCategory,
+      setGoalPriority,
+      setGoalTargetMonth,
       addHabit,
       updateHabit,
       deleteHabit,
@@ -784,6 +989,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       addRecurring,
       deleteRecurring,
       applyDayPlan,
+      applyAiTimebox,
+      applyGoalBreakdown,
+      setGoalBrief,
+      appendGoalChat,
       applyBreakdown,
       markBlockDone,
       undoLabel,
@@ -829,6 +1038,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       nvidiaKey,
       setNvidiaKey,
       setGoalCategory,
+      setGoalPriority,
+      setGoalTargetMonth,
       addHabit,
       updateHabit,
       deleteHabit,
@@ -838,6 +1049,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       addRecurring,
       deleteRecurring,
       applyDayPlan,
+      applyAiTimebox,
+      applyGoalBreakdown,
+      setGoalBrief,
+      appendGoalChat,
       applyBreakdown,
       markBlockDone,
       undoLabel,

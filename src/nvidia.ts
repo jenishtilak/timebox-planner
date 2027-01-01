@@ -12,7 +12,7 @@ export class AiError extends Error {
   }
 }
 
-type ChatMessage = { role: 'system' | 'user'; content: string }
+type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
 
 export function proxyUrl(settings: Settings): string {
   return settings.nvidiaProxyUrl.trim().replace(/\/$/, '') || DEFAULT_NVIDIA_PROXY_URL
@@ -92,6 +92,40 @@ export async function askNemotron(
     if (error instanceof AiError) throw error
     throw new AiError('The model reply could not be read as a plan.')
   }
+}
+
+/** Raw JSON call for AI timeboxing. Throws AiError on network/relay errors or unreadable JSON. */
+export async function chatNemotronJson(
+  settings: Settings,
+  apiKey: string,
+  messages: ChatMessage[],
+  maxTokens = 1800,
+): Promise<unknown> {
+  let response: Response
+  try {
+    response = await fetch(endpoint(settings), {
+      method: 'POST',
+      headers: {
+        ...(apiKey.trim() ? { Authorization: 'Bearer ' + apiKey.trim() } : {}),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: settings.nvidiaModel.trim() || 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        temperature: 0.3,
+        max_tokens: Math.min(maxTokens, 2048),
+        messages,
+      }),
+    })
+  } catch {
+    throw new AiError('The AI helper could not be reached. Check your connection or the proxy URL in Settings.')
+  }
+  if (!response.ok) {
+    throw new AiError('The AI helper returned ' + response.status + '. Check the model id and proxy URL in Settings.')
+  }
+  const payload = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> }
+  const content = payload.choices?.[0]?.message?.content
+  if (!content) throw new AiError('The model returned an empty reply.')
+  return extractJson(content)
 }
 
 export async function suggestDayPlan(data: PlannerData, date: string, apiKey: string): Promise<DayPlanDraft> {

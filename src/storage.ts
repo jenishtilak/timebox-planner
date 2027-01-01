@@ -139,6 +139,7 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   if (typeof row.sourceId === 'string') block.sourceId = row.sourceId
   if (typeof row.categoryId === 'string' && row.categoryId) block.categoryId = row.categoryId
   if (typeof row.recurringId === 'string' && row.recurringId) block.recurringId = row.recurringId
+  if (typeof row.goalId === 'string' && row.goalId) block.goalId = row.goalId
   return block
 }
 
@@ -156,6 +157,18 @@ function sanitizeGoals(value: unknown): GoalItem[] {
     }
     if (typeof row.parentId === 'string' && row.parentId) goal.parentId = row.parentId
     if (typeof row.categoryId === 'string' && row.categoryId) goal.categoryId = row.categoryId
+    if (row.priority === 'high' || row.priority === 'low') goal.priority = row.priority
+    if (typeof row.targetMonth === 'string' && /^\d{4}-\d{2}$/.test(row.targetMonth)) goal.targetMonth = row.targetMonth
+    if (typeof row.estimatedHours === 'number' && Number.isFinite(row.estimatedHours) && row.estimatedHours > 0) goal.estimatedHours = Math.round(row.estimatedHours * 2) / 2
+    if (typeof row.brief === 'string' && row.brief.trim()) goal.brief = row.brief.trim().slice(0, 1200)
+    if (Array.isArray(row.chat)) {
+      const chat = row.chat
+        .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object')
+        .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && m.text.trim())
+        .map((m) => ({ role: m.role as 'user' | 'assistant', text: String(m.text).slice(0, 2000), at: typeof m.at === 'string' ? m.at : '' }))
+        .slice(-50)
+      if (chat.length) goal.chat = chat
+    }
     return [goal]
   })
 }

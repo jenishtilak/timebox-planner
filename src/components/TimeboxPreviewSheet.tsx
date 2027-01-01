@@ -1,0 +1,208 @@
+import { nudgeBlock, type TimeboxOptions, type TimeboxProposal } from '../aiTimebox'
+import { formatDayLabel, formatMinutes, formatWeekLabel, hoursFromMinutes } from '../time'
+import type { PlannerData } from '../types'
+
+type Props = {
+  proposal: TimeboxProposal
+  data: PlannerData
+  options: TimeboxOptions
+  onChange: (proposal: TimeboxProposal) => void
+  onBack: () => void
+  onCancel: () => void
+  onApply: () => void
+}
+
+function colorOf(color: string): string {
+  if (color === 'ink') return 'var(--inkblue)'
+  return 'var(--' + color + ')'
+}
+
+export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack, onCancel, onApply }: Props) {
+  const dates = [...new Set(proposal.blocks.map((block) => block.date))].sort()
+  const weeks = [...new Set(proposal.subGoals.map((item) => item.weekStart))].sort()
+  const includedBlocks = proposal.blocks.filter((block) => block.include)
+  const includedSubs = proposal.subGoals.filter((item) => item.include)
+  const minutes = includedBlocks.reduce((sum, block) => sum + block.durationMinutes, 0)
+  const highMinutes = includedBlocks.filter((block) => block.priority === 'high').reduce((sum, block) => sum + block.durationMinutes, 0)
+  const title =
+    proposal.level === 'day' ? 'Day plan preview' : proposal.level === 'week' ? 'Week plan preview' : 'Month plan preview'
+
+  return (
+    <div className="sheet-backdrop" onClick={onCancel}>
+      <div className="sheet timebox-sheet preview-sheet" role="dialog" aria-modal="true" aria-labelledby="timebox-preview-title" onClick={(event) => event.stopPropagation()}>
+        <div className="sheet-head">
+          <h2 id="timebox-preview-title">{title}</h2>
+          <button type="button" className="icon-btn" aria-label="Close preview" onClick={onCancel}>
+            ×
+          </button>
+        </div>
+        <p className="panel-lead">Untick anything you do not want, and nudge times by 30 minutes. Nothing is saved until you tap Apply.</p>
+        <div className="preview-summary">
+          {proposal.blocks.length > 0 ? (
+            <span>
+              <strong>{includedBlocks.length}</strong> boxes · <strong>{hoursFromMinutes(minutes)}h</strong>
+              {highMinutes ? <> · {hoursFromMinutes(highMinutes)}h high priority</> : null}
+            </span>
+          ) : null}
+          {proposal.subGoals.length > 0 ? (
+            <span>
+              <strong>{includedSubs.length}</strong> weekly sub-goal{includedSubs.length === 1 ? '' : 's'}
+            </span>
+          ) : null}
+        </div>
+        {proposal.notes.map((note) => (
+          <p key={note} className="fine-print">
+            {note}
+          </p>
+        ))}
+
+        {weeks.length > 0 ? (
+          <div className="preview-weeks">
+            {weeks.map((weekStart) => (
+              <section key={weekStart} className="preview-day">
+                <h3>Week of {formatWeekLabel(weekStart)}</h3>
+                <ul>
+                  {proposal.subGoals
+                    .filter((item) => item.weekStart === weekStart)
+                    .map((item) => {
+                      const category = data.categories.find((entry) => entry.id === item.categoryId)
+                      return (
+                        <li key={item.key} className={item.include ? 'preview-subgoal' : 'preview-subgoal off'}>
+                          <label className="preview-check">
+                            <input
+                              type="checkbox"
+                              checked={item.include}
+                              aria-label={'Include ' + item.text}
+                              onChange={() =>
+                                onChange({
+                                  ...proposal,
+                                  subGoals: proposal.subGoals.map((entry) =>
+                                    entry.key === item.key ? { ...entry, include: !entry.include } : entry,
+                                  ),
+                                })
+                              }
+                            />
+                          </label>
+                          <span className="preview-bar" style={{ background: colorOf(category?.color ?? 'sage') }} />
+                          <span className="preview-subgoal-text">
+                            <strong>{item.text}</strong>
+                            <small>
+                              {item.hours}h{category ? ' · ' + category.name : ''}
+                            </small>
+                          </span>
+                          <span className={'priority-chip static priority-' + item.priority}>{item.priority}</span>
+                        </li>
+                      )
+                    })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        ) : null}
+
+        {dates.length > 0 ? (
+          <div className="preview-days">
+            {proposal.level === 'month' && weeks.length > 0 ? <h3 className="preview-subtitle">Daily boxes</h3> : null}
+            {dates.map((date) => (
+              <section key={date} className="preview-day">
+                <h3>{formatDayLabel(date)}</h3>
+                <ul>
+                  {proposal.blocks
+                    .filter((block) => block.date === date)
+                    .map((block) => (
+                      <li key={block.key} className={block.include ? 'preview-block' : 'preview-block off'}>
+                        <label className="preview-check">
+                          <input
+                            type="checkbox"
+                            checked={block.include}
+                            aria-label={'Include ' + block.title}
+                            onChange={() =>
+                              onChange({
+                                ...proposal,
+                                blocks: proposal.blocks.map((entry) =>
+                                  entry.key === block.key ? { ...entry, include: !entry.include } : entry,
+                                ),
+                              })
+                            }
+                          />
+                        </label>
+                        <span
+                          className="preview-block-body"
+                          style={{
+                            borderLeftColor: colorOf(block.color),
+                            background:
+                              'linear-gradient(135deg, color-mix(in srgb, ' +
+                              colorOf(block.color) +
+                              ' 24%, var(--card)), color-mix(in srgb, ' +
+                              colorOf(block.color) +
+                              ' 8%, var(--card)))',
+                          }}
+                        >
+                          <span className="preview-block-title">
+                            <strong>{block.title}</strong>
+                            <span className={'priority-chip static priority-' + block.priority}>{block.priority}</span>
+                          </span>
+                          <small>
+                            {formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)} ·{' '}
+                            {hoursFromMinutes(block.durationMinutes)}h
+                          </small>
+                          <span className="preview-nudge">
+                            <button
+                              type="button"
+                              aria-label={'Move ' + block.title + ' 30 minutes earlier'}
+                              disabled={!block.include}
+                              onClick={() => onChange(nudgeBlock(data, proposal, block.key, { startDelta: -30 }, options))}
+                            >
+                              ◀
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={'Move ' + block.title + ' 30 minutes later'}
+                              disabled={!block.include}
+                              onClick={() => onChange(nudgeBlock(data, proposal, block.key, { startDelta: 30 }, options))}
+                            >
+                              ▶
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={'Shorten ' + block.title + ' by 30 minutes'}
+                              disabled={!block.include || block.durationMinutes <= 30}
+                              onClick={() => onChange(nudgeBlock(data, proposal, block.key, { durationDelta: -30 }, options))}
+                            >
+                              −
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={'Lengthen ' + block.title + ' by 30 minutes'}
+                              disabled={!block.include}
+                              onClick={() => onChange(nudgeBlock(data, proposal, block.key, { durationDelta: 30 }, options))}
+                            >
+                              +
+                            </button>
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="sheet-actions">
+          <button type="button" className="ghost-btn" onClick={onBack}>
+            Back
+          </button>
+          <button
+            type="button"
+            className="primary-btn"
+            disabled={includedBlocks.length + includedSubs.length === 0}
+            onClick={onApply}
+          >
+            Apply
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

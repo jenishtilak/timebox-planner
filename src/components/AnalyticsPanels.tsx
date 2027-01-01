@@ -10,8 +10,11 @@ import {
   type AnalyticsScope,
   type CategoryRow,
 } from '../analytics'
+
+import { goalHours } from '../goalHours'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
+import { monthShort } from './GoalList'
 import { hoursFromMinutes, todayKey } from '../time'
 import { ChevronIcon } from './Icons'
 
@@ -152,6 +155,11 @@ export function AnalyticsPanels() {
                   <strong>{row.total}</strong> goal{row.total === 1 ? '' : 's'} · {row.done} done · {row.completion}%
                 </span>
               </div>
+              {row.highTotal > 0 ? (
+                <div className="cat-high">
+                  <span className="priority-chip static priority-high">high</span> {row.highDone}/{row.highTotal} high-priority done
+                </div>
+              ) : null}
               <div className="cat-track" aria-hidden="true">
                 {row.completion > 0 ? (
                   <span className="cat-fill" style={{ width: row.completion + '%', background: colorVar(row.color) }} />
@@ -167,7 +175,16 @@ export function AnalyticsPanels() {
             {goals.total.completion}%
           </span>
         </div>
+        {goals.total.highTotal > 0 ? (
+          <p className="fine-print cat-high-total">
+            High priority: {goals.total.highDone} of {goals.total.highTotal} done
+          </p>
+        ) : null}
       </section>
+
+      <GoalProgressPanel scope={scope} anchor={anchor} />
+
+      <TargetStatusPanel scope={scope} anchor={anchor} />
 
       <section className="panel" aria-labelledby="time-category-heading">
         <div className="panel-head">
@@ -247,5 +264,97 @@ export function AnalyticsPanels() {
         )}
       </section>
     </>
+  )
+}
+
+function GoalProgressPanel({ scope, anchor }: { scope: AnalyticsScope; anchor: string }) {
+  const { data } = usePlanner()
+  const hours = goalHours(data)
+  const goals = goalsForPeriod(data, scope, anchor)
+  const linked = goals.filter((goal) => (hours.get(goal.id)?.scheduled ?? 0) > 0)
+  return (
+    <section className="panel" aria-labelledby="goal-progress-heading">
+      <div className="panel-head">
+        <h2 id="goal-progress-heading">Goal progress</h2>
+      </div>
+      <p className="panel-lead">Hours scheduled and done in time boxes linked to each goal.</p>
+      {linked.length === 0 ? (
+        <div className="empty-state">
+          <strong>No linked time boxes yet</strong>
+          <span>Use Timebox with AI on your goals and the hours will show up here.</span>
+        </div>
+      ) : (
+        <ul className="goal-progress-list">
+          {linked.map((goal) => {
+            const time = hours.get(goal.id) ?? { scheduled: 0, done: 0 }
+            const category = data.categories.find((item) => item.id === goal.categoryId)
+            const pct = time.scheduled ? Math.round((time.done / time.scheduled) * 100) : 0
+            const priority = goal.priority ?? 'medium'
+            return (
+              <li key={goal.id}>
+                <div className="cat-bar-head">
+                  <span className="cat-name">
+                    <span className="category-dot" style={{ background: colorVar(category?.color ?? 'none') }} />
+                    {goal.text}
+                    <span className={'priority-chip static priority-' + priority}>{priority}</span>
+                  </span>
+                  <span className="cat-figures">
+                    <strong>{hoursFromMinutes(time.done)}h</strong> done / {hoursFromMinutes(time.scheduled)}h scheduled
+                  </span>
+                </div>
+                <div className="cat-track" aria-hidden="true">
+                  {pct > 0 ? <span className="cat-fill" style={{ width: pct + '%', background: colorVar(category?.color ?? 'none') }} /> : null}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function TargetStatusPanel({ scope, anchor }: { scope: AnalyticsScope; anchor: string }) {
+  const { data } = usePlanner()
+  const currentMonth = todayKey().slice(0, 7)
+  const goals = goalsForPeriod(data, scope, anchor).filter((goal) => goal.targetMonth)
+  if (goals.length === 0) return null
+  const done = goals.filter((goal) => goal.done)
+  const overdue = goals.filter((goal) => !goal.done && (goal.targetMonth ?? '') < currentMonth)
+  const onTrack = goals.filter((goal) => !goal.done && (goal.targetMonth ?? '') >= currentMonth)
+  const groups = [
+    { id: 'ontrack', label: 'On track', items: onTrack },
+    { id: 'overdue', label: 'Overdue', items: overdue },
+    { id: 'done', label: 'Done', items: done },
+  ]
+  return (
+    <section className="panel" aria-labelledby="target-status-heading">
+      <div className="panel-head">
+        <h2 id="target-status-heading">Target months</h2>
+      </div>
+      <p className="panel-lead">Goals with a target month: on track, or overdue when the target month has passed and the goal is not done.</p>
+      <div className="summary-grid target-kpis">
+        {groups.map((group) => (
+          <div key={group.id} className={'target-kpi ' + group.id}>
+            <strong>{group.items.length}</strong>
+            <span>{group.label}</span>
+          </div>
+        ))}
+      </div>
+      <ul className="target-status-list">
+        {[...overdue, ...onTrack, ...done].map((goal) => {
+          const status = goal.done ? 'done' : (goal.targetMonth ?? '') < currentMonth ? 'overdue' : 'ontrack'
+          return (
+            <li key={goal.id}>
+              <span className="setup-goal-text">{goal.text}</span>
+              <span className={'target-chip static ' + status}>
+                {status === 'overdue' ? 'Overdue · ' : status === 'done' ? 'Done · ' : 'Target: '}
+                {monthShort(goal.targetMonth ?? '')}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }

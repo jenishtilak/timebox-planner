@@ -15,6 +15,8 @@ export type GoalCategoryStat = CategoryRow & {
   done: number
   /** 0-100 */
   completion: number
+  highTotal: number
+  highDone: number
 }
 
 export type TimeCategoryStat = CategoryRow & {
@@ -73,16 +75,20 @@ function bucket(data: PlannerData, categoryId: string | undefined): string {
 }
 
 export function goalsByCategory(data: PlannerData, goals: GoalItem[]): { rows: GoalCategoryStat[]; total: GoalCategoryStat } {
-  const counts = new Map<string, { total: number; done: number }>()
+  const counts = new Map<string, { total: number; done: number; highTotal: number; highDone: number }>()
   for (const goal of goals) {
     const id = bucket(data, goal.categoryId)
-    const entry = counts.get(id) ?? { total: 0, done: 0 }
+    const entry = counts.get(id) ?? { total: 0, done: 0, highTotal: 0, highDone: 0 }
+    if (goal.priority === 'high') {
+      entry.highTotal += 1
+      if (goal.done) entry.highDone += 1
+    }
     entry.total += 1
     if (goal.done) entry.done += 1
     counts.set(id, entry)
   }
   const rows = categoryRows(data).map((row) => {
-    const entry = counts.get(row.id) ?? { total: 0, done: 0 }
+    const entry = counts.get(row.id) ?? { total: 0, done: 0, highTotal: 0, highDone: 0 }
     return { ...row, ...entry, completion: entry.total ? Math.round((entry.done / entry.total) * 100) : 0 }
   })
   const total = goals.length
@@ -96,6 +102,8 @@ export function goalsByCategory(data: PlannerData, goals: GoalItem[]): { rows: G
       total,
       done,
       completion: total ? Math.round((done / total) * 100) : 0,
+      highTotal: goals.filter((goal) => goal.priority === 'high').length,
+      highDone: goals.filter((goal) => goal.priority === 'high' && goal.done).length,
     },
   }
 }

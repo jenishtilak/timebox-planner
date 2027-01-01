@@ -1,12 +1,13 @@
 import { usePlanner } from '../PlannerContext'
 import { dayCompletion, monthGrid, monthKey, todayKey, yearKey } from '../time'
 import { GoalList } from './GoalList'
+import { MonthTargetSuggestions } from './MonthTargetSuggestions'
 import { HabitStrip } from './HabitStrip'
 import type { GoalItem } from '../types'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
-export function MonthView({ onBreakDown }: { onBreakDown: (goal: GoalItem) => void }) {
+export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy }: { onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean }) {
   const { data, date, monthPage, yearPage, openDay } = usePlanner()
   const month = monthKey(date)
   const today = todayKey()
@@ -23,7 +24,11 @@ export function MonthView({ onBreakDown }: { onBreakDown: (goal: GoalItem) => vo
         parents={yearPage.goals.map((goal) => ({ id: goal.id, text: goal.text }))}
         parentLabel="Year goal"
         onBreakDown={onBreakDown}
+        onChat={onChat}
+        onTimebox={onTimebox}
+        timeboxBusy={timeboxBusy}
       />
+      <MonthTargetSuggestions onTimebox={onTimebox} busy={timeboxBusy} />
       <section className="panel" aria-labelledby="month-calendar-heading">
         <div className="panel-head">
           <h2 id="month-calendar-heading">Calendar</h2>

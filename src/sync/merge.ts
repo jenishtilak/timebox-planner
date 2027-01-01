@@ -104,6 +104,23 @@ function mergeGoals(local: GoalItem[], remote: GoalItem[]): GoalItem[] {
       existing.done = existing.done || goal.done
       if (!existing.parentId && goal.parentId) existing.parentId = goal.parentId
       if (!existing.categoryId && goal.categoryId) existing.categoryId = goal.categoryId
+      if (!existing.priority && goal.priority) existing.priority = goal.priority
+      if (!existing.targetMonth && goal.targetMonth) existing.targetMonth = goal.targetMonth
+      if (!existing.estimatedHours && goal.estimatedHours) existing.estimatedHours = goal.estimatedHours
+      if (!existing.brief && goal.brief) existing.brief = goal.brief
+      if (goal.chat?.length) {
+        const seen = new Set<string>()
+        const merged = [...(existing.chat ?? []), ...goal.chat]
+          .filter((m) => {
+            const key = m.role + '|' + m.at + '|' + m.text
+            if (seen.has(key)) return false
+            seen.add(key)
+            return true
+          })
+          .sort((a, b) => a.at.localeCompare(b.at))
+          .slice(-50)
+        existing.chat = merged
+      }
       continue
     }
     if (!merged.some((entry) => sameText(entry.text, goal.text))) {

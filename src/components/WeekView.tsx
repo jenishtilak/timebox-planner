@@ -13,7 +13,7 @@ import { GoalList } from './GoalList'
 import { HabitStrip } from './HabitStrip'
 import type { GoalItem } from '../types'
 
-export function WeekView({ onBreakDown, onReview }: { onBreakDown: (goal: GoalItem) => void; onReview: () => void }) {
+export function WeekView({ onBreakDown, onChat, onReview, onTimebox, timeboxBusy }: { onBreakDown: (goal: GoalItem) => void; onChat?: (goal: GoalItem) => void; onReview: () => void; onTimebox?: (ids: string[]) => void; timeboxBusy?: boolean }) {
   const { data, date, weekPage, openDay, setWeekReview } = usePlanner()
   const weekStart = weekStartKey(date)
   const today = todayKey()
@@ -33,6 +33,9 @@ export function WeekView({ onBreakDown, onReview }: { onBreakDown: (goal: GoalIt
         parents={parentGoals}
         parentLabel="Month focus"
         onBreakDown={onBreakDown}
+        onChat={onChat}
+        onTimebox={onTimebox}
+        timeboxBusy={timeboxBusy}
       />
       <section className="panel" aria-labelledby="week-days-heading">
         <div className="panel-head">

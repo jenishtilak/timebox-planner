@@ -47,6 +47,8 @@ export type TimeBlock = {
   sourceId?: string
   categoryId?: string
   recurringId?: string
+  /** Goal this box was planned for (AI timeboxing). */
+  goalId?: string
 }
 
 export type DayPage = {
@@ -59,11 +61,25 @@ export type DayPage = {
 
 export type PlannerView = 'year' | 'month' | 'week' | 'day' | 'habits' | 'stats'
 
+export type GoalPriority = 'high' | 'medium' | 'low'
+
+export type GoalChatMessage = { role: 'user' | 'assistant'; text: string; at: string }
+
 export type GoalItem = {
   id: string
   text: string
   done: boolean
   parentId?: string
+  /** Optional; missing means medium. */
+  priority?: GoalPriority
+  /** Optional target month, 'YYYY-MM'. */
+  targetMonth?: string
+  /** Optional estimated hours of work (from AI breakdown). */
+  estimatedHours?: number
+  /** Optional AI goal brief: outcome, success criteria, constraints, notes. */
+  brief?: string
+  /** Optional AI chat history for this goal, capped at 50 messages. */
+  chat?: GoalChatMessage[]
   categoryId?: string
 }
 
