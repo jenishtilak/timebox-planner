@@ -1,3 +1,4 @@
+import { AutoTag } from './AutoPriorityControls'
 import { AiTweakChat } from './AiTweakChat'
 import { groupItems, ungroup } from '../aiTweak'
 import { applyQueueAction } from '../completedPriorities'
@@ -211,6 +212,7 @@ export function PriorityHierarchyInfo({ scope, date, item, compact = false }: { 
 
   return (
     <div className="hierarchy-info">
+      {item.autoGoalId && <AutoTag />}
       {(parent || (n.item.parent && !parent)) && (
         <>
           {breadcrumb && <div className="hierarchy-breadcrumb" aria-label="Priority breadcrumb">{breadcrumb}</div>}

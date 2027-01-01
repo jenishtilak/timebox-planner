@@ -44,7 +44,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: 'timebox-planner-v26',
+        cacheId: 'timebox-planner-v27',
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,

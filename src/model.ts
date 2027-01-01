@@ -57,7 +57,10 @@ export function carryUnfinished(data: PlannerData, fromDate: string): { data: Pl
         done: false,
         hierarchyMigrated: true,
       }
-      delete moved.dumpId
+        delete moved.dumpId
+        delete moved.autoGoalId
+        delete moved.autoText
+        delete moved.autoParentLocked
       if (moved.parent && (moved.parent.scope !== 'week' || moved.parent.key !== weekStartKey(toDate))) {
         const goal = effectiveGoalId(data, { scope: 'day', key: fromDate, item: priority, rank: 0 })
         delete moved.parent

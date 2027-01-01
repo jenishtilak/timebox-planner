@@ -1,3 +1,4 @@
+import { RestoreDismissedPriorities } from './AutoPriorityControls'
 import { planningIndex, planningKey } from '../goalHealth'
 import { priorityKey as planningPeriodKey } from '../completedPriorities'
 import { UnplannedPriority, useUnplannedFilter } from './GoalHealth'
@@ -206,6 +207,7 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
         <p className="eyebrow">{all.length}</p>
         <h2 id={heading}>Priorities</h2>
       </div>
+      <RestoreDismissedPriorities scope={scope} date={date} />
       <p className="panel-lead">Ranked for this {scope}. {topPriorityCount(data, scope) === 3 ? 'The first three are your top priorities.' : 'The first ' + topPriorityCount(data, scope) + (topPriorityCount(data, scope) === 1 ? ' is your top priority.' : ' are your top priorities.')}</p>
       <form className="queue-add" onSubmit={(e) => { e.preventDefault(); add() }}>
         <input className="inline-edit" maxLength={500} aria-label={'Add ' + scope + ' priority to queue'} placeholder="Add a priority"

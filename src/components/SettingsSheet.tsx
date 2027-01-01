@@ -177,6 +177,14 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
           />
           <span>Auto-reschedule missed boxes</span>
         </label>
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            checked={data.settings.autoAddPriorities !== false}
+            onChange={(event) => updateSettings({ autoAddPriorities: event.target.checked })}
+          />
+          <span>Auto-add priorities from goals</span>
+        </label>
         <label className="field">
           <span>Plan reminder time</span>
           <select

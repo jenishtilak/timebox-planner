@@ -1,3 +1,4 @@
+import { sanitizeAutoPriorityFields, sanitizeAutoPriorityMeta } from './autoPriorities'
 import { takeSnapshot, flushSnapshots, hasPendingSnapshots } from './snapshots'
 import { assertClientWritable, checkClientVersion, readLocalRevision, registerClientVersion, writeLocalRevision, CLIENT_VERSION } from './clientGuard'
 import { mergeById, canonical } from './recovery'
@@ -104,11 +105,11 @@ export async function loadPlanner(): Promise<PlannerData> {
   try { previousVersion = Number(localStorage.getItem('timebox-planner-client-version') ?? 0) } catch { /* ignore */ }
   const upgrading = previousVersion < CLIENT_VERSION
   if (idb && (upgrading || (primary && countRawGoals(idb) > countRawGoals(primary)))) {
-    await takeSnapshot(idb, upgrading ? 'Before upgrading to v26' : 'Before migration')
+    await takeSnapshot(idb, upgrading ? 'Before upgrading to v' + CLIENT_VERSION + '' : 'Before migration')
   }
   if (local && (upgrading || !primary || canonical(cleanStored(local)) !== canonical(cleanStored(idb)))) {
     if (upgrading || !primary || canonical(cleanStored(secondary)) !== canonical(cleanStored(primary))) {
-      await takeSnapshot(local, upgrading ? 'Before upgrading to v26 (local copy)' : 'Before migration (different local copy)')
+      await takeSnapshot(local, upgrading ? 'Before upgrading to v' + CLIENT_VERSION + ' (local copy)' : 'Before migration (different local copy)')
     }
   }
   // On the first upgrade, preserve items that exist only in the other browser store.
@@ -293,6 +294,7 @@ function sanitizePriority(value: unknown): PriorityItem | null {
   if (typeof row.dumpId === 'string') item.dumpId = row.dumpId
   if (typeof row.goalId === 'string' && row.goalId) item.goalId = row.goalId
   Object.assign(item, sanitizeHierarchyFields(row))
+  Object.assign(item, sanitizeAutoPriorityFields(row))
   Object.assign(item, placeFields(ownPlaces(row as { placeId?: string; placeIds?: string[] })))
   return item
 }
@@ -586,6 +588,7 @@ function sanitizeSettings(value: unknown): Settings {
     planReminderMinutes,
     focusMinutes,
     ...(row.autoRescheduleMissed === true ? { autoRescheduleMissed: true } : {}),
+    ...(typeof row.autoAddPriorities === 'boolean' ? { autoAddPriorities: row.autoAddPriorities } : {}),
     ...(sanitizeSkipDays(row.skipDays) !== undefined ? { skipDays: sanitizeSkipDays(row.skipDays) } : {}),
     ...(sanitizeCapacity(row.monthlyCapacity) ? { monthlyCapacity: sanitizeCapacity(row.monthlyCapacity) } : {}),
     ...(sanitizeCapacity(row.weeklyCapacity) ? { weeklyCapacity: sanitizeWeeklyCapacity(sanitizeCapacity(row.weeklyCapacity)!) } : {}),
@@ -618,7 +621,8 @@ export function sanitizePlanner(value: unknown, migrateHierarchy = true): Planne
     ...(sanitizePlaces(row.places) ? { places: sanitizePlaces(row.places) } : {}),
     ...(sanitizeTrips(row.trips) ? { trips: sanitizeTrips(row.trips) } : {}),
   })
-  return migrateHierarchy ? migratePriorityHierarchy(result) : result
+  const withAuto = sanitizeAutoPriorityMeta(result, row)
+  return migrateHierarchy ? migratePriorityHierarchy(withAuto) : withAuto
 }
 
 const KEY_STORE = 'timebox-planner-nvidia-key'

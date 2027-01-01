@@ -285,6 +285,33 @@ export function trackLocalChanges(previous: PlannerData, next: PlannerData, now 
   return { ...next, recovery: book }
 }
 
+/** Record changes derived from goals without filling Trash with generated priorities. */
+export function trackAutoPriorityChanges(previous: PlannerData, next: PlannerData, now = Date.now()): PlannerData {
+  if (previous === next) return next
+  const before = collectItems(previous)
+  const after = collectItems(next)
+  let book = mergeRecovery(previous.recovery, next.recovery, now)
+  const set = (key: string, marker: ItemMarker) => {
+    book = { ...(book ?? {}), [key]: marker }
+  }
+  let changed = false
+  for (const key of before.keys()) {
+    if (after.has(key)) continue
+    const old = book?.[key]
+    if (old?.deleted) continue
+    set(key, { key, at: Math.max(now, (old?.at ?? 0) + 1), deleted: true, automatic: true })
+    changed = true
+  }
+  for (const key of after.keys()) {
+    const old = book?.[key]
+    if (!before.has(key) && old?.deleted) {
+      set(key, { key, at: Math.max(now, old.at + 1), deleted: false })
+      changed = true
+    }
+  }
+  return changed && book ? { ...next, recovery: book } : next
+}
+
 export function trashItems(data: PlannerData, now = Date.now()): ItemMarker[] {
   return Object.values(data.recovery ?? {})
     .filter((m) => m.deleted && !m.automatic && m.entry && now - m.at < TRASH_MS)

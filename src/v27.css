@@ -1,0 +1,17 @@
+.auto-priority-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  width: fit-content;
+  padding: 0 6px;
+  margin-right: 4px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  line-height: 1.5;
+  font-weight: 600;
+  opacity: 0.72;
+  vertical-align: middle;
+}
+.hierarchy-info > .auto-priority-tag { display: inline-block; margin-bottom: 3px; }
+.restore-dismissed { align-self: flex-start; margin-top: 8px; text-decoration: underline; }

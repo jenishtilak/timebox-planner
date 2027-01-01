@@ -41,6 +41,8 @@ export type Settings = {
   focusMinutes: number
   /** Auto-reschedule missed boxes when the app opens. Off by default. */
   autoRescheduleMissed?: boolean
+  /** Missing means enabled. */
+  autoAddPriorities?: boolean
 }
 
 export type DumpItem = {
@@ -58,6 +60,11 @@ export type DumpItem = {
 }
 
 export type PriorityItem = {
+  autoGoalId?: string
+  autoText?: string
+  autoParentLocked?: boolean
+  priorityReopened?: boolean
+  completedWithGoal?: boolean
   parent?: import('./priorityHierarchy').PriorityRef
   /** Inherit follows the parent priority's goal; own and none are explicit choices. */
   goalMode?: 'inherit' | 'own' | 'none'
@@ -169,6 +176,7 @@ export type DonePriority<T extends PriorityItem = PriorityItem> = T & {
 }
 
 export type DayPage = {
+  autoPriorities?: import('./autoPriorities').AutoPriorityMeta
   donePriorities?: DonePriority<PriorityItem>[]
   /** Unfinished priorities after the first three. */
   priorityQueue?: PriorityItem[]
@@ -216,6 +224,7 @@ export type YearPage = {
 }
 
 export type MonthPage = {
+  autoPriorities?: import('./autoPriorities').AutoPriorityMeta
   priorityQueue?: PeriodPriority[]
   donePriorities?: DonePriority<PeriodPriority>[]
   priorityBacklog?: PeriodPriority[]
@@ -227,6 +236,7 @@ export type MonthPage = {
 }
 
 export type WeekPage = {
+  autoPriorities?: import('./autoPriorities').AutoPriorityMeta
   /** Overrides the Settings default for this week, keyed by its Monday. */
   capacity?: MonthCapacity
   priorityQueue?: PeriodPriority[]

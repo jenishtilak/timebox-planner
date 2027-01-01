@@ -1,3 +1,4 @@
+import { sanitizeAutoPriorityFields } from './autoPriorities'
 import { getDay, getMonth, getWeek, weekStartKey, monthKey } from './time'
 import type { DayPage, DonePriority, PeriodPriority, PlannerData, PriorityItem } from './types'
 
@@ -188,8 +189,12 @@ export function applyQueueAction(data: PlannerData, scope: PriorityScopeAll, dat
       if (!text) return page
       const item = { ...action.item, text, done: false }
       const index = all.findIndex((p) => p.id === item.id)
-      if (index >= 0) all[index] = item
-      else all.push(item)
+      if (index >= 0) {
+        const old = all[index]!
+        all[index] = old.autoGoalId && !item.autoGoalId
+          ? { ...item, ...sanitizeAutoPriorityFields({ autoGoalId: old.autoGoalId, autoText: old.autoText, autoParentLocked: old.autoParentLocked, priorityReopened: old.priorityReopened }) }
+          : item
+      } else all.push(item)
       const next = withRanking(page, all)
       if (scope === 'day') {
         const day = next as DayPage

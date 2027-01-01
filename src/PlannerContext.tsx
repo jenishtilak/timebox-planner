@@ -1,3 +1,5 @@
+import { syncAutoPriorities } from './autoPriorities'
+import { trackAutoPriorityChanges } from './recovery'
 import { mergeById } from './recovery'
 import { collectItems, enforceTombstones, isGenerated, mergeRecovery, trackLocalChanges, restoreEntries, type ItemEntry } from './recovery'
 import { takeSnapshot, flushSnapshots } from './snapshots'
@@ -221,6 +223,13 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       }
     } else {
       synced = trackLocalChanges(previous, synced)
+      // Incoming sync applies automatic priorities afterwards as a local change,
+      // so those derived changes are uploaded to other devices.
+      synced = trackAutoPriorityChanges(synced, syncAutoPriorities(synced, {
+        previous,
+        dates: [dateRef.current],
+        trackManual: reason !== 'undo' && reason !== 'import',
+      }))
     }
 
     const before = collectItems(previous)
@@ -254,7 +263,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const restored = { ...previous }
     if (dataRef.current.recovery) restored.recovery = dataRef.current.recovery
     else delete restored.recovery
-    commit(restored, false)
+    commit(restored, false, 'undo')
     setUndoLabel('')
   }, [commit])
 
@@ -267,7 +276,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     void loadPlanner().then((loaded) => {
       if (cancelled) return
-      const withRecurring = assignGoalNumbers(withTravel(applyRecurring(loaded, todayKey())))
+      const withRecurring = syncAutoPriorities(assignGoalNumbers(withTravel(applyRecurring(loaded, todayKey()))), { dates: [dateRef.current] })
       dataRef.current = withRecurring
       setData(withRecurring)
       setNvidiaKeyState(loadNvidiaKey())
@@ -350,6 +359,13 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     next = applyScheduledHabits(next, dates)
     if (next !== dataRef.current) commit(next)
   }, [ready, date, view, data, commit])
+
+  useEffect(() => {
+    if (!ready || !checkClientVersion()) return
+    const current = dataRef.current
+    const next = syncAutoPriorities(current, { dates: [date] })
+    if (next !== current) commit(next, false, 'auto')
+  }, [ready, date, data, commit])
 
   const day = useMemo(() => getDay(data, date), [data, date])
 
