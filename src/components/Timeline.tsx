@@ -1,3 +1,4 @@
+import { BlockGoalNumber } from './GoalNumber'
 import { BlockedHoursSummary } from './BlockedHoursSummary'
 import { tripOn } from '../trips'
 import { BlockPlaceChip, PlaceChip } from './Places'
@@ -324,7 +325,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
                 <li key={block.id}>
                   <button type="button" className={'day-box-item color-' + block.color + (block.done ? ' done' : '')} onClick={() => onOpenBlock(block.id)} aria-label={'Edit ' + block.title + ' at ' + formatMinutes(block.startMinutes)}>
                     <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
-                    <strong>{block.title}</strong>
+                    <strong><BlockGoalNumber block={block} date={date} />{block.title}</strong>
                     <BlockPlaceChip data={data} block={block} date={date} />
                     {block.travel ? <small>Travel · {block.durationMinutes} min</small> : null}
                     {outside ? <small>Outside day hours</small> : null}
@@ -403,7 +404,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
                     onPointerDown={(event) => onResizePointerDown(event, block, 'start')}
                   />
                   <div className="block-body">
-                    <strong>{shown.title}</strong>
+                    <strong><BlockGoalNumber block={shown} date={date} />{shown.title}</strong>
                     <BlockPlaceChip data={data} block={shown} date={date} />
                     {shown.travel ? <span>Travel · {shown.durationMinutes} min</span> : null}
                     {shown.durationMinutes > 30 && !shown.travel ? (

@@ -1,3 +1,5 @@
+import { numberedText } from '../goalNumbers'
+import { GoalNumber } from './GoalNumber'
 import { useAiSelection } from './PlannerMenu'
 import { PlaceChip, PlaceSelect } from './Places'
 import { resolver } from '../places'
@@ -193,7 +195,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                       setEditingText(goal.text)
                     }}
                   >
-                    {goal.text}
+                    <GoalNumber id={goal.id} />{goal.text}
                   </button>
                 )}
                 <div className="goal-meta">
@@ -315,13 +317,13 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                       <option value="">Not linked</option>
                       {parents.map((parent) => (
                         <option key={parent.id} value={parent.id}>
-                          {parent.text}
+                          {numberedText(data, parent.id, parent.text)}
                         </option>
                       ))}
                     </select>
                   </label>
                 ) : linked ? (
-                  <p className="goal-linked">{linked.text}</p>
+                  <p className="goal-linked"><GoalNumber id={linked.id} />{linked.text}</p>
                 ) : null}
               </div>
               <div className="goal-actions">
@@ -357,7 +359,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
             <option value="">No link</option>
             {parents.map((parent) => (
               <option key={parent.id} value={parent.id}>
-                {parent.text}
+                {numberedText(data, parent.id, parent.text)}
               </option>
             ))}
           </select>

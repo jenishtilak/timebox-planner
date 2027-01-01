@@ -1,3 +1,4 @@
+import { sanitizeGoalNumbers } from './goalNumbers'
 import { isDateKey, sanitizeSkipDays } from './skipDays'
 import { sanitizePeriodPriorities } from './periodPriorities'
 import { sanitizeTrips } from './trips'
@@ -107,7 +108,7 @@ function sanitizeDump(value: unknown): DumpItem[] {
     const row = item as Record<string, unknown>
     const text = asString(row.text).trim()
     if (!text) return []
-    return [{ id: asString(row.id) || crypto.randomUUID(), text, done: asBoolean(row.done), ...(typeof row.tripId === 'string' && row.tripId ? { tripId: row.tripId } : {}), ...(typeof row.parentId === 'string' && row.parentId ? { parentId: row.parentId } : {}), ...(typeof row.placeId === 'string' && row.placeId ? { placeId: row.placeId } : {}) }]
+    return [{ ...(typeof row.numberFrom === 'string' && row.numberFrom ? { numberFrom: row.numberFrom } : {}), ...(typeof row.createdAt === 'number' && Number.isFinite(row.createdAt) ? { createdAt: row.createdAt } : {}), id: asString(row.id) || crypto.randomUUID(), text, done: asBoolean(row.done), ...(typeof row.tripId === 'string' && row.tripId ? { tripId: row.tripId } : {}), ...(typeof row.parentId === 'string' && row.parentId ? { parentId: row.parentId } : {}), ...(typeof row.placeId === 'string' && row.placeId ? { placeId: row.placeId } : {}) }]
   })
 }
 
@@ -169,6 +170,7 @@ function sanitizeGoals(value: unknown): GoalItem[] {
       text,
       done: asBoolean(row.done),
     }
+    if (typeof row.createdAt === 'number' && Number.isFinite(row.createdAt)) goal.createdAt = row.createdAt
     if (typeof row.portable === 'boolean') goal.portable = row.portable
     if (typeof row.parentId === 'string' && row.parentId) goal.parentId = row.parentId
     if (typeof row.placeId === 'string' && row.placeId) goal.placeId = row.placeId
@@ -391,6 +393,7 @@ export function sanitizePlanner(value: unknown): PlannerData | null {
   }
   return {
     version: 1,
+    ...(sanitizeGoalNumbers(row.goalNumbers) ? { goalNumbers: sanitizeGoalNumbers(row.goalNumbers)! } : {}),
     settings: sanitizeSettings(row.settings),
     days,
     years: sanitizeYears(row.years),

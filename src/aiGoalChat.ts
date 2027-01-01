@@ -147,7 +147,7 @@ export async function askGoalChat(
   let lastError: unknown
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const raw = await chatNemotronJson(data.settings, apiKey, attempt ? [...messages, { role: 'user', content: 'Reply with one JSON object only.' }] : messages, 1200)
+      const raw = await chatNemotronJson(data.settings, apiKey, attempt ? [...messages, { role: 'user', content: 'Reply with one JSON object only.' }] : messages, 1200, data)
       return parseChatReply(raw, goal.brief)
     } catch (error) {
       if (error instanceof AiError && /could not be reached|returned \d+/.test(error.message)) throw error

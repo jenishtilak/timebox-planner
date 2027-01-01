@@ -1,3 +1,4 @@
+import { withGoalNumberPrompt } from './goalNumberPrompts'
 import { isSkipDay, skipDayInfo } from './skipDays'
 import { getPeriodPriorities, periodPriorityPlace, periodPriorityStorageKey } from './periodPriorities'
 import { goalPortable, habitPortable, tripOn } from './trips'
@@ -1517,7 +1518,10 @@ export async function buildTimeboxProposal(input: BuildInput): Promise<TimeboxPr
       throw new AiError('Every available day in this period is a skip day. Restore a day or choose another period.')
     }
   }
-  const proposal = await buildScheduledTimeboxProposal(input)
+  const proposal = await buildScheduledTimeboxProposal({
+    ...input,
+    chat: (messages, maxTokens, goals) => input.chat(withGoalNumberPrompt(input.data, messages, goals), maxTokens, goals),
+  })
   if (!off.length) return proposal
   return {
     ...proposal,

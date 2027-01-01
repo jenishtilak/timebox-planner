@@ -206,7 +206,7 @@ export async function planTrip(data: PlannerData, trip: Trip, apiKey: string, to
           const value = await chatNemotronJson(data.settings, apiKey, [
             { role: 'system', content: system + (attempt ? ' Keep the reply concise and return one valid JSON object.' : '') },
             { role: 'user', content: user },
-          ], 2048)
+          ], 2048, data,)
           const candidate = rec(value)
           if (!arr(candidate.days).length) throw new AiError('The AI did not return a trip itinerary.')
           raw = candidate

@@ -157,7 +157,7 @@ export async function suggestGoalBreakdown(
             { role: 'user', content: user },
           ],
           1500,
-        )
+        data,)
       } catch (error) {
         if (error instanceof AiError && /could not be reached|returned \d+/.test(error.message)) throw error
         lastError = error

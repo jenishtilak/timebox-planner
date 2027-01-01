@@ -1,3 +1,4 @@
+import { withGoalNumberPrompt } from './goalNumberPrompts'
 import { skipDayInfo } from './skipDays'
 import { tripOn } from './trips'
 import { CapacityLedger, capacitySummary } from './capacity'
@@ -57,8 +58,10 @@ export async function askNemotron(
   settings: Settings,
   apiKey: string,
   kind: string,
-  messages: ChatMessage[],
+  originalMessages: ChatMessage[],
+  data?: PlannerData,
 ): Promise<unknown> {
+  const messages = withGoalNumberPrompt(data, originalMessages)
   const key = apiKey.trim()
   // No key needed: the default relay adds the NVIDIA key itself. A key typed in Settings
   // is only sent when it is set (for a self-hosted relay), or "mock" for previews.
@@ -102,9 +105,11 @@ export async function askNemotron(
 export async function chatNemotronJson(
   settings: Settings,
   apiKey: string,
-  messages: ChatMessage[],
+  originalMessages: ChatMessage[],
   maxTokens = 1800,
+  data?: PlannerData,
 ): Promise<unknown> {
+  const messages = withGoalNumberPrompt(data, originalMessages)
   let response: Response
   try {
     response = await fetch(endpoint(settings), {
@@ -171,7 +176,7 @@ export async function suggestDayPlan(data: PlannerData, date: string, apiKey: st
         monthGoals: data.months,
       }),
     },
-  ])
+  ], data)
   const row = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const priorities = Array.isArray(row.priorities) ? row.priorities.map((item) => String(item).trim()).filter(Boolean) : []
   const blocks = Array.isArray(row.blocks)
@@ -233,7 +238,7 @@ export async function suggestBreakdown(
       role: 'user',
       content: JSON.stringify(input),
     },
-  ])
+  ], data)
   const row = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const items = Array.isArray(row.items) ? row.items.map((item) => String(item).trim()).filter(Boolean) : []
   if (items.length === 0) throw new AiError('The model did not suggest any next steps.')
@@ -252,7 +257,7 @@ export async function suggestReview(
         'Read the completion summary and suggest one practical improvement. Reply with JSON only: {"improvement":""}.',
     },
     { role: 'user', content: JSON.stringify(input) },
-  ])
+  ], data)
   const row = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const improvement = String(row.improvement ?? '').trim()
   if (!improvement) throw new AiError('The model did not suggest an improvement.')

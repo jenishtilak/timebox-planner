@@ -1,3 +1,4 @@
+import { BlockGoalNumber } from './GoalNumber'
 import { QuickTravel } from './TravelView'
 import { PlaceSelect } from './Places'
 import { isAutoTravel, resolver } from '../places'
@@ -43,7 +44,7 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
             <h2 id="block-sheet-title">Travel</h2>
             <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
           </div>
-          <strong>{block.title}</strong>
+          <strong><BlockGoalNumber block={block} />{block.title}</strong>
           <p>{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)} · {block.durationMinutes} min</p>
           <p className="fine-print">This travel box updates automatically when the surrounding time boxes change. Change travel times under Places and travel in Settings.</p>
           <label className="toggle-row">

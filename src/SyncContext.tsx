@@ -1,3 +1,4 @@
+import { GoalNumbersSync } from './components/GoalNumbersSync'
 import {
   createContext,
   useCallback,
@@ -309,7 +310,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     [user, status, authError, signIn, signOut, clearDevice],
   )
 
-  return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>
+  return <SyncContext.Provider value={value}><GoalNumbersSync uid={user?.uid ?? null} />{children}</SyncContext.Provider>
 }
 
 export function useSync(): SyncContextValue {

@@ -1,3 +1,5 @@
+import { nextChildNumbers } from '../goalNumbers'
+import { GoalNumber } from './GoalNumber'
 import { PlaceChip, PlaceSelect } from './Places'
 import { usePlanner } from '../PlannerContext'
 import { resolver } from '../places'
@@ -40,6 +42,7 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
     })
   }
   const included = items.filter((item) => item.include && item.text.trim())
+  const previewNumbers = nextChildNumbers(data, draft.parent.id, included.map((item) => item.key))
 
   return (
     <div className="sheet-backdrop" onClick={onCancel}>
@@ -51,7 +54,7 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
           </button>
         </div>
         <p className="panel-lead">
-          <strong>{draft.parent.text}</strong>. Edit, remove or reorder the sub-goals before you apply. {where}
+          <strong><GoalNumber id={draft.parent.id} />{draft.parent.text}</strong>. Edit, remove or reorder the sub-goals before you apply. {where}
         </p>
         {draft.chatMessages ? (
           <p className="fine-print breakdown-chat-note">
@@ -66,6 +69,7 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
                 <label className="preview-check">
                   <input type="checkbox" checked={item.include} aria-label={'Include ' + item.text} onChange={() => update(item.key, { include: !item.include })} />
                 </label>
+                {previewNumbers[item.key] ? <GoalNumber code={previewNumbers[item.key]} preview /> : null}
                 <input className="breakdown-text" value={item.text} aria-label={'Sub-goal ' + (index + 1)} onChange={(event) => update(item.key, { text: event.target.value })} />
               </div>
               <div className="breakdown-row">

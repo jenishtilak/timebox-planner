@@ -1,3 +1,4 @@
+import { GoalNumber } from './GoalNumber'
 import { useEffect, useRef, useState } from 'react'
 import { askGoalChat, findGoal, type GoalChatAction } from '../aiGoalChat'
 import { usePlanner } from '../PlannerContext'
@@ -95,7 +96,7 @@ export function GoalChatSheet({ goalId, apiKey, onClose, onSubgoals, onTimebox, 
             ×
           </button>
         </div>
-        <p className="goal-chat-goal">{goal.text}</p>
+        <p className="goal-chat-goal"><GoalNumber id={goal.id} />{goal.text}</p>
         {goal.brief ? (
           <details className="goal-chat-brief">
             <summary>Goal brief</summary>

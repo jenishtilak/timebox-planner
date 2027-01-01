@@ -1,3 +1,5 @@
+import { nextChildNumbers } from '../goalNumbers'
+import { GoalNumber } from './GoalNumber'
 import { PlaceChip, PlaceSelect } from './Places'
 import { formatTravel, plainBlocks, resolver, travelLabel, travelTransitions, travelWarning } from '../places'
 import { nudgeBlock, proposalCapacityIssues, type TimeboxOptions, type TimeboxProposal } from '../aiTimebox'
@@ -26,6 +28,11 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
   const habitIncluded = proposal.blocks.filter((block) => block.include && block.habitId)
   const capacityIssues = proposalCapacityIssues(data, proposal)
   const includedSubs = proposal.subGoals.filter((item) => item.include)
+  const previewNumbers: Record<string, string> = {}
+  for (const parent of new Set(includedSubs.map((item) => item.parentId ?? item.goalId))) {
+    Object.assign(previewNumbers, nextChildNumbers(data, parent, includedSubs.filter((item) => (item.parentId ?? item.goalId) === parent).map((item) => item.key)))
+  }
+
   const minutes = includedBlocks.reduce((sum, block) => sum + block.durationMinutes, 0)
   const highMinutes = includedBlocks.filter((block) => block.priority === 'high').reduce((sum, block) => sum + block.durationMinutes, 0)
   const title =
@@ -95,7 +102,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
                           </label>
                           <span className="preview-bar" style={{ background: colorOf(category?.color ?? 'sage') }} />
                           <span className="preview-subgoal-text">
-                            <strong>{item.text}</strong>
+                            <strong><GoalNumber code={previewNumbers[item.key]} preview />{item.text}</strong>
                             <PlaceChip data={data} placeId={item.placeId ?? resolver(data).goalPlace(item.goalId)} />
                             <PlaceSelect compact hideWhenEmpty label={'Place for ' + item.text} value={item.placeId} inherited={resolver(data).goalPlace(item.goalId)} onChange={(value) => onChange({ ...proposal, subGoals: proposal.subGoals.map((entry) => entry.key === item.key ? { ...entry, placeId: value || undefined } : entry) })} />
                             <small>
@@ -170,7 +177,7 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
                           }}
                         >
                           <span className="preview-block-title">
-                            <strong>{block.title}</strong>
+                            <strong><GoalNumber id={block.goalId} />{block.title}</strong>
                             {block.habitId ? <span className="habit-badge">Habit</span> : <span className={'priority-chip static priority-' + block.priority}>{block.priority}</span>}
                           </span>
                           <small>

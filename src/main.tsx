@@ -18,3 +18,4 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 import './planner-cleanup.css'
+import './goal-numbers.css'

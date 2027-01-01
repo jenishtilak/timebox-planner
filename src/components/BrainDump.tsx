@@ -1,3 +1,4 @@
+import { GoalNumber } from './GoalNumber'
 import { PlaceChip, PlaceSelect } from './Places'
 import { dumpPlace, resolver } from '../places'
 import { useState, type FormEvent, type PointerEvent } from 'react'
@@ -85,7 +86,7 @@ export function BrainDump({ onDragStart, onNotice }: Props) {
                 />
               ) : (
                 <button type="button" className="item-text" onClick={() => startEdit(item.id, item.text)}>
-                  {item.text}
+                  <GoalNumber id={item.id} />{item.text}
                 </button>
               )}
               <div className="dump-place">

@@ -1,3 +1,5 @@
+import { applyCloudGoalNumberBook, assignGoalNumbers } from './goalNumbers'
+import type { GoalNumberBook } from './types'
 import { isSkipDay } from './skipDays'
 import { getPeriodPriorities, setPeriodPriorities, type PriorityScope } from './periodPriorities'
 import type { PeriodPrioritySlots as PlannerPeriodPrioritySlots } from './types'
@@ -152,6 +154,7 @@ type PlannerContextValue = {
   updateSettings: (patch: Partial<Settings>) => void
   replaceData: (raw: unknown) => boolean
   applySyncedData: (next: PlannerData) => void
+  applyCloudGoalNumbers: (book: GoalNumberBook, uid: string) => void
   carryOver: () => number
 }
 
@@ -174,7 +177,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [data, date])
 
   const commit = useCallback((next: PlannerData, incoming = false) => {
-    const synced = withTravel(incoming ? next : reconcileScheduledHabits(next, dataRef.current), dataRef.current)
+    const prepared = withTravel(incoming ? next : reconcileScheduledHabits(next, dataRef.current), dataRef.current)
+    const synced = assignGoalNumbers(prepared, dataRef.current.goalNumbers)
     dataRef.current = synced
     setData(synced)
   }, [])
@@ -201,7 +205,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     void loadPlanner().then((loaded) => {
       if (cancelled) return
-      const withRecurring = withTravel(applyRecurring(loaded, todayKey()))
+      const withRecurring = assignGoalNumbers(withTravel(applyRecurring(loaded, todayKey())))
       dataRef.current = withRecurring
       setData(withRecurring)
       setNvidiaKeyState(loadNvidiaKey())
@@ -844,6 +848,13 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     return true
   }, [commit])
 
+  const applyCloudGoalNumbers = useCallback((book: GoalNumberBook, uid: string) => {
+    const next = applyCloudGoalNumberBook(dataRef.current, book, uid)
+    if (next === dataRef.current) return
+    dataRef.current = next
+    setData(next)
+  }, [])
+
   const applySyncedData = useCallback((next: PlannerData) => {
     commit(next, true)
   }, [commit])
@@ -1304,6 +1315,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       updateSettings,
       replaceData,
       applySyncedData,
+      applyCloudGoalNumbers,
       carryOver,
       nvidiaKey,
       setNvidiaKey,
@@ -1375,6 +1387,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       updateSettings,
       replaceData,
       applySyncedData,
+      applyCloudGoalNumbers,
       carryOver,
       nvidiaKey,
       setNvidiaKey,

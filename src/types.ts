@@ -41,6 +41,8 @@ export type Settings = {
 }
 
 export type DumpItem = {
+  numberFrom?: string
+  createdAt?: number
   tripId?: string
   parentId?: string
   placeId?: string
@@ -163,6 +165,7 @@ export type GoalPriority = 'high' | 'medium' | 'low'
 export type GoalChatMessage = { role: 'user' | 'assistant'; text: string; at: string }
 
 export type GoalItem = {
+  createdAt?: number
   portable?: boolean
   placeId?: string
   id: string
@@ -241,7 +244,18 @@ export type RecurringBox = {
   priority: boolean
 }
 
+export type GoalNumberEntry = { code: string; parentId?: string; alias?: string }
+export type GoalNumberBook = {
+  /** Last root number allocated. Entries remain after deletion so numbers are never reused. */
+  counter: number
+  childCounters: Record<string, number>
+  entries: Record<string, GoalNumberEntry>
+  owner?: string
+  pending?: string[]
+}
+
 export type PlannerData = {
+  goalNumbers?: GoalNumberBook,
   version: 1
   settings: Settings
   days: Record<string, DayPage>

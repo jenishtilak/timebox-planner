@@ -1,3 +1,5 @@
+import { numberedText } from '../goalNumbers'
+import { GoalNumber } from './GoalNumber'
 import { useRef, useState } from 'react'
 import { allGoals } from '../capacity'
 import { haptic } from '../haptic'
@@ -123,7 +125,7 @@ function Panel({ scope, date }: {
                   <option value="">No linked goal</option>
                   {groups.map((group, i) => (
                     <optgroup key={group.label + i} label={group.label}>
-                      {group.goals.map((g) => <option key={g.id} value={g.id}>{g.text}</option>)}
+                      {group.goals.map((g) => <option key={g.id} value={g.id}>{numberedText(data, g.id, g.text)}</option>)}
                     </optgroup>
                   ))}
                 </select>
@@ -152,7 +154,7 @@ function Panel({ scope, date }: {
                   {editor}
                   {!editing && (linked || place) ? (
                     <div className="period-priority-meta">
-                      {linked ? <span className="period-priority-goal" title={'Linked goal: ' + linked.text}>↳ {linked.text}</span> : null}
+                      {linked ? <span className="period-priority-goal" title={'Linked goal: ' + linked.text}>↳ <GoalNumber id={linked.id} />{linked.text}</span> : null}
                       <PlaceChip data={data} placeId={place} />
                     </div>
                   ) : null}

@@ -210,7 +210,7 @@ export async function writeWeeklyReview(data: PlannerData, stats: ReviewStats, a
             { role: 'user', content: JSON.stringify(facts) },
           ],
           1400,
-        )
+        data,)
         if (raw && typeof raw === 'object') parsed = raw as Record<string, unknown>
         else if (typeof raw === 'string') parsed = { review: raw }
       } catch (error) {

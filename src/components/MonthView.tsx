@@ -1,3 +1,4 @@
+import { BlockGoalNumber } from './GoalNumber'
 import { PeriodPriorities } from './PeriodPriorities'
 import { blockedHours, hours } from '../blockedHours'
 import { BlockPlaceChip, PlaceChip } from './Places'
@@ -109,7 +110,7 @@ export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenB
                   <li key={block.id}>
                     <button type="button" className={'day-box-item' + (block.done ? ' done' : '')} aria-label={'Edit ' + block.title + ' on ' + formatDayLabel(day)} onClick={() => onOpenBlock ? onOpenBlock(day, block.id) : openDay(day)}>
                       <span className="day-box-time">{formatMinutes(block.startMinutes)} – {formatMinutes(block.startMinutes + block.durationMinutes)}</span>
-                      <strong>{block.title}</strong>
+                      <strong><BlockGoalNumber block={block} date={day} />{block.title}</strong>
                       <BlockPlaceChip data={data} block={block} date={day} />
                       <span className="day-box-edit">Edit</span>
                     </button>

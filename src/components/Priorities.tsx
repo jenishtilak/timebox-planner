@@ -1,3 +1,4 @@
+import { GoalNumber } from './GoalNumber'
 import { PlaceChip } from './Places'
 import { dumpPlace } from '../places'
 import { useState, type PointerEvent } from 'react'
@@ -67,7 +68,7 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
                   />
                 ) : (
                   <button type="button" className="item-text" onClick={() => begin(index, priority.text)}>
-                    {priority.text}
+                    <GoalNumber id={priority.dumpId} />{priority.text}
                   </button>
                 )}
                 {(() => {

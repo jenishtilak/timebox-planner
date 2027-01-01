@@ -217,7 +217,7 @@ export async function suggestHabitPlan(data: PlannerData, date: string, apiKey: 
       const value = await chatNemotronJson(data.settings, apiKey, [
         { role: 'system', content: system + (attempt ? ' Return one valid JSON object only.' : '') },
         { role: 'user', content: user },
-      ], 1800)
+      ], 1800, data,)
       if (value && typeof value === 'object' && !Array.isArray(value)) raw = value as Record<string, unknown>
     } catch (error) {
       lastError = error

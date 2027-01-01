@@ -1,3 +1,4 @@
+import { numberedText } from './goalNumbers'
 import { computeReviewStats, writeWeeklyReview } from './weeklyReview'
 import { collectAiSelection, PlanWithAiMenu, PriorityBanners, useBannerDismissals, usePlannerClock, type BannerItem, type MenuAction } from './components/PlannerMenu'
 import { DaySkipMenu } from './components/SkipDays'
@@ -448,7 +449,7 @@ function PlannerApp() {
             { scope: 'month', goals: getMonth(data, monthKey(date)).goals },
           ]
       const children = groups.flatMap((group) => group.goals.filter((g) => !g.done).map((goal) => ({
-        id: goal.id, label: goal.text,
+        id: goal.id, label: numberedText(data, goal.id, goal.text),
         run: () => {
           void runAi(async () => {
             setBreakdownDraft(await suggestGoalBreakdown(data, group.scope, goal, date, nvidiaKey))

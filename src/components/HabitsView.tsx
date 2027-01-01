@@ -1,3 +1,4 @@
+import { GoalNumber } from './GoalNumber'
 import { PlaceChip, PlaceSelect } from './Places'
 import { resolver } from '../places'
 import { habitDone, habitStreak } from '../follow'
@@ -23,7 +24,7 @@ function HabitEditor({ habit }: { habit: Habit }) {
           {open ? 'Done' : 'Schedule'}
         </button>
       </div>
-      {goal && !open ? <p className="goal-linked">Goal: {goal.text}</p> : null}
+      {goal && !open ? <p className="goal-linked">Goal: <GoalNumber id={goal.id} />{goal.text}</p> : null}
       {open ? (
         <div className="habit-editor">
           <HabitScheduleFields value={habit} label={habit.name} onChange={(patch) => setHabitDetails(habit.id, patch)} />

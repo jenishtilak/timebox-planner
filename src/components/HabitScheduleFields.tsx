@@ -1,3 +1,4 @@
+import { numberedText } from '../goalNumbers'
 import { useState } from 'react'
 import { allGoals } from '../capacity'
 import { preferredLabel, WEEKDAY_NAMES, type HabitSchedule } from '../habitSchedule'
@@ -122,7 +123,7 @@ export function HabitLinks({ value, onChange, label }: {
         <span>Linked goal</span>
         <select aria-label={label + ' linked goal'} value={value.goalId && goals.some((g) => g.id === value.goalId) ? value.goalId : ''} onChange={(e) => onChange({ categoryId: value.categoryId, goalId: e.target.value || undefined })}>
           <option value="">No linked goal</option>
-          {goals.map((g) => <option key={g.id} value={g.id}>{g.text}</option>)}
+          {goals.map((g) => <option key={g.id} value={g.id}>{numberedText(data, g.id, g.text)}</option>)}
         </select>
       </label>
     </div>

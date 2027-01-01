@@ -1,0 +1,26 @@
+.goal-number {
+  display: inline-block;
+  vertical-align: baseline;
+  flex-shrink: 0;
+  align-self: center;
+  margin-right: 5px;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: color-mix(in srgb, var(--accent) 78%, var(--ink));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .7rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0;
+  white-space: nowrap;
+  text-decoration: none;
+}
+:root[data-theme='dark'] .goal-number {
+  color: #c5d7ff;
+  background: #203254;
+  border-color: #3c5480;
+}
+.breakdown-row > .goal-number, .block-body .goal-number { margin-right: 5px; }
+.block-body { overflow: hidden; }
