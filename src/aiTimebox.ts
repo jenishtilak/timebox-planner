@@ -1,8 +1,8 @@
 import { withGoalNumberPrompt } from './goalNumberPrompts'
 import { isSkipDay, skipDayInfo } from './skipDays'
-import { getPeriodPriorities, periodPriorityPlace, periodPriorityStorageKey } from './periodPriorities'
+import { getPeriodPriorities, periodPriorityPlaces, periodPriorityStorageKey } from './periodPriorities'
 import { goalPortable, habitPortable, tripOn } from './trips'
-import { placeName, plainBlocks, resolver, travelDay, travelMinutes } from './places'
+import { choosePlaceAt, dayPlacesMap, placeFields, placeName, plainBlocks, resolver, setPlaces, travelDay, travelMinutes } from './places'
 import { applyRecurring } from './follow'
 import { CapacityLedger, allGoals, capacitySummary, effectiveCapacity, fmtHours } from './capacity'
 import { addTempBlocks, habitContext, reserveHabits } from './habitSchedule'
@@ -21,13 +21,14 @@ import {
   parseDateKey,
   weekStartKey,
 } from './time'
-import type { BlockColor, GoalPriority, PlannerData } from './types'
+import type { BlockColor, GoalPriority, PlannerData, TimeBlock } from './types'
 
 export type TimeboxLevel = 'day' | 'week' | 'month'
 export type MonthMode = 'rough' | 'full'
 
 /** A goal, weekly priority, or top-3 priority the user picked for AI timeboxing. */
 export type SelectableGoal = {
+  placeIds?: string[]
   id: string
   text: string
   categoryId?: string
@@ -77,6 +78,7 @@ export type ProposedBlock = {
 
 export type ProposedSubGoal = {
   placeId?: string
+  placeIds?: string[]
   key: string
   weekStart: string
   goalId: string
@@ -153,7 +155,7 @@ export function goalsForLevel(data: PlannerData, level: TimeboxLevel, anchor: st
     ids.add(id)
     const duplicate = !!linked && linkedIds.has(linked.id)
     if (linked) linkedIds.add(linked.id)
-    const place = periodPriorityPlace(data, item)
+    const placeIds = periodPriorityPlaces(data, item)
     const brief = [linked && linked.text !== item.text ? 'Linked goal: ' + linked.text : '', linked?.brief ?? ''].filter(Boolean).join('. ')
     top.push({
       id,
@@ -167,7 +169,7 @@ export function goalsForLevel(data: PlannerData, level: TimeboxLevel, anchor: st
       brief: brief ? brief.slice(0, 300) : undefined,
       topPriority: index,
       ...(linked ? { linkedGoalId: linked.id } : {}),
-      ...(place ? { placeId: place } : {}),
+      ...placeFields(placeIds),
     })
   })
   return [...top, ...base.filter((goal) => !ids.has(goal.id) && !linkedIds.has(goal.id))]
@@ -308,6 +310,33 @@ function overlapsAny(start: number, end: number, list: Array<{ startMinutes: num
   return list.some((block) => start < block.startMinutes + block.durationMinutes && block.startMinutes < end)
 }
 
+function planningPlaces(data: PlannerData, goal?: SelectableGoal, goalId?: string): string[] {
+  const r = resolver(data)
+  if (goal?.placeIds) {
+    const ids = goal.placeIds.filter((id) => !!r.valid(id))
+    if (ids.length) return ids
+  }
+  const resolved = r.goalPlaces(goal?.id ?? goalId)
+  if (goal?.placeId) {
+    // A selected goal may carry a priority override; otherwise use all of its resolved places.
+    if (resolved.length && resolved[0] === goal.placeId) return resolved
+    const own = r.valid(goal.placeId)
+    if (own) return [own]
+  }
+  return resolved
+}
+
+function nearestPlace(data: PlannerData, options: string[], anchors: string[]): string | undefined {
+  if (options.length <= 1 || !anchors.length) return options[0]
+  let best = options[0]
+  let cost = Infinity
+  for (const option of options) {
+    const c = Math.min(...anchors.map((a) => travelMinutes(data, a, option)))
+    if (c < cost) { best = option; cost = c }
+  }
+  return best
+}
+
 type TakenBlock = { portable?: boolean; startMinutes: number; durationMinutes: number; placeId?: string; goalId?: string; habitId?: string }
 const TRIP_GOAL_MINUTES = 60
 function placeNear(...args: Parameters<typeof placeNearBase>): TakenBlock | null {
@@ -342,6 +371,7 @@ function placeNearBase(
   const busy = [...occupiedBlocks(data, date), ...taken]
   const r = resolver(data)
   const place = goalId && !trip ? r.goalPlace(goalId) : undefined
+  const placeOptions: Array<string | undefined> = goalId && !trip && place ? r.goalPlaces(goalId) : [place]
   let route: ReturnType<typeof travelDay> | null = null
   if (data.places?.items.length) {
     const existing = getDay(applyRecurring(data, date), date).blocks
@@ -355,14 +385,16 @@ function placeNearBase(
     for (let s = winStart; s + duration <= winEnd; s += 30) candidates.push(s)
     candidates.sort((a, b) => Math.abs(a - start0) - Math.abs(b - start0) || a - b)
     if (route) {
-      let best: { s: number; score: number; added: number } | null = null
+      let best: { s: number; score: number; added: number; place?: string } | null = null
       for (const s of candidates) {
-        const check = route.check({ startMinutes: s, durationMinutes: duration }, place)
-        if (!check.ok) continue
-        const score = Math.abs(s - start0) + (place ? check.added * 5 : 0)
-        if (!best || score < best.score) best = { s, score, added: check.added }
+        for (const option of placeOptions) {
+          const check = route.check({ startMinutes: s, durationMinutes: duration }, option)
+          if (!check.ok) continue
+          const score = Math.abs(s - start0) + (option ? check.added * 5 : 0)
+          if (!best || score < best.score) best = { s, score, added: check.added, place: option }
+        }
       }
-      if (best) return { startMinutes: best.s, durationMinutes: duration, ...(place ? { placeId: place } : {}) }
+      if (best) return { startMinutes: best.s, durationMinutes: duration, ...(best.place ? { placeId: best.place } : {}) }
     } else {
       for (const s of candidates) {
         if (!overlapsAny(s, s + duration, busy)) return { startMinutes: s, durationMinutes: duration }
@@ -468,6 +500,7 @@ async function planDay(originalInput: DayPlanInput): Promise<{ blocks: ProposedB
       startMinutes: placed.startMinutes,
       durationMinutes: placed.durationMinutes,
       ...(placed.portable ? { portable: true } : {}),
+      ...(placed.placeId && resolver(data).goalPlaces(goal.id).length > 1 ? { placeId: placed.placeId } : {}),
       goalId: goal.id,
       title: goal.text,
       categoryId: goal.categoryId,
@@ -632,6 +665,7 @@ async function planWeekDays(input: WeekPlanInput): Promise<{ blocks: ProposedBlo
       startMinutes: placed.startMinutes,
       durationMinutes: placed.durationMinutes,
       ...(placed.portable ? { portable: true } : {}),
+      ...(placed.placeId && resolver(data).goalPlaces(goal.id).length > 1 ? { placeId: placed.placeId } : {}),
       goalId: goal.id,
       title: goal.text,
       categoryId: goal.categoryId,
@@ -729,8 +763,8 @@ async function planMonthRough(
       let hours = num(row.hours)
       if (!Number.isFinite(hours) || hours <= 0) hours = 1
       hours = Math.round(hours * 2) / 2
-      const place = goal.placeId ?? resolver(data).goalPlace(goal.id)
       const previousPlace = weekPlaces[weekPlaces.length - 1]
+      const place = nearestPlace(data, planningPlaces(data, goal), previousPlace ? [previousPlace] : [])
       const travelHours = place && previousPlace ? travelMinutes(data, previousPlace, place) / 60 : 0
       if (hours > budgetHours - travelHours) hours = Math.floor(Math.max(0, budgetHours - travelHours) * 2) / 2
       if (week.days.some((day) => tripOn(data, day))) {
@@ -878,7 +912,7 @@ type BuildInput = {
 }
 
 
-const PLACE_RULE = ' Take places into account. Group work at the same place together on the same day and in consecutive time to reduce travel, while respecting priorities. Leave enough free time between boxes at different places for the listed travel minutes (or the default travel time). Do not create separate Travel boxes yourself; the app adds them automatically.'
+const PLACE_RULE = ' Take places into account. Group work at the same place together on the same day and in consecutive time to reduce travel, while respecting priorities. Leave enough free time between boxes at different places for the listed travel minutes (or the default travel time). When a goal lists several places, it can be done at any one of them; choose the place that reduces travel. Each time box has only one physical place. If existingPlaces describes a scheduled box, that is the actual location at that time. Do not create separate Travel boxes yourself; the app adds them automatically.'
 
 const TRIP_RULE = ' Trip days are busy with travel. Do not schedule ordinary goals on them. Only goals marked portable for that trip day may use a short gap there, and only portable habits should continue during trips.'
 
@@ -904,9 +938,12 @@ async function buildTimeboxWithPlaces(input: BuildInput): Promise<TimeboxProposa
     const used = new Set<string>()
     rows.forEach((row, index) => {
       const n = typeof row.goalId === 'string' ? Number(row.goalId.slice(1)) - 1 : index
-      const p = goals[n]?.placeId ?? r.goalPlace(goals[n]?.id)
+      const options = planningPlaces(data, goals[n])
+      const p = options[0]
       if (p) {
         row.place = placeName(data, p)
+        if (options.length > 1) row.places = options.map((id) => placeName(data, id))
+        for (const id of options) used.add(id)
         used.add(p)
       }
     });
@@ -919,8 +956,9 @@ async function buildTimeboxWithPlaces(input: BuildInput): Promise<TimeboxProposa
     const existing: Array<{ date: string; time: string; place: string }> = [];
     for (const date of dates) {
       const day = data.days[date];
+      const dayMap = dayPlacesMap(data, day?.blocks ?? []);
       for (const b of plainBlocks(day?.blocks ?? [])) {
-        const p = r.blockPlace(b);
+        const p = dayMap.get(b);
         if (p) {
           used.add(p);
           existing.push({ date, time: hhmm(b.startMinutes) + '-' + hhmm(b.startMinutes + b.durationMinutes), place: placeName(data, p) });
@@ -960,13 +998,42 @@ async function buildTimeboxWithPlaces(input: BuildInput): Promise<TimeboxProposa
   const proposal = await buildTimeboxWithChat({ ...input, chat });
   return {
     ...proposal,
-    blocks: proposal.blocks.map((b) => {
-      const p = b.habitId ? r.habitPlace(b.habitId) : input.goals.find((g) => g.id === b.goalId)?.placeId ?? r.goalPlace(b.goalId);
-      return p ? { ...b, placeId: p } : b;
-    }),
+    blocks: (() => {
+      const planned = new Map(proposal.blocks.map((b) => [b.key, b]))
+      return proposal.blocks.map((b) => {
+        const options = b.habitId ? r.habitPlaces(b.habitId) : planningPlaces(data, input.goals.find((g) => g.id === b.goalId), b.goalId);
+        if (options.length > 1) {
+          if (b.placeId && options.includes(b.placeId)) return b;
+          const sameDay = {
+            ...data,
+            days: {
+              ...data.days,
+              [b.date]: {
+                ...getDay(data, b.date),
+                blocks: [
+                  ...getDay(data, b.date).blocks,
+                  ...[...planned.values()].filter((other) => other.key !== b.key && other.date === b.date && other.placeId).map((other): TimeBlock => ({
+                    id: other.key, title: other.title, startMinutes: other.startMinutes, durationMinutes: other.durationMinutes,
+                    color: 'ink', done: false, priority: false, placeId: other.placeId,
+                  })),
+                ],
+              },
+            },
+          };
+          const chosen = choosePlaceAt(sameDay, options, b.date, b.startMinutes, b.durationMinutes);
+          const next = chosen ? { ...b, placeId: chosen } : b;
+          planned.set(b.key, next);
+          return next;
+        }
+        const p = options[0];
+        return p ? { ...b, placeId: p } : b;
+      });
+    })(),
     subGoals: proposal.subGoals.map((g) => {
-      const p = input.goals.find((g2) => g2.id === g.goalId)?.placeId ?? r.goalPlace(g.goalId);
-      return p ? { ...g, placeId: p } : g;
+      const parentOptions = g.parentId ? r.goalPlaces(g.parentId) : [];
+      const source = planningPlaces(data, input.goals.find((g2) => g2.id === g.goalId), g.goalId);
+      const p = parentOptions.length ? parentOptions : source;
+      return p.length ? { ...g, ...placeFields(p) } : g;
     }),
   };
 }
@@ -1323,10 +1390,9 @@ function distributeCapacity(input: {
         }
         const entries = roughOut.get(week.start) ?? new Map<string, number>()
         let travel = 0
-        const r = resolver(data)
-        const p = goal.placeId ?? r.goalPlace(goal.id)
+        const places = [...entries.keys()].flatMap((id) => planningPlaces(data, goals.find((g) => g.id === id), id))
+        const p = nearestPlace(data, planningPlaces(data, goal), places)
         if (p) {
-          const places = [...entries.keys()].map((id) => goals.find((g) => g.id === id)?.placeId ?? r.goalPlace(id)).filter((id): id is string => !!id)
           if (places.length && !places.includes(p)) travel = Math.min(...places.map((id) => travelMinutes(data, id, p)))
           travel = Math.ceil(travel / 30) * 30
         }
@@ -1338,7 +1404,8 @@ function distributeCapacity(input: {
         if (travel) weekUsed.set(week.start, (weekUsed.get(week.start) ?? 0) + travel)
         return amount
       }
-      const goalPlace = goal.placeId ?? resolver(data).goalPlace(goal.id)
+      const goalOptions = planningPlaces(data, goal)
+      const goalPlace = goalOptions[0]
       const locationPenalty = (day: string): number => {
         if (!goalPlace) return 0
         const r = resolver(data)
@@ -1347,7 +1414,7 @@ function distributeCapacity(input: {
           ...(taken.get(day) ?? []).map((b) => b.placeId),
         ].filter((p): p is string => !!p)
         if (places.length === 0) return 1
-        return places.includes(goalPlace) ? 0 : 2
+        return goalOptions.some((p) => places.includes(p)) ? 0 : 2
       }
       const orderedDays = [...week.days].sort(
         (a, b) => locationPenalty(a) - locationPenalty(b) || (dayUsed.get(a) ?? 0) - (dayUsed.get(b) ?? 0) || a.localeCompare(b),
@@ -1367,6 +1434,7 @@ function distributeCapacity(input: {
         // Merge adjacent chunks of the same goal to keep the preview readable.
         const adjacent = out.find(
           (block) => block.date === day && block.goalId === goal.id &&
+            (resolver(data).goalPlaces(goal.id).length <= 1 || block.placeId === placed.placeId) &&
             (block.startMinutes + block.durationMinutes === placed.startMinutes || placed.startMinutes + placed.durationMinutes === block.startMinutes) &&
             block.durationMinutes + placed.durationMinutes <= 120,
         )
@@ -1380,6 +1448,7 @@ function distributeCapacity(input: {
             startMinutes: placed.startMinutes,
       durationMinutes: placed.durationMinutes,
       ...(placed.portable ? { portable: true } : {}),
+      ...(placed.placeId && resolver(data).goalPlaces(goal.id).length > 1 ? { placeId: placed.placeId } : {}),
             goalId: goal.id,
             title: goal.text,
             categoryId: goal.categoryId,
@@ -1540,13 +1609,13 @@ async function buildScheduledTimeboxProposal(input: BuildInput): Promise<Timebox
   }
 
   // Temporary planning data lets overridden places affect travel checks without changing saved goals.
-  const overrides = new Map(input.goals.filter((g) => !g.done && g.topPriority !== undefined && g.placeId && !g.id.startsWith('priority:')).map((g) => [g.id, g.placeId!]))
+  const overrides = new Map(input.goals.filter((g) => !g.done && g.topPriority !== undefined && g.placeId && !g.id.startsWith('priority:')).map((g) => [g.id, planningPlaces(input.data, g)]))
   let data = input.data
   if (overrides.size) {
     const apply = <T extends { goals: import('./types').GoalItem[] }>(pages: Record<string, T>): Record<string, T> =>
       Object.fromEntries(Object.entries(pages).map(([key, page]) => [key, {
         ...page,
-        goals: page.goals.map((g) => overrides.has(g.id) ? { ...g, placeId: overrides.get(g.id) } : g),
+        goals: page.goals.map((g) => overrides.has(g.id) ? setPlaces(g, overrides.get(g.id)!) : g),
       }]))
     data = { ...data, years: apply(data.years), months: apply(data.months), weeks: apply(data.weeks) }
   }
@@ -1580,14 +1649,16 @@ async function buildScheduledTimeboxProposal(input: BuildInput): Promise<Timebox
     blocks: proposal.blocks.map((b) => {
       const g = b.habitId ? undefined : synthetic.get(b.goalId)
       if (!g) return b
-      return { ...b, ...(g.placeId && !b.portable ? { placeId: g.placeId } : {}), goalId: g.linkedGoalId ?? b.goalId }
+      const allowed = planningPlaces(input.data, g)
+      const chosen = b.placeId && allowed.includes(b.placeId) ? b.placeId : g.placeId
+      return { ...b, ...(chosen && !b.portable ? { placeId: chosen } : {}), goalId: g.linkedGoalId ?? b.goalId }
     }),
     subGoals: proposal.subGoals.map((item) => {
       const g = synthetic.get(item.goalId)
       if (!g) return item
       return {
         ...item,
-        ...(g.placeId ? { placeId: g.placeId } : {}),
+        ...placeFields(planningPlaces(input.data, g)),
         goalId: g.linkedGoalId ?? item.goalId,
         parentId: g.linkedGoalId && monthGoals.has(g.linkedGoalId) ? g.linkedGoalId : item.parentId,
       }

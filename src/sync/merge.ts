@@ -1,6 +1,6 @@
 import { mergePeriodPriorities } from '../periodPriorities'
 import { mergeTrips } from '../trips'
-import { mergePlaces, plainBlocks, withTravel } from '../places'
+import { mergePlaces, migratePlaces, ownPlaces, plainBlocks, setPlaces, withTravel } from '../places'
 import { mergeCapacity } from '../capacity'
 import { defaultSettings } from '../time'
 import type { DayPage, DumpItem, GoalItem, Habit, Category, PlannerData, PriorityItem, RecurringBox, TimeBlock, WeekPage } from '../types'
@@ -136,7 +136,7 @@ function mergeGoals(local: GoalItem[], remote: GoalItem[]): GoalItem[] {
       if (!existing.targetMonth && goal.targetMonth) existing.targetMonth = goal.targetMonth
       if (!existing.estimatedHours && goal.estimatedHours) existing.estimatedHours = goal.estimatedHours
       if (!existing.brief && goal.brief) existing.brief = goal.brief
-      if (!existing.placeId && goal.placeId) existing.placeId = goal.placeId
+      if (!ownPlaces(existing).length && ownPlaces(goal).length) Object.assign(existing, setPlaces(existing, ownPlaces(goal)))
       if (existing.portable === undefined && goal.portable !== undefined) existing.portable = goal.portable
       if (goal.chat?.length) {
         const seen = new Set<string>()
@@ -275,7 +275,8 @@ export function mergePlanners(local: PlannerData, remote: PlannerData, remotePre
       ? mergeNamed<RecurringBox>(local.recurring, remote.recurring, (item) => item.title)
       : local.recurring,
   }
-  if (places) return withTravel(result)
+  const migrated = migratePlaces(result)
+  if (places) return withTravel(migrated)
   // Preserve derived legacy blocks only if there is no place book on either side.
-  return result
+  return migrated
 }

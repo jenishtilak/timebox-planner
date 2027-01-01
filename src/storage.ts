@@ -2,7 +2,7 @@ import { sanitizeGoalNumbers } from './goalNumbers'
 import { isDateKey, sanitizeSkipDays } from './skipDays'
 import { sanitizePeriodPriorities } from './periodPriorities'
 import { sanitizeTrips } from './trips'
-import { sanitizePlaces } from './places'
+import { migratePlaces, placeFields, ownPlaces, sanitizePlaces } from './places'
 import { sanitizeCapacity } from './capacity'
 import { sanitizeHabitSchedule } from './habitSchedule'
 import { DEFAULT_CATEGORIES, DEFAULT_HABITS, DEFAULT_NVIDIA_MODEL, defaultData, defaultSettings, emptyDay } from './time'
@@ -108,7 +108,7 @@ function sanitizeDump(value: unknown): DumpItem[] {
     const row = item as Record<string, unknown>
     const text = asString(row.text).trim()
     if (!text) return []
-    return [{ ...(typeof row.numberFrom === 'string' && row.numberFrom ? { numberFrom: row.numberFrom } : {}), ...(typeof row.createdAt === 'number' && Number.isFinite(row.createdAt) ? { createdAt: row.createdAt } : {}), id: asString(row.id) || crypto.randomUUID(), text, done: asBoolean(row.done), ...(typeof row.tripId === 'string' && row.tripId ? { tripId: row.tripId } : {}), ...(typeof row.parentId === 'string' && row.parentId ? { parentId: row.parentId } : {}), ...(typeof row.placeId === 'string' && row.placeId ? { placeId: row.placeId } : {}) }]
+    return [{ ...(typeof row.numberFrom === 'string' && row.numberFrom ? { numberFrom: row.numberFrom } : {}), ...(typeof row.createdAt === 'number' && Number.isFinite(row.createdAt) ? { createdAt: row.createdAt } : {}), id: asString(row.id) || crypto.randomUUID(), text, done: asBoolean(row.done), ...(typeof row.tripId === 'string' && row.tripId ? { tripId: row.tripId } : {}), ...(typeof row.parentId === 'string' && row.parentId ? { parentId: row.parentId } : {}), ...placeFields(ownPlaces(row as { placeId?: string; placeIds?: string[] })) }]
   })
 }
 
@@ -173,7 +173,7 @@ function sanitizeGoals(value: unknown): GoalItem[] {
     if (typeof row.createdAt === 'number' && Number.isFinite(row.createdAt)) goal.createdAt = row.createdAt
     if (typeof row.portable === 'boolean') goal.portable = row.portable
     if (typeof row.parentId === 'string' && row.parentId) goal.parentId = row.parentId
-    if (typeof row.placeId === 'string' && row.placeId) goal.placeId = row.placeId
+    Object.assign(goal, placeFields(ownPlaces(row as { placeId?: string; placeIds?: string[] })))
     if (typeof row.categoryId === 'string' && row.categoryId) goal.categoryId = row.categoryId
     if (row.priority === 'high' || row.priority === 'low') goal.priority = row.priority
     if (typeof row.targetMonth === 'string' && /^\d{4}-\d{2}$/.test(row.targetMonth)) goal.targetMonth = row.targetMonth
@@ -300,7 +300,7 @@ function sanitizeHabits(value: unknown, missing: boolean): Habit[] {
     Object.assign(habit, sanitizeHabitSchedule(row))
     if (typeof row.goalId === 'string' && row.goalId) habit.goalId = row.goalId
     if (typeof row.portable === 'boolean') habit.portable = row.portable
-    if (typeof row.placeId === 'string' && row.placeId) habit.placeId = row.placeId
+    Object.assign(habit, placeFields(ownPlaces(row as { placeId?: string; placeIds?: string[] })))
     if (typeof row.updatedAt === 'number' && Number.isFinite(row.updatedAt)) habit.updatedAt = row.updatedAt
     return [habit]
   })
@@ -391,7 +391,7 @@ export function sanitizePlanner(value: unknown): PlannerData | null {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
     days[date] = sanitizeDay(date, page)
   }
-  return {
+  return migratePlaces({
     version: 1,
     ...(sanitizeGoalNumbers(row.goalNumbers) ? { goalNumbers: sanitizeGoalNumbers(row.goalNumbers)! } : {}),
     settings: sanitizeSettings(row.settings),
@@ -405,7 +405,7 @@ export function sanitizePlanner(value: unknown): PlannerData | null {
     recurring: sanitizeRecurring(row.recurring),
     ...(sanitizePlaces(row.places) ? { places: sanitizePlaces(row.places) } : {}),
     ...(sanitizeTrips(row.trips) ? { trips: sanitizeTrips(row.trips) } : {}),
-  }
+  })
 }
 
 const KEY_STORE = 'timebox-planner-nvidia-key'

@@ -1,9 +1,10 @@
+import { blockPlaceOnDay } from "./Places"
 import { BlockGoalNumber } from './GoalNumber'
 import { PeriodPriorities } from './PeriodPriorities'
 import { blockedHours, hours } from '../blockedHours'
 import { BlockPlaceChip, PlaceChip } from './Places'
 import { daysInMonth, formatDayLabel, formatMinutes } from '../time'
-import { placeName, resolver } from '../places'
+import { placeName } from '../places'
 import { tripOn } from '../trips'
 import { MonthCapacityPanel } from './MonthCapacityPanel'
 import { usePlanner } from '../PlannerContext'
@@ -21,14 +22,13 @@ export function MonthView({ onBreakDown, onChat, onTimebox, timeboxBusy, onOpenB
   const month = monthKey(date)
   const today = todayKey()
   const cells = monthGrid(month)
-  const places = resolver(data)
   const dayPlaces = (day: string) => [...new Set((data.days[day]?.blocks ?? []).flatMap((block) => {
     if (block.travel) {
       const to = placeName(data, block.travel.to) || block.travel.to
       return to ? [to] : []
     }
     const trip = block.portable ? tripOn(data, day) : undefined
-    const id = places.blockPlace(block)
+    const id = blockPlaceOnDay(data, block, day)
     if (id) return [placeName(data, id)]
     return trip ? [trip.to] : []
   }).filter(Boolean))]

@@ -19,3 +19,4 @@ createRoot(document.getElementById('root')!).render(
 )
 import './planner-cleanup.css'
 import './goal-numbers.css'
+import './multi-places.css'

@@ -1,7 +1,7 @@
 import { BlockGoalNumber } from './GoalNumber'
 import { QuickTravel } from './TravelView'
-import { PlaceSelect } from './Places'
-import { isAutoTravel, resolver } from '../places'
+import { PlaceSelect, blockPlaceOnDay } from './Places'
+import { isAutoTravel, resolver, dumpPlaces } from '../places'
 import { useState } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
@@ -134,12 +134,20 @@ export function BlockSheet({ blockId, onClose, onFocus }: Props) {
             ))}
           </select>
         </label>
-        <PlaceSelect
-          label="Time box place"
-          value={placeId}
-          inherited={block.habitId ? resolver(data).habitPlace(block.habitId) : resolver(data).goalPlace(block.goalId)}
-          onChange={setPlaceId}
-        />
+        {(() => {
+          const r = resolver(data)
+          const dumpId = block.sourceKind === 'dump' ? block.sourceId : block.sourceKind === 'priority' ? day.priorities.find((p) => p?.id === block.sourceId)?.dumpId : undefined
+          const source = dumpId ? day.dump.find((d) => d.id === dumpId) : undefined
+          let linked = block.habitId ? r.habitPlaces(block.habitId) : block.goalId ? r.goalPlaces(block.goalId) : []
+          if (!linked.length && source) linked = dumpPlaces(data, source)
+          return <PlaceSelect
+            label="Time box place"
+            value={placeId}
+            inherited={blockPlaceOnDay(data, block, day.date) ?? linked[0]}
+            linked={linked}
+            onChange={setPlaceId}
+          />
+        })()}
         {quickTravel}
         <fieldset className="swatches">
           <legend>Color</legend>

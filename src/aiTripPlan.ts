@@ -2,7 +2,7 @@ import { allGoals } from './capacity'
 import { promptFits, recentChat } from './chatContext'
 import { applyRecurring } from './follow'
 import { AiError, chatNemotronJson } from './nvidia'
-import { placeName, travelMinutes } from './places'
+import { dayPlacesMap, placeName, travelMinutes } from './places'
 import { addDays, getDay, todayKey } from './time'
 import { findPlaceId, habitPortable, nearestSlot, sanitizeTripPlan, samePlace, tripDates } from './trips'
 import type { PlannerData, Trip, TripItem, TripItemKind, TripPlan, TripPrep } from './types'
@@ -179,8 +179,11 @@ export async function planTrip(data: PlannerData, trip: Trip, apiKey: string, to
         dayEnd: data.settings.dayEndMinutes === 1440 ? '23:59' : hhmm(data.settings.dayEndMinutes),
         days: chunk.map((date) => ({
           date,
-          busy: getDay(applyRecurring(data, date), date).blocks.filter((b) => !b.travel?.auto && b.tripId !== trip.id)
-            .slice(0, 20).map((b) => ({ title: b.title.slice(0, 60), start: hhmm(b.startMinutes), minutes: b.durationMinutes, place: placeName(data, b.placeId) || undefined })),
+          busy: ((blocks) => {
+            const dayMap = dayPlacesMap(data, blocks)
+            return blocks.filter((b) => !b.travel?.auto && b.tripId !== trip.id)
+              .slice(0, 20).map((b) => ({ title: b.title.slice(0, 60), start: hhmm(b.startMinutes), minutes: b.durationMinutes, place: placeName(data, dayMap.get(b)) || undefined }))
+          })(getDay(applyRecurring(data, date), date).blocks),
         })),
         linkedGoals: trip.goalIds.flatMap((id) => {
           const g = goals.get(id)

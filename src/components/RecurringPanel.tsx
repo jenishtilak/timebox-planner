@@ -75,7 +75,7 @@ export function RecurringPanel() {
             </option>
           ))}
         </select>
-        <PlaceSelect label="Repeating box place" value={placeId} onChange={setPlaceId} hideWhenEmpty />
+        <PlaceSelect label="Repeating box place" value={placeId} onChange={setPlaceId} />
         <button type="submit" className="primary-btn">
           Add
         </button>

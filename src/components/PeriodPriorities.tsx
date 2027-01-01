@@ -3,15 +3,15 @@ import { GoalNumber } from './GoalNumber'
 import { useRef, useState } from 'react'
 import { allGoals } from '../capacity'
 import { haptic } from '../haptic'
-import { getPeriodPriorities, isoWeekKey, periodPriorityPlace, periodPriorityStorageKey, type PriorityScope } from '../periodPriorities'
+import { getPeriodPriorities, isoWeekKey, periodPriorityPlace, periodPriorityStorageKey, type PriorityScope, periodPriorityPlaces } from '../periodPriorities'
 import { usePlanner } from '../PlannerContext'
-import { resolver } from '../places'
+import { resolver, ownPlaces, placeFields } from '../places'
 import { addDays, formatDayLabel, formatMonthLabel, monthKey, uid, weekStartKey } from '../time'
 import type { GoalItem, PeriodPriority, PeriodPrioritySlots } from '../types'
 import { CloseIcon, GripIcon } from './Icons'
-import { PlaceChip, PlaceSelect } from './Places'
+import { PlaceMultiSelect, PlaceChips } from './Places'
 
-type Draft = { index: number; text: string; goalId: string; placeId: string }
+type Draft = { index: number; text: string; goalId: string; placeId: string; placeIds: string[] }
 
 export function PeriodPriorities({ scope, onTimebox, timeboxBusy }: {
   scope: PriorityScope
@@ -69,7 +69,7 @@ function Panel({ scope, date }: {
     haptic()
   }
   const begin = (index: number, item: PeriodPriority | null) => {
-    setDraft({ index, text: item?.text ?? '', goalId: item?.goalId ?? '', placeId: item?.placeId ?? '' })
+    setDraft({ index, text: item?.text ?? '', goalId: item?.goalId ?? '', placeId: item?.placeId ?? '', placeIds: ownPlaces(item) })
   }
   const save = () => {
     if (!draft) return
@@ -83,7 +83,7 @@ function Panel({ scope, date }: {
         text,
         done: previous?.done ?? false,
         ...(currentDraft.goalId ? { goalId: currentDraft.goalId } : {}),
-        ...(currentDraft.placeId ? { placeId: currentDraft.placeId } : {}),
+        ...placeFields(currentDraft.placeIds.filter((id) => resolver(data).valid(id))),
       } : null
       return next
     })
@@ -130,9 +130,9 @@ function Panel({ scope, date }: {
                   ))}
                 </select>
               </label>
-              <PlaceSelect compact hideWhenEmpty label={'Place for ' + scope + ' priority ' + (index + 1)}
-                value={draft.placeId} inherited={resolver(data).goalPlace(draft.goalId)}
-                onChange={(placeId) => setDraft((current) => current ? { ...current, placeId } : current)} />
+              <PlaceMultiSelect compact label={'Place for ' + scope + ' priority ' + (index + 1)}
+                item={draft} inherited={resolver(data).goalPlaces(draft.goalId)}
+                onChange={(placeIds) => setDraft((current) => current ? { ...current, placeId: placeIds[0] ?? '', placeIds } : current)} />
               <div className="period-priority-editor-actions">
                 <button type="submit" className="primary-btn">Save</button>
                 <button type="button" className="text-btn" onClick={() => setDraft(null)}>Cancel</button>
@@ -155,7 +155,7 @@ function Panel({ scope, date }: {
                   {!editing && (linked || place) ? (
                     <div className="period-priority-meta">
                       {linked ? <span className="period-priority-goal" title={'Linked goal: ' + linked.text}>↳ <GoalNumber id={linked.id} />{linked.text}</span> : null}
-                      <PlaceChip data={data} placeId={place} />
+                      <PlaceChips data={data} placeIds={priority ? periodPriorityPlaces(data, priority) : []} />
                     </div>
                   ) : null}
                   {!editing ? (

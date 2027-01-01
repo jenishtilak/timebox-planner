@@ -117,7 +117,7 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
 
   for (const item of ordered) {
     const duration = Math.max(30, item.block.durationMinutes)
-    let found: { date: string; start: number } | null = null
+    let found: { date: string; start: number; place?: string } | null = null
     const categoryId = item.block.categoryId ?? goalOf(data, item.block.goalId)?.categoryId
     for (let offset = 0; offset <= horizonDays && !found; offset++) {
       const date = addDays(today, offset)
@@ -154,16 +154,19 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
         const route = travelDay(data, dayBlocks)
         const candidate = { ...item.block, startMinutes: 0, durationMinutes: duration }
         // Prefer grouping with the same place on the earliest feasible day.
-        let best: { start: number; score: number } | null = null
+        let best: { start: number; score: number; place?: string } | null = null
+        const options: Array<string | undefined> = place ? places.blockPlaces(item.block) : [place]
         for (const start of starts) {
-          const check = route.check({ ...candidate, startMinutes: start }, place)
-          if (!check.ok) continue
-          const score = (start - cursor) + (place ? check.added * 6 : 0)
-          if (!best || score < best.score) best = { start, score }
+          for (const option of options) {
+            const check = route.check({ ...candidate, startMinutes: start }, option)
+            if (!check.ok) continue
+            const score = (start - cursor) + (option ? check.added * 6 : 0)
+            if (!best || score < best.score) best = { start, score, place: option }
+          }
           // Later candidates cannot beat this one unless travel savings are unusually large.
-          if (!place) break
+          if (!place && best) break
         }
-        if (best) found = { date, start: best.start }
+        if (best) found = { date, start: best.start, place: best.place }
       } else {
         for (const start of starts) {
           if (busy.every((b) => start + duration <= b.start || start >= b.end)) {
@@ -174,7 +177,7 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
       }
     }
     if (found) {
-      if (hasPlaces) locatedByDay.set(found.date, [...(locatedByDay.get(found.date) ?? []), { ...item.block, startMinutes: found.start }])
+      if (hasPlaces) locatedByDay.set(found.date, [...(locatedByDay.get(found.date) ?? []), { ...item.block, startMinutes: found.start, ...(found.place ? { placeId: found.place } : {}) }])
       placedByDay.set(found.date, [...(placedByDay.get(found.date) ?? []), { start: found.start, end: found.start + duration }])
       usedDays.add(found.date)
       if (!item.block.habitId && found.date.slice(0, 7) !== item.date.slice(0, 7)) {
@@ -194,7 +197,7 @@ export function planReschedule(data: PlannerData, missed: MissedBlock[], skipWee
       priority: item.priority,
       goalText: item.goalText,
       include: found !== null,
-      ...(hasPlaces && places.blockPlace(item.block) ? { placeId: places.blockPlace(item.block) } : {}),
+      ...((found?.place ?? (hasPlaces ? places.blockPlace(item.block) : undefined)) ? { placeId: found?.place ?? places.blockPlace(item.block) } : {}),
     })
   }
 

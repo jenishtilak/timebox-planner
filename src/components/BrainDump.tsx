@@ -1,10 +1,10 @@
 import { GoalNumber } from './GoalNumber'
-import { PlaceChip, PlaceSelect } from './Places'
-import { dumpPlace, resolver } from '../places'
+import { PlaceChip, PlaceMultiSelect, PlaceChips } from './Places'
+import { dumpPlaces, ownPlaces, resolver } from '../places'
 import { useState, type FormEvent, type PointerEvent } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
-import type { DragPayload } from '../types'
+import type { DragPayload, DumpItem } from '../types'
 import { BoxIcon, CloseIcon, GripIcon, StarIcon } from './Icons'
 
 type Props = {
@@ -12,8 +12,18 @@ type Props = {
   onNotice: (message: string) => void
 }
 
+function BrainDumpPlaceControl({ item }: { item: DumpItem }) {
+  const { data, setDumpPlace } = usePlanner()
+  const [open, setOpen] = useState(false)
+  const hasPlaces = ownPlaces(item).length > 0
+  const control = <PlaceMultiSelect compact label={'Place for ' + item.text} item={item} inherited={resolver(data).goalPlaces(item.parentId)} onChange={(values) => setDumpPlace(item.id, values)} />
+  if (item.parentId || open) return control
+  if (hasPlaces) return control
+  return <button type="button" className="text-btn add-place-btn" aria-label={'Edit place for ' + item.text} onClick={() => setOpen(true)}>Add place</button>
+}
+
 export function BrainDump({ onDragStart, onNotice }: Props) {
-  const { data, day, setDumpPlace, addDump, updateDump, toggleDump, deleteDump, promoteDump, placeOnTimeline } = usePlanner()
+  const { data, day, addDump, updateDump, toggleDump, deleteDump, promoteDump, placeOnTimeline } = usePlanner()
   const priorityDumpIds = new Set(day.priorities.flatMap((priority) => (priority?.dumpId ? [priority.dumpId] : [])))
   const [draft, setDraft] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -91,21 +101,14 @@ export function BrainDump({ onDragStart, onNotice }: Props) {
               )}
               <div className="dump-place">
                 {(() => {
-                  const id = dumpPlace(data, item)
-                  if (id) return <PlaceChip data={data} placeId={id} />
+                  const ids = dumpPlaces(data, item)
+                  if (ids.length) return <PlaceChips data={data} placeIds={ids} />
                   const trip = item.tripId ? data.trips?.items.find((t) => t.id === item.tripId) : undefined
                   if (!trip) return null
                   const entry = trip.plan?.itinerary.find((i) => item.id === 'trip-' + trip.id + '-' + i.id)
                   return <PlaceChip data={data} name={entry?.kind === 'travel' ? (entry.from || trip.from) + ' → ' + (entry.to || trip.to) : entry?.place || trip.to} />
                 })()}
-                {item.parentId || item.placeId ? (
-                  <PlaceSelect compact hideWhenEmpty label={'Place for ' + item.text} value={item.placeId} inherited={resolver(data).goalPlace(item.parentId)} onChange={(value) => setDumpPlace(item.id, value)} />
-                ) : (
-                  <details className="dump-place-edit">
-                    <summary aria-label={'Edit place for ' + item.text}>Add place</summary>
-                    <PlaceSelect compact hideWhenEmpty label={'Place for ' + item.text} value={item.placeId} onChange={(value) => setDumpPlace(item.id, value)} />
-                  </details>
-                )}
+                <BrainDumpPlaceControl item={item} />
               </div>
               <div className="item-actions">
                 <button

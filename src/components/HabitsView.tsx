@@ -1,5 +1,5 @@
 import { GoalNumber } from './GoalNumber'
-import { PlaceChip, PlaceSelect } from './Places'
+import { PlaceMultiSelect, PlaceChips } from './Places'
 import { resolver } from '../places'
 import { habitDone, habitStreak } from '../follow'
 import { useState, type FormEvent } from 'react'
@@ -19,7 +19,7 @@ function HabitEditor({ habit }: { habit: Habit }) {
   return (
     <>
       <div className="habit-schedule-row">
-        <span>{scheduleSummary(habit)} <PlaceChip data={data} placeId={resolver(data).habitPlace(habit.id)} /></span>
+        <span>{scheduleSummary(habit)} <PlaceChips data={data} placeIds={resolver(data).habitPlaces(habit.id)} /></span>
         <button type="button" className="text-btn" aria-expanded={open} aria-label={(open ? 'Close schedule for ' : 'Edit schedule for ') + habit.name} onClick={() => setOpen(!open)}>
           {open ? 'Done' : 'Schedule'}
         </button>
@@ -29,7 +29,7 @@ function HabitEditor({ habit }: { habit: Habit }) {
         <div className="habit-editor">
           <HabitScheduleFields value={habit} label={habit.name} onChange={(patch) => setHabitDetails(habit.id, patch)} />
           <HabitLinks value={habit} label={habit.name} onChange={(patch) => setHabitDetails(habit.id, patch)} />
-          <PlaceSelect label={'Place for ' + habit.name} value={habit.placeId} inherited={resolver(data).goalPlace(habit.goalId)} onChange={(value) => setItemPlace('habit', habit.id, value)} />
+          <PlaceMultiSelect label={'Place for ' + habit.name} item={habit} inherited={resolver(data).goalPlaces(habit.goalId)} onChange={(values) => setItemPlace('habit', habit.id, values)} />
         </div>
       ) : null}
     </>
@@ -136,7 +136,7 @@ export function HabitsView() {
                   <th scope="row">
                     <span>{habit.name}</span>
                     <small>{habit.durationMinutes ?? 30} min · {preferredLabel(habit)}</small>
-                    <PlaceChip data={data} placeId={resolver(data).habitPlace(habit.id)} />
+                    <PlaceChips data={data} placeIds={resolver(data).habitPlaces(habit.id)} />
                   </th>
                   {week.map((d) => {
                     const due = habitDue(habit, d)

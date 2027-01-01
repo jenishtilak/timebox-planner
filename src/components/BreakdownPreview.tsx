@@ -1,6 +1,6 @@
 import { nextChildNumbers } from '../goalNumbers'
 import { GoalNumber } from './GoalNumber'
-import { PlaceChip, PlaceSelect } from './Places'
+import { PlaceMultiSelect, PlaceChips } from './Places'
 import { usePlanner } from '../PlannerContext'
 import { resolver } from '../places'
 import { useState } from 'react'
@@ -61,7 +61,7 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
             Based on {draft.parent.brief ? 'the goal brief and ' : ''}{draft.chatMessages} recent chat message{draft.chatMessages === 1 ? '' : 's'}.
           </p>
         ) : null}
-        {resolver(data).goalPlace(draft.parent.id) ? <p><PlaceChip data={data} placeId={resolver(data).goalPlace(draft.parent.id)} /></p> : null}
+        {resolver(data).goalPlace(draft.parent.id) ? <p><PlaceChips data={data} placeIds={resolver(data).goalPlaces(draft.parent.id)} /></p> : null}
         <ol className="breakdown-list">
           {items.map((item, index) => (
             <li key={item.key} className={item.include ? 'breakdown-item' : 'breakdown-item off'}>
@@ -73,8 +73,8 @@ export function BreakdownPreview({ draft, onCancel, onApply }: Props) {
                 <input className="breakdown-text" value={item.text} aria-label={'Sub-goal ' + (index + 1)} onChange={(event) => update(item.key, { text: event.target.value })} />
               </div>
               <div className="breakdown-row">
-                <PlaceChip data={data} placeId={resolver(data).valid(item.placeId) ?? resolver(data).goalPlace(draft.parent.id)} />
-                <PlaceSelect compact hideWhenEmpty label={'Place for sub-goal ' + (index + 1)} value={item.placeId} inherited={resolver(data).goalPlace(draft.parent.id)} onChange={(value) => update(item.key, { placeId: value || undefined })} />
+                <PlaceChips data={data} placeIds={resolver(data).validPlaces(item).length ? resolver(data).validPlaces(item) : resolver(data).goalPlaces(draft.parent.id)} />
+                <PlaceMultiSelect compact label={'Place for sub-goal ' + (index + 1)} item={item} inherited={resolver(data).goalPlaces(draft.parent.id)} onChange={(values) => update(item.key, { placeId: values[0], placeIds: values })} />
               </div>
               <div className="breakdown-row meta">
                 <label className="breakdown-hours">

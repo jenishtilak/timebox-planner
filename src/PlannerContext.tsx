@@ -6,7 +6,7 @@ import type { PeriodPrioritySlots as PlannerPeriodPrioritySlots } from './types'
 import { applyScheduledHabits, reconcileScheduledHabits } from './autoHabits'
 import type { PlannerData as TripPlannerData } from './types'
 import { goalPortable, habitPortable, tripOn } from './trips'
-import { dumpPlace, isAutoTravel, plainBlocks, resolver, withTravel, TRAVEL_CATEGORY, travelCategory } from './places'
+import { choosePlaceAt, emptyPlaces, dumpPlaces, migratePlaces, ownPlaces, placeFields, setPlaces, type MultiPlaceItem,isAutoTravel, plainBlocks, resolver, withTravel, TRAVEL_CATEGORY, travelCategory } from './places'
 import type { PlaceBook } from './types'
 import { CapacityLedger } from './capacity'
 import type { MonthCapacity } from './types'
@@ -91,8 +91,8 @@ type PlannerContextValue = {
   setNvidiaKey: (key: string) => void
   addGoal: (scope: GoalScope, text: string, parentId?: string, categoryId?: string) => void
   setGoalCategory: (scope: GoalScope, id: string, categoryId: string) => void
-  setItemPlace: (kind: GoalScope | 'habit', id: string, placeId: string) => void
-  savePlaces: (book: PlaceBook) => void
+  setItemPlace: (kind: GoalScope | 'habit', id: string, placeId: string | string[]) => void
+  savePlaces: (book: PlaceBook | ((current: PlaceBook) => PlaceBook)) => void
   updateTravelData: (update: (data: TripPlannerData) => TripPlannerData, undoLabel?: string) => void
   setGoalPriority: (scope: GoalScope, id: string, priority: GoalPriority) => void
   setGoalTargetMonth: (scope: GoalScope, id: string, targetMonth: string) => void
@@ -127,7 +127,7 @@ type PlannerContextValue = {
   applyHabitPlan: (items: HabitPlanItem[]) => void
   addDump: (text: string) => void
   updateDump: (id: string, text: string) => void
-  setDumpPlace: (id: string, placeId: string) => void
+  setDumpPlace: (id: string, placeId: string | string[]) => void
   toggleDump: (id: string) => void
   deleteDump: (id: string) => void
   changePeriodPriorities: (scope: PriorityScope, date: string, update: (slots: PlannerPeriodPrioritySlots) => PlannerPeriodPrioritySlots) => void
@@ -177,7 +177,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [data, date])
 
   const commit = useCallback((next: PlannerData, incoming = false) => {
-    const prepared = withTravel(incoming ? next : reconcileScheduledHabits(next, dataRef.current), dataRef.current)
+    const prepared = withTravel(migratePlaces(incoming ? next : reconcileScheduledHabits(next, dataRef.current)), dataRef.current)
     const synced = assignGoalNumbers(prepared, dataRef.current.goalNumbers)
     dataRef.current = synced
     setData(synced)
@@ -319,24 +319,21 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     )
   }, [mutateGoals])
 
-  const setItemPlace = useCallback((kind: GoalScope | 'habit', id: string, placeId: string) => {
-    const set = <T extends { id: string; placeId?: string }>(item: T): T => {
-      if (item.id !== id) return item
-      const next = { ...item }
-      if (placeId) next.placeId = placeId
-      else delete next.placeId
-      return next
-    }
+  const setItemPlace = useCallback((kind: GoalScope | 'habit', id: string, value: string | string[]) => {
+    const ids = Array.isArray(value) ? value : value ? [value] : []
+    const set = <T extends MultiPlaceItem & { id: string }>(item: T): T => item.id === id ? setPlaces(item, ids) : item
     if (kind === 'habit') {
       const current = dataRef.current
       let next: PlannerData = { ...current, habits: current.habits.map((h) => h.id === id ? { ...set(h), updatedAt: Date.now() } : h) }
-      // Upcoming unfinished habit boxes follow the habit; remove any old override.
+      // Upcoming unfinished habit boxes follow the habit unless their chosen place is still available.
+      const available = ids.length ? ids : resolver(next).habitPlaces(id)
       const days = { ...next.days }
       for (const [d, page] of Object.entries(days)) {
         if (d < todayKey()) continue
         if (page.blocks.some((b) => b.habitId === id && !b.done && b.placeId)) {
           days[d] = { ...page, blocks: page.blocks.map((b) => {
             if (b.habitId !== id || b.done || !b.placeId) return b
+            if (available.length > 1 && available.includes(b.placeId)) return b
             const copy = { ...b }
             delete copy.placeId
             return copy
@@ -350,8 +347,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     }
   }, [commit, mutateGoals])
 
-  const savePlaces = useCallback((book: PlaceBook) => {
+  const savePlaces = useCallback((input: PlaceBook | ((current: PlaceBook) => PlaceBook)) => {
     const current = dataRef.current
+    const book = typeof input === 'function' ? input(current.places ?? emptyPlaces()) : input
     const kept = new Set(book.items.map((p) => p.id))
     const removed = new Set((current.places?.items ?? []).filter((p) => !kept.has(p.id)).map((p) => p.id))
     const deleted = [...new Set([...(current.places?.deleted ?? []), ...(book.deleted ?? []), ...removed])]
@@ -367,8 +365,17 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       delete copy.placeId
       return copy
     }
-    const mapPages = <P extends { goals: GoalItem[] }>(pages: Record<string, P>): Record<string, P> =>
-      Object.fromEntries(Object.entries(pages).map(([k, p]) => [k, { ...p, goals: p.goals.map(clear) }]))
+    const clearMulti = <T extends MultiPlaceItem>(item: T): T => {
+      const ids = ownPlaces(item)
+      if (!ids.some((id) => removed.has(id))) return item
+      return setPlaces(item, ids.filter((id) => !removed.has(id)))
+    }
+    const mapPages = <P extends { goals: GoalItem[]; priorities?: PlannerPeriodPrioritySlots }>(pages: Record<string, P>): Record<string, P> =>
+      Object.fromEntries(Object.entries(pages).map(([k, p]) => [k, {
+        ...p,
+        goals: p.goals.map(clearMulti),
+        ...(p.priorities ? { priorities: p.priorities.map((priority) => priority ? clearMulti(priority) : priority) as PlannerPeriodPrioritySlots } : {}),
+      }]))
     let categories = current.categories
     if (book.items.length && !categories.some((c) => c.id === travelCategory(current))) {
       categories = [...categories, { id: TRAVEL_CATEGORY, name: 'Travel', color: 'ink' }]
@@ -380,9 +387,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         years: mapPages(current.years),
         months: mapPages(current.months),
         weeks: mapPages(current.weeks),
-        habits: current.habits.map(clear),
+        habits: current.habits.map(clearMulti),
         recurring: current.recurring.map(clear),
-        days: Object.fromEntries(Object.entries(current.days).map(([k, p]) => [k, { ...p, blocks: p.blocks.map(clear), dump: p.dump.map(clear) }])),
+        days: Object.fromEntries(Object.entries(current.days).map(([k, p]) => [k, { ...p, blocks: p.blocks.map(clear), dump: p.dump.map(clearMulti) }])),
       }
     }
     commit(next)
@@ -490,15 +497,15 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         ...(item.preferredTime ? { preferredTime: item.preferredTime } : {}),
         ...(item.weekdays ? { weekdays: item.weekdays } : {}),
         ...(item.goalId ? { goalId: item.goalId } : {}),
-        ...(item.placeId ? { placeId: item.placeId } : {}),
+        ...placeFields(ownPlaces(item)),
         updatedAt: Date.now(),
       }
       if (item.habitId) {
         const index = habits.findIndex((habit) => habit.id === item.habitId)
         if (index < 0) continue
-        const previousPlace = habits[index]!.placeId
-        const place = 'placeId' in item ? item.placeId : previousPlace
-        habits[index] = { ...base, ...(place ? { placeId: place } : {}) }
+        const previousPlaces = ownPlaces(habits[index]!)
+        const places = 'placeId' in item || 'placeIds' in item ? ownPlaces(item) : previousPlaces
+        habits[index] = setPlaces(base, places)
       } else {
         if (habits.some((habit) => habit.name.trim().toLowerCase() === base.name.toLowerCase())) continue
         habits.push(base)
@@ -546,17 +553,16 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     )
   }, [commit])
 
-  const setDumpPlace = useCallback((id: string, placeId: string) => {
+  const setDumpPlace = useCallback((id: string, value: string | string[]) => {
     const current = dataRef.current
     const date = dateRef.current
     const page = getDay(current, date)
     const item = page.dump.find((entry) => entry.id === id)
     if (!item) return
-    const updated = { ...item }
-    if (placeId) updated.placeId = placeId
-    else delete updated.placeId
-    const previous = dumpPlace(current, item)
-    const resolved = dumpPlace(current, updated)
+    const ids = Array.isArray(value) ? value : value ? [value] : []
+    const updated = setPlaces(item, ids)
+    const previous = dumpPlaces(current, item)
+    const resolvedPlaces = dumpPlaces(current, updated)
     const priorityIds = new Set(page.priorities.flatMap((p) => p?.dumpId === id ? [p.id] : []))
     commit(withDay(current, date, (d) => ({
       ...d,
@@ -564,8 +570,11 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       blocks: d.blocks.map((block) => {
         const linked = (block.sourceKind === 'dump' && block.sourceId === id) ||
           (block.sourceKind === 'priority' && !!block.sourceId && priorityIds.has(block.sourceId))
-        if (!linked || block.done || (block.placeId && block.placeId !== previous)) return block
+        if (!linked || block.done || (block.placeId && !previous.includes(block.placeId))) return block
         const copy = { ...block }
+        const resolved = block.placeId && resolvedPlaces.includes(block.placeId) && previous.length > 1
+          ? block.placeId
+          : choosePlaceAt(current, resolvedPlaces, date, block.startMinutes, block.durationMinutes)
         if (resolved) copy.placeId = resolved
         else delete copy.placeId
         return copy
@@ -738,7 +747,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     if (halfStart === null) return null
     const dumpId = payload.kind === 'dump' ? payload.id : page.priorities.find((p) => p?.id === payload.id)?.dumpId
     const sourceDump = page.dump.find((item) => item.id === dumpId)
-    const sourcePlace = sourceDump ? dumpPlace(current, sourceDump) : undefined
+    const sourcePlace = sourceDump ? choosePlaceAt(current, dumpPlaces(current, sourceDump), dateRef.current, halfStart, hourStart === null ? SLOT_MINUTES : 60) : undefined
     return addBlock({
       title: payload.text,
       ...(sourcePlace ? { placeId: sourcePlace } : {}),
@@ -991,14 +1000,19 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     let next = dataRef.current
     const parent = draft.parent
     let added = 0
-    const itemPlace = (item: BreakdownDraft['items'][number]) =>
-      resolver(next).valid(item.placeId) ?? resolver(next).goalPlace(parent.id) ?? parent.placeId
+    const itemPlaces = (item: BreakdownDraft['items'][number]) => {
+      const r = resolver(next)
+      const own = r.validPlaces(item)
+      if (own.length) return own
+      const inherited = r.goalPlaces(parent.id)
+      return inherited.length ? inherited : r.goalPlaces(parent.parentId).length ? r.goalPlaces(parent.parentId) : ownPlaces(parent).filter((id) => r.valid(id))
+    }
     const make = (item: BreakdownDraft['items'][number]): GoalItem => ({
       id: uid(),
       text: item.text.trim(),
       done: false,
       parentId: parent.id,
-      ...(itemPlace(item) ? { placeId: itemPlace(item) } : {}),
+      ...placeFields(itemPlaces(item)),
       ...(parent.categoryId ? { categoryId: parent.categoryId } : {}),
       ...(parent.priority && parent.priority !== 'medium' ? { priority: parent.priority } : {}),
       ...(item.estimatedHours > 0 ? { estimatedHours: item.estimatedHours } : {}),
@@ -1031,7 +1045,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       const fresh = items.filter((item) => !page.dump.some((entry) => entry.text.trim().toLowerCase() === item.text.trim().toLowerCase()))
       next = withDay(next, day, (dayPage) => ({
         ...dayPage,
-        dump: [...dayPage.dump, ...fresh.map((item) => ({ id: uid(), text: item.text.trim(), done: false, parentId: parent.id, ...(resolver(next).valid(item.placeId) ? { placeId: item.placeId } : {}) }))],
+        dump: [...dayPage.dump, ...fresh.map((item) => ({ id: uid(), text: item.text.trim(), done: false, parentId: parent.id, ...placeFields(resolver(next).validPlaces(item)) }))],
       }))
       added = fresh.length
     }
@@ -1215,7 +1229,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
               text: item.text.trim(),
               done: false,
               ...(item.parentId ? { parentId: item.parentId } : {}),
-              ...((item.placeId ?? resolver(next).goalPlace(item.goalId)) ? { placeId: item.placeId ?? resolver(next).goalPlace(item.goalId) } : {}),
+              ...placeFields(resolver(next).validPlaces(item).length ? resolver(next).validPlaces(item) : resolver(next).goalPlaces(item.parentId).length ? resolver(next).goalPlaces(item.parentId) : resolver(next).goalPlaces(item.goalId)),
               ...(item.categoryId ? { categoryId: item.categoryId } : {}),
               ...(item.priority !== 'medium' ? { priority: item.priority } : {}),
             },

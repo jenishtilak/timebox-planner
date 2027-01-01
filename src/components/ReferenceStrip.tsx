@@ -1,5 +1,5 @@
 import { GoalNumber } from './GoalNumber'
-import { PlaceChip } from './Places'
+import { PlaceChips } from './Places'
 import { resolver } from '../places'
 import { usePlanner } from '../PlannerContext'
 
@@ -14,13 +14,13 @@ export function ReferenceStrip() {
       {weekGoals.length > 0 ? (
         <button type="button" className="reference-group" onClick={() => setView('week')}>
           <span>This week</span>
-          <strong className="reference-goals">{weekGoals.map((goal, index) => <span key={goal.id} className="reference-goal">{index > 0 ? <span aria-hidden="true">· </span> : null}<GoalNumber id={goal.id} />{goal.text} <PlaceChip data={data} placeId={resolver(data).goalPlace(goal.id)} /></span>)}</strong>
+          <strong className="reference-goals">{weekGoals.map((goal, index) => <span key={goal.id} className="reference-goal">{index > 0 ? <span aria-hidden="true">· </span> : null}<GoalNumber id={goal.id} />{goal.text} <PlaceChips data={data} placeIds={resolver(data).goalPlaces(goal.id)} /></span>)}</strong>
         </button>
       ) : null}
       {monthGoals.length > 0 ? (
         <button type="button" className="reference-group" onClick={() => setView('month')}>
           <span>This month</span>
-          <strong className="reference-goals">{monthGoals.map((goal, index) => <span key={goal.id} className="reference-goal">{index > 0 ? <span aria-hidden="true">· </span> : null}<GoalNumber id={goal.id} />{goal.text} <PlaceChip data={data} placeId={resolver(data).goalPlace(goal.id)} /></span>)}</strong>
+          <strong className="reference-goals">{monthGoals.map((goal, index) => <span key={goal.id} className="reference-goal">{index > 0 ? <span aria-hidden="true">· </span> : null}<GoalNumber id={goal.id} />{goal.text} <PlaceChips data={data} placeIds={resolver(data).goalPlaces(goal.id)} /></span>)}</strong>
         </button>
       ) : null}
     </aside>

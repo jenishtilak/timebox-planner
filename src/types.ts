@@ -45,7 +45,10 @@ export type DumpItem = {
   createdAt?: number
   tripId?: string
   parentId?: string
+  /** Primary place, kept for compatibility with older versions. */
   placeId?: string
+  /** All places where this item can be done. Absent means inherit. */
+  placeIds?: string[]
   id: string
   text: string
   done: boolean
@@ -60,7 +63,10 @@ export type PriorityItem = {
 
 export type PeriodPriority = PriorityItem & {
   goalId?: string
+  /** Primary place, kept for compatibility with older versions. */
   placeId?: string
+  /** All places where this item can be done. Absent means inherit. */
+  placeIds?: string[]
 }
 
 export type PeriodPrioritySlots = [PeriodPriority | null, PeriodPriority | null, PeriodPriority | null]
@@ -167,7 +173,10 @@ export type GoalChatMessage = { role: 'user' | 'assistant'; text: string; at: st
 export type GoalItem = {
   createdAt?: number
   portable?: boolean
+  /** Primary place, kept for compatibility with older versions. */
   placeId?: string
+  /** All places where this item can be done. Absent means inherit. */
+  placeIds?: string[]
   id: string
   text: string
   done: boolean
@@ -216,7 +225,10 @@ export type WeeklyReview = {
 
 export type Habit = {
   portable?: boolean
+  /** Primary place, kept for compatibility with older versions. */
   placeId?: string
+  /** All places where this item can be done. Absent means inherit. */
+  placeIds?: string[]
   id: string
   name: string
   categoryId?: string

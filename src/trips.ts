@@ -1,6 +1,6 @@
 import { applyRecurring } from './follow'
 import { withDay } from './model'
-import { emptyPlaces, overlap, plainBlocks, resolver, syntheticPeriodPriority, TRAVEL_CATEGORY, travelCategory, withTravel } from './places'
+import { emptyPlaces, ownPlaces, overlap, plainBlocks, resolver, syntheticPeriodPriority, TRAVEL_CATEGORY, travelCategory, withTravel } from './places'
 import { addDays, getDay, parseDateKey, todayKey, uid } from './time'
 import type { PlannerData, TimeBlock, Trip, TripBook, TripItem, TripItemKind, TripPlan, TripPrep } from './types'
 
@@ -156,8 +156,8 @@ export function goalPortable(data: PlannerData, goalId: string | undefined, trip
   if (!goalId) return false
   const priority = syntheticPeriodPriority(data, goalId)
   if (priority) {
-    const place = resolver(data).valid(priority.placeId)
-    if (place && samePlace(data.places?.items.find((p) => p.id === place)?.name, trip.to)) return true
+    const priorityPlaces = resolver(data).validPlaces(priority)
+    if (priorityPlaces.some((place) => samePlace(data.places?.items.find((p) => p.id === place)?.name, trip.to))) return true
     if (priority.goalId && priority.goalId !== goalId) return goalPortable(data, priority.goalId, trip)
   }
   let id: string | undefined = goalId
@@ -171,10 +171,9 @@ export function goalPortable(data: PlannerData, goalId: string | undefined, trip
     if (trip.goalIds.includes(g.id)) return true
     id = g.parentId
   }
-  const place = resolver(data).goalPlace(goalId)
-  if (place) {
-    const name = data.places?.items.find((p) => p.id === place)?.name
-    return samePlace(name, trip.to)
+  const places = resolver(data).goalPlaces(goalId)
+  if (places.length) {
+    return places.some((place) => samePlace(data.places?.items.find((p) => p.id === place)?.name, trip.to))
   }
   const g = goals.find((x) => x.id === goalId)
   return !!g && PORTABLE_WORDS.test(g.text + ' ' + (g.brief ?? ''))
@@ -184,13 +183,11 @@ export function habitPortable(data: PlannerData, habitId: string, trip: Trip): b
   const h = data.habits.find((x) => x.id === habitId)
   if (!h) return false
   if (h.portable !== undefined) return h.portable
-  const place = resolver(data).habitPlace(h.id)
-  if (place) {
-    const name = data.places?.items.find((p) => p.id === place)?.name
-    if (samePlace(name, trip.to)) return true
-  }
-  if (!h.placeId && h.goalId && trip.goalIds.includes(h.goalId)) return true
-  if (h.placeId && !samePlace(data.places?.items.find((p) => p.id === h.placeId)?.name, trip.to)) {
+  const places = resolver(data).habitPlaces(h.id)
+  if (places.some((place) => samePlace(data.places?.items.find((p) => p.id === place)?.name, trip.to))) return true
+  const own = ownPlaces(h)
+  if (!own.length && h.goalId && trip.goalIds.includes(h.goalId)) return true
+  if (own.length && !own.some((place) => samePlace(data.places?.items.find((p) => p.id === place)?.name, trip.to))) {
     // A habit normally done at home can still travel if its own activity is portable.
     return PORTABLE_WORDS.test(h.name)
   }

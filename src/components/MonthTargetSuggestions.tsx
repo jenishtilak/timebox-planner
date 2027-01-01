@@ -1,6 +1,6 @@
 import { GoalNumber } from './GoalNumber'
 import { useAiSelection } from './PlannerMenu'
-import { PlaceChip } from './Places'
+import { PlaceChips } from './Places'
 import { resolver } from '../places'
 import { useState } from 'react'
 import { usePlanner } from '../PlannerContext'
@@ -44,7 +44,7 @@ export function MonthTargetSuggestions({ onTimebox }: { onTimebox?: (ids: string
                   />
                 ) : null}
                 <span className="setup-goal-text"><GoalNumber id={goal.id} />{goal.text}</span>
-<PlaceChip data={data} placeId={resolver(data).goalPlace(goal.id)} />
+<PlaceChips data={data} placeIds={resolver(data).goalPlaces(goal.id)} />
                 <span className={'priority-chip static priority-' + (goal.priority ?? 'medium')}>{goal.priority ?? 'medium'}</span>
                 <span className={overdue ? 'target-chip static overdue' : 'target-chip static'}>
                   {overdue ? 'Overdue · ' : 'Target: '}

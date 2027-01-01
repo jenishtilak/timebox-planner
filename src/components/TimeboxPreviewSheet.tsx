@@ -1,6 +1,6 @@
 import { nextChildNumbers } from '../goalNumbers'
 import { GoalNumber } from './GoalNumber'
-import { PlaceChip, PlaceSelect } from './Places'
+import { PlaceChip, PlaceMultiSelect, PlaceChips } from './Places'
 import { formatTravel, plainBlocks, resolver, travelLabel, travelTransitions, travelWarning } from '../places'
 import { nudgeBlock, proposalCapacityIssues, type TimeboxOptions, type TimeboxProposal } from '../aiTimebox'
 import { formatDayLabel, formatMinutes, formatWeekLabel, hoursFromMinutes } from '../time'
@@ -103,8 +103,8 @@ export function TimeboxPreviewSheet({ proposal, data, options, onChange, onBack,
                           <span className="preview-bar" style={{ background: colorOf(category?.color ?? 'sage') }} />
                           <span className="preview-subgoal-text">
                             <strong><GoalNumber code={previewNumbers[item.key]} preview />{item.text}</strong>
-                            <PlaceChip data={data} placeId={item.placeId ?? resolver(data).goalPlace(item.goalId)} />
-                            <PlaceSelect compact hideWhenEmpty label={'Place for ' + item.text} value={item.placeId} inherited={resolver(data).goalPlace(item.goalId)} onChange={(value) => onChange({ ...proposal, subGoals: proposal.subGoals.map((entry) => entry.key === item.key ? { ...entry, placeId: value || undefined } : entry) })} />
+                            <PlaceChips data={data} placeIds={resolver(data).validPlaces(item).length ? resolver(data).validPlaces(item) : resolver(data).goalPlaces(item.parentId).length ? resolver(data).goalPlaces(item.parentId) : resolver(data).goalPlaces(item.goalId)} />
+                            <PlaceMultiSelect compact label={'Place for ' + item.text} item={item} inherited={resolver(data).goalPlaces(item.parentId).length ? resolver(data).goalPlaces(item.parentId) : resolver(data).goalPlaces(item.goalId)} onChange={(values) => onChange({ ...proposal, subGoals: proposal.subGoals.map((entry) => entry.key === item.key ? { ...entry, placeId: values[0], placeIds: values } : entry) })} />
                             <small>
                               {item.hours}h{category ? ' · ' + category.name : ''}
                             </small>

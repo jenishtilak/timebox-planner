@@ -1,7 +1,7 @@
 import { numberedText } from '../goalNumbers'
 import { GoalNumber } from './GoalNumber'
 import { useAiSelection } from './PlannerMenu'
-import { PlaceChip, PlaceSelect } from './Places'
+import { PlaceMultiSelect, PlaceChips } from './Places'
 import { resolver } from '../places'
 import { Fragment, useState, type FormEvent } from 'react'
 import { haptic } from '../haptic'
@@ -238,7 +238,7 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                       </span>
                     ) : null
                   })()}
-                  {resolver(data).goalPlace(goal.id) ? <PlaceChip data={data} placeId={resolver(data).goalPlace(goal.id)} /> : null}
+                  {resolver(data).goalPlace(goal.id) ? <PlaceChips data={data} placeIds={resolver(data).goalPlaces(goal.id)} /> : null}
                   {goal.estimatedHours ? <span className="goal-hours">~{goal.estimatedHours}h estimated</span> : null}
                   {goalTime && goalTime.scheduled > 0 ? (
                     <span className="goal-hours">
@@ -290,13 +290,12 @@ export function GoalList({ scope, heading, lead, goals, parents, parentLabel, on
                     ))}
                   </select>
                 </label>
-                <PlaceSelect
+                <PlaceMultiSelect
                   compact
-                  hideWhenEmpty
                   label={'Place for ' + goal.text}
-                  value={goal.placeId}
-                  inherited={resolver(data).goalPlace(goal.parentId)}
-                  onChange={(value) => setItemPlace(scope, goal.id, value)}
+                  item={goal}
+                  inherited={resolver(data).goalPlaces(goal.parentId)}
+                  onChange={(values) => setItemPlace(scope, goal.id, values)}
                 />
                 {onChat ? (
                   <button type="button" className="text-btn goal-chat-open" onClick={() => onChat(goal)}>

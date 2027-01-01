@@ -1,0 +1,46 @@
+.multi-place, .place-control { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; min-width: 0; max-width: 100%; }
+.field.multi-place, .field.place-control { margin-bottom: 12px; }
+.multi-place-label { color: var(--muted); font-size: .8rem; }
+.multi-place-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.multi-place-chip {
+  display: inline-flex; align-items: center; gap: 2px; max-width: 100%;
+  padding: 2px 3px 2px 9px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, var(--card));
+  color: var(--ink); font-size: .8rem; overflow-wrap: anywhere;
+}
+.multi-place-chip.inherited { border-style: dashed; background: var(--card); }
+.multi-place-chip button {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 25px; height: 25px; min-height: 25px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--ink); font: inherit; font-size: 1rem; cursor: pointer;
+}
+.multi-place-chip button:hover { background: var(--accent-soft); }
+.multi-place-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; min-width: 0; max-width: 100%; }
+.multi-place .multi-place-select, .place-control-inner select {
+  box-sizing: border-box; width: auto; max-width: 100%; min-width: 0; min-height: 32px;
+  padding: 3px 26px 3px 9px; border: 1px solid var(--line); border-radius: 10px;
+  background-color: var(--card); color: var(--ink); font: inherit; font-size: .8rem;
+}
+.multi-place .multi-place-select:disabled { color: var(--muted); opacity: .85; }
+.multi-place-reset { color: var(--muted); font-size: .76rem; }
+.place-control-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.field.place-control .place-control-inner { flex: 1 1 100%; }
+.place-option {
+  min-height: 30px; max-width: 100%; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit;
+  font-size: .8rem; cursor: pointer; overflow-wrap: anywhere;
+}
+.place-option.selected { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.multi-place button:focus-visible, .place-option:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.inline-add-place input {
+  box-sizing: border-box; max-width: 100%; min-height: 32px; padding: 3px 8px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit;
+}
+.habit-grid th > .place-location + .place-location { margin-top: 3px; }
+.dump-place .multi-place, .capture-grid .dump-place .goal-link.multi-place,
+.preview-subgoal-text > .goal-link.multi-place { display: flex; flex-wrap: wrap; width: auto; }
+.capture-grid .dump-place select.multi-place-select { width: auto; }
+@media (max-width: 600px) {
+  .multi-place { gap: 4px 6px; }
+  .multi-place-chip button { width: 28px; height: 28px; }
+}

@@ -3,7 +3,7 @@ import { suggestHabitPlan, type HabitPlanItem } from '../aiHabitPlan'
 import { resolver } from '../places'
 import { usePlanner } from '../PlannerContext'
 import { HabitLinks, HabitScheduleFields, scheduleSummary } from './HabitScheduleFields'
-import { PlaceChip, PlaceSelect } from './Places'
+import { PlaceMultiSelect, PlaceChips } from './Places'
 
 export function HabitPlanSheet({ items: initial, onClose }: { items: HabitPlanItem[]; onClose: () => void }) {
   const { data, date, nvidiaKey, applyHabitPlan } = usePlanner()
@@ -49,18 +49,17 @@ export function HabitPlanSheet({ items: initial, onClose }: { items: HabitPlanIt
                   <input type="checkbox" checked={item.include} aria-label={'Include habit ' + (item.name || index + 1)} onChange={() => update(item.key, { include: !item.include })} />
                   <span className="habit-badge">{item.habitId ? 'Change existing habit' : 'New habit'}</span>
                 </label>
-                {existing ? <p className="fine-print">Now: {existing.name} · {scheduleSummary(existing)} <PlaceChip data={data} placeId={resolver(data).habitPlace(existing.id)} /></p> : null}
-                <PlaceChip data={data} placeId={item.placeId ?? resolver(data).goalPlace(item.goalId)} />
+                {existing ? <p className="fine-print">Now: {existing.name} · {scheduleSummary(existing)} <PlaceChips data={data} placeIds={resolver(data).habitPlaces(existing.id)} /></p> : null}
+                <PlaceChips data={data} placeIds={resolver(data).validPlaces(item).length ? resolver(data).validPlaces(item) : resolver(data).goalPlaces(item.goalId)} />
                 <label className="field">
                   <span>Name</span>
                   <input aria-label={'Proposed habit ' + (index + 1) + ' name'} value={item.name} maxLength={80} onChange={(e) => update(item.key, { name: e.target.value })} />
                 </label>
-                <PlaceSelect
+                <PlaceMultiSelect
                   label={'Proposed habit ' + (index + 1) + ' place'}
-                  value={item.placeId}
-                  inherited={resolver(data).goalPlace(item.goalId)}
-                  hideWhenEmpty
-                  onChange={(value) => update(item.key, { placeId: value || undefined })}
+                  item={item}
+                  inherited={resolver(data).goalPlaces(item.goalId)}
+                  onChange={(values) => update(item.key, { placeId: values[0], placeIds: values })}
                 />
                 <HabitLinks value={item} label={'Proposed habit ' + (index + 1)} onChange={(patch) => update(item.key, patch)} />
                 <HabitScheduleFields value={item} label={'Proposed habit ' + (index + 1)} onChange={(patch) => update(item.key, patch)} />

@@ -1,6 +1,6 @@
 import { GoalNumber } from './GoalNumber'
-import { PlaceChip } from './Places'
-import { dumpPlace } from '../places'
+import { PlaceChips } from './Places'
+import { dumpPlaces } from '../places'
 import { useState, type PointerEvent } from 'react'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
@@ -73,8 +73,8 @@ export function Priorities({ dropSlot, onDragStart, onNotice }: Props) {
                 )}
                 {(() => {
                   const source = priority.dumpId ? day.dump.find((item) => item.id === priority.dumpId) : undefined
-                  const place = source ? dumpPlace(data, source) : undefined
-                  return place ? <div className="priority-place"><PlaceChip data={data} placeId={place} /></div> : null
+                  const places = source ? dumpPlaces(data, source) : []
+                  return places.length ? <div className="priority-place"><PlaceChips data={data} placeIds={places} /></div> : null
                 })()}
                 <div className="item-actions compact">
                   <button

@@ -126,6 +126,89 @@ export function syntheticPeriodPriority(data: PlannerData, id?: string) {
   return page?.priorities?.find((p) => p?.id === itemId) ?? undefined
 }
 
+export type MultiPlaceItem = { placeId?: string; placeIds?: string[] }
+
+export function placeFields(ids: readonly (string | undefined)[]): MultiPlaceItem {
+  const unique = [...new Set(ids.filter((id): id is string => typeof id === 'string' && !!id))]
+  return unique.length ? { placeId: unique[0], placeIds: unique } : {}
+}
+
+/** Reads migrated places and legacy single-place data. */
+export function ownPlaces(item?: MultiPlaceItem | null): string[] {
+  if (!item) return []
+  const legacy = typeof item.placeId === 'string' && item.placeId ? item.placeId : undefined
+  if (Array.isArray(item.placeIds)) {
+    const ids = [...new Set(item.placeIds.filter((id): id is string => typeof id === 'string' && !!id))]
+    if (ids.length) {
+      // An older client may have changed only the primary place.
+      if (legacy && legacy !== ids[0]) return [legacy]
+      return ids
+    }
+  }
+  return legacy ? [legacy] : []
+}
+
+export function setPlaces<T extends MultiPlaceItem>(item: T, ids: readonly (string | undefined)[]): T {
+  const next = { ...item }
+  delete next.placeId
+  delete next.placeIds
+  return Object.assign(next, placeFields(ids))
+}
+
+/** Migrate single-place goals, brain dump items, habits and period priorities. */
+export function migratePlaces(data: PlannerData): PlannerData {
+  function item<T extends MultiPlaceItem>(value: T): T {
+    const ids = ownPlaces(value)
+    if (!ids.length) {
+      if (value.placeIds !== undefined) return setPlaces(value, [])
+      return value
+    }
+    if (value.placeId === ids[0] && Array.isArray(value.placeIds) && value.placeIds.length === ids.length &&
+        value.placeIds.every((id, i) => id === ids[i])) return value
+    return setPlaces(value, ids)
+  }
+  function list<T extends MultiPlaceItem>(values: T[]): T[] {
+    let changed = false
+    const next = values.map((v) => {
+      const n = v ? item(v) : v
+      if (n !== v) changed = true
+      return n
+    })
+    return changed ? next : values
+  }
+  function pages<P extends { goals?: GoalItem[]; dump?: DumpItem[]; priorities?: unknown }>(source: Record<string, P>, kind: 'period' | 'day'): Record<string, P> {
+    let next = source
+    for (const [key, page] of Object.entries(source)) {
+      const copy: P = { ...page }
+      let changed = false
+      if (kind === 'period' && page.goals) {
+        const goals = list(page.goals)
+        if (goals !== page.goals) { copy.goals = goals; changed = true }
+        if (Array.isArray(page.priorities)) {
+          const priorities = list(page.priorities as MultiPlaceItem[])
+          if (priorities !== page.priorities) { copy.priorities = priorities; changed = true }
+        }
+      }
+      if (kind === 'day' && page.dump) {
+        const dump = list(page.dump)
+        if (dump !== page.dump) { copy.dump = dump; changed = true }
+      }
+      if (changed) {
+        if (next === source) next = { ...source }
+        next[key] = copy
+      }
+    }
+    return next
+  }
+  const years = pages(data.years, 'period')
+  const months = pages(data.months, 'period')
+  const weeks = pages(data.weeks, 'period')
+  const days = pages(data.days, 'day')
+  const habits = list(data.habits)
+  if (years === data.years && months === data.months && weeks === data.weeks && days === data.days && habits === data.habits) return data
+  return { ...data, years, months, weeks, days, habits }
+}
+
 export function makeResolver(data: PlannerData) {
   const goals = new Map<string, GoalItem>()
   const habits = new Map<string, Habit>()
@@ -137,37 +220,116 @@ export function makeResolver(data: PlannerData) {
     for (const h of data.habits) habits.set(h.id, h)
   }
   const valid = (id?: string) => id && known.has(id) ? id : undefined
-  const goalPlace = (id?: string): string | undefined => {
+  const validPlaces = (item?: MultiPlaceItem | null): string[] => known.size ? ownPlaces(item).filter((id) => known.has(id)) : []
+  const goalPlaces = (id?: string): string[] => {
     if (known.size && id?.startsWith('priority:') && !goals.has(id)) {
       const priority = syntheticPeriodPriority(data, id)
-      if (priority) return valid(priority.placeId) ?? goalPlace(priority.goalId)
+      if (priority) {
+        const own = validPlaces(priority)
+        return own.length ? own : goalPlaces(priority.goalId)
+      }
     }
     const seen = new Set<string>()
     let cur = id
     while (cur && !seen.has(cur)) {
       seen.add(cur)
       const g = goals.get(cur)
-      if (!g) return undefined
-      const p = valid(g.placeId)
-      if (p) return p
+      if (!g) return []
+      const p = validPlaces(g)
+      if (p.length) return p
       cur = g.parentId
     }
-    return undefined
+    return []
   }
-  const habitPlace = (id?: string): string | undefined => {
+  const habitPlaces = (id?: string): string[] => {
     const h = id ? habits.get(id) : undefined
-    return h ? valid(h.placeId) ?? goalPlace(h.goalId) : undefined
+    if (!h) return []
+    const own = validPlaces(h)
+    return own.length ? own : goalPlaces(h.goalId)
   }
-  const blockPlace = (b: PlaceBlock): string | undefined => {
-    if (!known.size || b.travel || b.portable) return undefined
-    return valid(b.placeId) ?? (b.habitId ? habitPlace(b.habitId) : goalPlace(b.goalId))
+  const goalPlace = (id?: string): string | undefined => goalPlaces(id)[0]
+  const habitPlace = (id?: string): string | undefined => habitPlaces(id)[0]
+  const blockPlaces = (b: PlaceBlock): string[] => {
+    if (!known.size || b.travel || b.portable) return []
+    const explicit = valid(b.placeId)
+    if (explicit) return [explicit]
+    return b.habitId ? habitPlaces(b.habitId) : goalPlaces(b.goalId)
   }
-  return { goalPlace, habitPlace, blockPlace, valid }
+  const blockPlace = (b: PlaceBlock): string | undefined => blockPlaces(b)[0]
+  return { goalPlace, habitPlace, blockPlace, goalPlaces, habitPlaces, blockPlaces, validPlaces, valid }
+}
+
+export function dumpPlaces(data: PlannerData, item: DumpItem): string[] {
+  const places = resolver(data)
+  const own = places.validPlaces(item)
+  return own.length ? own : places.goalPlaces(item.parentId)
 }
 
 export function dumpPlace(data: PlannerData, item: DumpItem): string | undefined {
-  const places = resolver(data)
-  return places.valid(item.placeId) ?? places.goalPlace(item.parentId)
+  return dumpPlaces(data, item)[0]
+}
+
+/**
+ * Give every time box a single physical place. Explicit box places win.
+ * An unassigned box linked to several places uses the choice needing the least travel.
+ */
+export function dayPlacesMap<T extends PlaceBlock>(data: PlannerData, blocks: T[]): Map<T, string | undefined> {
+  const r = resolver(data)
+  const result = new Map<T, string | undefined>()
+  const base = plainBlocks(blocks).slice().sort((a, b) => a.startMinutes - b.startMinutes || a.durationMinutes - b.durationMinutes)
+  let previous: string | undefined
+  for (let i = 0; i < base.length; i++) {
+    const b = base[i]!
+    if (b.travel) {
+      previous = b.travel.to
+      result.set(b, undefined)
+      continue
+    }
+    const options = r.blockPlaces(b)
+    let chosen = options[0]
+    if (options.length > 1) {
+      let after: string | undefined
+      for (let j = i + 1; j < base.length; j++) {
+        const n = base[j]!
+        if (n.travel) { after = n.travel.from || n.travel.to; break }
+        const next = r.blockPlaces(n)
+        if (next.length) {
+          after = next.find((id) => options.includes(id)) ?? next[0]
+          break
+        }
+      }
+      let best = Infinity
+      for (const option of options) {
+        const cost = (previous ? travelMinutes(data, previous, option) : 0) + (after ? travelMinutes(data, option, after) : 0)
+        if (cost < best) { best = cost; chosen = option }
+      }
+    }
+    result.set(b, chosen)
+    if (chosen) previous = chosen
+  }
+  return result
+}
+
+export function choosePlaceAt(data: PlannerData, options: string[], date: string, startMinutes: number, durationMinutes = 30): string | undefined {
+  if (options.length <= 1) return options[0]
+  const r = resolver(data)
+  const blocks = plainBlocks(data.days[date]?.blocks ?? []).slice().sort((a, b) => a.startMinutes - b.startMinutes)
+  const map = dayPlacesMap(data, blocks)
+  let before: string | undefined
+  let after: string | undefined
+  for (const b of blocks) {
+    const p = b.travel ? b.travel.to : map.get(b) ?? r.blockPlace(b)
+    if (!p) continue
+    if (b.startMinutes + b.durationMinutes <= startMinutes) before = p
+    else if (b.startMinutes >= startMinutes + durationMinutes && !after) after = b.travel ? b.travel.from : p
+  }
+  let best = Infinity
+  let chosen = options[0]
+  for (const id of options) {
+    const cost = (before ? travelMinutes(data, before, id) : 0) + (after ? travelMinutes(data, id, after) : 0)
+    if (cost < best) { best = cost; chosen = id }
+  }
+  return chosen
 }
 
 const resolvers = new WeakMap<PlannerData, ReturnType<typeof makeResolver>>()
@@ -194,7 +356,8 @@ export type TravelTransition = {
 /** Only the own/inherited place is needed; the caller may preprocess blocks into explicit places. */
 export function travelTransitions(data: PlannerData, blocks: PlaceBlock[], resolved?: (b: PlaceBlock) => string | undefined): TravelTransition[] {
   if (!data.places?.items.length) return []
-  const resolve = resolved ?? resolver(data).blockPlace
+  const dayMap = resolved ? null : dayPlacesMap(data, blocks)
+  const resolve = resolved ?? ((b: PlaceBlock) => dayMap?.get(b))
   const base = plainBlocks(blocks).slice().sort((a, b) => a.startMinutes - b.startMinutes || a.durationMinutes - b.durationMinutes)
   const out: TravelTransition[] = []
   let previous: { block: PlaceBlock; place: string } | null = null
@@ -312,9 +475,10 @@ export function overlap(a: { startMinutes: number; durationMinutes: number }, b:
  */
 export function travelDay(data: PlannerData, blocks: PlaceBlock[]) {
   const r = resolver(data)
+  const dayMap = dayPlacesMap(data, blocks)
   const base: Array<PlaceBlock & { resolved?: string }> = blocks
     .filter((b) => !isAutoTravel(b))
-    .map((b) => ({ ...b, resolved: r.blockPlace(b) }))
+    .map((b) => ({ ...b, resolved: dayMap.get(b) ?? r.blockPlace(b) }))
   const explicit = new Map<string, number>()
   for (const route of data.places?.routes ?? []) explicit.set(pairKey(route.from, route.to), route.minutes)
   const fallback = data.places?.defaultMinutes ?? DEFAULT_TRAVEL_MINUTES

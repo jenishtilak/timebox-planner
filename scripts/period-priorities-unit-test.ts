@@ -53,9 +53,13 @@ assert.deepEqual(getPeriodPriorities(data, 'month', '2027-02-01'), [null, null, 
 assert.equal(periodPriorityPlace(data, weekly[0]!), 'office')
 assert.equal(periodPriorityPlace(data, monthly[0]!), 'home')
 
+const migratePriority = (slots: PeriodPrioritySlots): PeriodPrioritySlots =>
+  slots.map((p) => p?.placeId ? { ...p, placeIds: [p.placeId] } : p) as PeriodPrioritySlots
+const savedWeekly = migratePriority(weekly)
+const savedMonthly = migratePriority(monthly)
 const saved = sanitizePlanner(JSON.parse(JSON.stringify(data)))!
-assert.deepEqual(getPeriodPriorities(saved, 'week', '2027-01-03'), weekly)
-assert.deepEqual(getPeriodPriorities(saved, 'month', '2027-01-31'), monthly)
+assert.deepEqual(getPeriodPriorities(saved, 'week', '2027-01-03'), savedWeekly)
+assert.deepEqual(getPeriodPriorities(saved, 'month', '2027-01-31'), savedMonthly)
 
 const payloads = payloadsFromData(data)
 assert('week:2026-12-28' in payloads && 'month:2027-01' in payloads)
@@ -63,13 +67,13 @@ const base = defaultData()
 const stamps = stampLocalChanges(base, data, {}, 100)
 assert(stamps['week:2026-12-28'] && stamps['month:2027-01'])
 const restored = plannerFromRecords(recordsFromData(data, stamps, 100), '').data
-assert.deepEqual(getPeriodPriorities(restored, 'week', '2027-01-01'), weekly)
-assert.deepEqual(getPeriodPriorities(restored, 'month', '2027-01-01'), monthly)
+assert.deepEqual(getPeriodPriorities(restored, 'week', '2027-01-01'), savedWeekly)
+assert.deepEqual(getPeriodPriorities(restored, 'month', '2027-01-01'), savedMonthly)
 
 const local = setPeriodPriorities(defaultData(), 'week', '2027-01-01', [null, null, null])
 const merged = mergePlanners(local, data, new Set(Object.keys(payloads)))
-assert.deepEqual(getPeriodPriorities(merged, 'week', '2027-01-01'), weekly)
-assert.deepEqual(getPeriodPriorities(merged, 'month', '2027-01-01'), monthly)
+assert.deepEqual(getPeriodPriorities(merged, 'week', '2027-01-01'), savedWeekly)
+assert.deepEqual(getPeriodPriorities(merged, 'month', '2027-01-01'), savedMonthly)
 
 const cleared = setPeriodPriorities(data, 'week', '2027-01-01', [null, null, null])
 assert.deepEqual(getPeriodPriorities(sanitizePlanner(cleared)!, 'week', '2027-01-01'), [null, null, null])

@@ -1,4 +1,4 @@
-import { resolver } from './places'
+import { ownPlaces, placeFields, resolver, type MultiPlaceItem } from './places'
 import { addDays, getMonth, getWeek, monthKey, parseDateKey, uid, weekStartKey } from './time'
 import type { PeriodPriority, PeriodPrioritySlots, PlannerData } from './types'
 
@@ -35,7 +35,7 @@ export function sanitizePeriodPriorities(value: unknown): PeriodPrioritySlots {
       text,
       done: row.done === true,
       ...(typeof row.goalId === 'string' && row.goalId ? { goalId: row.goalId } : {}),
-      ...(typeof row.placeId === 'string' && row.placeId ? { placeId: row.placeId } : {}),
+      ...placeFields(ownPlaces(row as MultiPlaceItem)),
     }
   }) as PeriodPrioritySlots
 }
@@ -58,9 +58,14 @@ export function setPeriodPriorities(data: PlannerData, scope: PriorityScope, dat
   return { ...data, months: { ...data.months, [key]: { ...getMonth(data, key), priorities } } }
 }
 
-export function periodPriorityPlace(data: PlannerData, priority: PeriodPriority): string | undefined {
+export function periodPriorityPlaces(data: PlannerData, priority: PeriodPriority): string[] {
   const places = resolver(data)
-  return places.valid(priority.placeId) ?? places.goalPlace(priority.goalId)
+  const own = places.validPlaces(priority)
+  return own.length ? own : places.goalPlaces(priority.goalId)
+}
+
+export function periodPriorityPlace(data: PlannerData, priority: PeriodPriority): string | undefined {
+  return periodPriorityPlaces(data, priority)[0]
 }
 
 export function mergePeriodPriorities(local?: PeriodPrioritySlots, remote?: PeriodPrioritySlots): PeriodPrioritySlots | undefined {

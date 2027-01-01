@@ -7,6 +7,7 @@ export type BreakScope = 'year' | 'month' | 'week'
 
 export type SubGoalDraft = {
   placeId?: string
+  placeIds?: string[]
   key: string
   text: string
   estimatedHours: number

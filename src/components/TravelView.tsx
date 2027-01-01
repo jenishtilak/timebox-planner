@@ -414,8 +414,10 @@ export function QuickTravel({ blockId, onClose }: { blockId: string; onClose: ()
   const blockPlace = block?.travel
     ? data.places?.items.find((p) => p.id === block.travel?.to)?.name
     : data.places?.items.find((p) => p.id === block?.placeId)?.name
-  const goalPlace = block?.goalId ? goalsPlace(data, block.goalId) : undefined
-  const habitPlace = block?.habitId ? data.places?.items.find((p) => p.id === data.habits.find((h) => h.id === block.habitId)?.placeId)?.name : undefined
+  const resolvedPlace = block && !block.travel ? blockPlaceOnDay(data, block, date) : undefined
+  const resolvedName = data.places?.items.find((p) => p.id === resolvedPlace)?.name
+  const goalPlace = resolvedName || (block?.goalId ? goalsPlace(data, block.goalId) : undefined)
+  const habitPlace = !block?.placeId && block?.habitId ? resolvedName : undefined
   const initialFrom = blockPlace || habitPlace || goalPlace || trip?.to || data.places?.items[0]?.name || ''
   const initialTo = trip ? (initialFrom === trip.to && date === trip.endDate ? trip.from : trip.to) : ''
   const [from, setFrom] = useState(initialFrom)
@@ -479,4 +481,5 @@ function goalsPlace(data: import('../types').PlannerData, id: string): string | 
 }
 
 import { resolver, travelMinutes } from '../places'
+import { blockPlaceOnDay } from './Places'
 import { addQuickTravel } from '../trips'
