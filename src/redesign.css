@@ -237,7 +237,7 @@ h2 { font-weight: 700; font-size: 1.2rem; }
 .goal-item {
   background: var(--paper-2);
   border: 1px solid var(--rule);
-  transition: border-color var(--ease), box-shadow var(--ease), transform var(--ease);
+  transition: border-color var(--ease), box-shadow var(--ease);
 }
 
 .priority-num {

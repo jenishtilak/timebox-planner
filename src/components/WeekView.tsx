@@ -1,6 +1,7 @@
-import { useEffect, useState, type DragEvent } from 'react'
+import { useMemo, useState, type DragEvent } from 'react'
 import { usePlanner } from '../PlannerContext'
-import { formatDayLabel, formatMinutes, nowMinutes } from '../time'
+import { useMinuteClock } from '../sharedClock'
+import { formatDayLabel, formatMinutes, nowMinutes, todayKey } from '../time'
 import type { GoalItem } from '../types'
 import { buildWeekGrid, buildWeekHabitMatrix, type WeekDayColumn } from '../weekGrid'
 import { PriorityQueue } from './PriorityQueue'
@@ -13,20 +14,26 @@ type Props = {
   onOpenBlock?: (date: string, id: string) => void
 }
 
+function WeekNowLine() {
+  const now = useMinuteClock()
+  const nowMin = nowMinutes(now)
+  return (
+    <div className="week-now-line" aria-label={'Current time ' + formatMinutes(nowMin)}>
+      <span className="now-dot" aria-hidden="true" />
+      <span className="week-now-rule" aria-hidden="true" />
+      <span className="week-now-time">{formatMinutes(nowMin)}</span>
+    </div>
+  )
+}
+
 export function WeekView({ onOpenBlock }: Props) {
   const { data, date, openDay, moveBlockToDay, toggleHabit , toggleBlockOnDate } = usePlanner()
-  const [clock, setClock] = useState(() => new Date())
   const [dragOverDate, setDragOverDate] = useState<string | null>(null)
   const [dragging, setDragging] = useState<{ fromDate: string; blockId: string } | null>(null)
+  const today = todayKey()
 
-  useEffect(() => {
-    const id = window.setInterval(() => setClock(new Date()), 60000)
-    return () => window.clearInterval(id)
-  }, [])
-
-  const columns = buildWeekGrid(data, date, clock)
-  const habits = buildWeekHabitMatrix(data, date)
-  const nowMin = nowMinutes(clock)
+  const columns = useMemo(() => buildWeekGrid(data, date, new Date()), [data, date, today])
+  const habits = useMemo(() => buildWeekHabitMatrix(data, date), [data, date])
 
   const handleDragStart = (e: DragEvent, fromDate: string, blockId: string) => {
     setDragging({ fromDate, blockId })
@@ -59,13 +66,7 @@ export function WeekView({ onOpenBlock }: Props) {
       </div>
       {col.skipLabel ? <span className="week-col-badge is-skip">{col.skipLabel}</span> : null}
       {col.tripTitle ? <span className="week-col-badge is-trip">✈ {col.tripTitle}</span> : null}
-      {col.isToday ? (
-        <div className="week-now-line" aria-label={'Current time ' + formatMinutes(nowMin)}>
-          <span className="now-dot" aria-hidden="true" />
-          <span className="week-now-rule" aria-hidden="true" />
-          <span className="week-now-time">{formatMinutes(nowMin)}</span>
-        </div>
-      ) : null}
+      {col.isToday ? <WeekNowLine /> : null}
       <div
         className="week-col-blocks"
         onClick={(e) => {

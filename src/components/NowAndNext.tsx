@@ -10,6 +10,7 @@ import {
   type FocusTimerState,
 } from '../focusTimer'
 import { usePlanner } from '../PlannerContext'
+import { useMinuteClock } from '../sharedClock'
 import { formatMinutes, getDay, isSameDay, nowMinutes } from '../time'
 import { BlockGoalNumber } from './GoalNumber'
 
@@ -24,15 +25,24 @@ function formatLeft(minutes: number): string {
 
 export function NowAndNext({ onOpenBlock }: { onOpenBlock: (id: string) => void }) {
   const { data, date, toggleBlockOnDate } = usePlanner()
-  const [now, setNow] = useState(() => new Date())
+  const minuteNow = useMinuteClock()
   const [timer, setTimer] = useState<FocusTimerState | null>(() => loadFocusTimer())
+  const [tickNow, setTickNow] = useState<Date | null>(null)
+  const timerRunning = !!(timer && timer.pausedRemainingMs === null)
 
-  // Tick every second when timer is active, otherwise every 30s
+  // Tick every second ONLY while a focus timer is actively counting down;
+  // at rest, share the app-wide minute clock to avoid out-of-phase repaints.
   useEffect(() => {
-    const ms = timer && timer.pausedRemainingMs === null ? 1000 : 30000
-    const id = window.setInterval(() => setNow(new Date()), ms)
+    if (!timerRunning) {
+      setTickNow(null)
+      return
+    }
+    setTickNow(new Date())
+    const id = window.setInterval(() => setTickNow(new Date()), 1000)
     return () => window.clearInterval(id)
-  }, [timer])
+  }, [timerRunning])
+
+  const now = timerRunning && tickNow ? tickNow : minuteNow
 
   // Sync timer to localStorage
   useEffect(() => {
@@ -88,7 +98,7 @@ export function NowAndNext({ onOpenBlock }: { onOpenBlock: (id: string) => void 
   const handleStart = (block: typeof current) => {
     if (!block) return
     const fresh = startFocusTimer(block, date, Date.now())
-    setNow(new Date())
+    setTickNow(new Date())
     setTimer(fresh)
   }
 

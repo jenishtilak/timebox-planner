@@ -3,6 +3,14 @@ import { registerSW } from 'virtual:pwa-register'
 const RELOAD_GUARD_KEY = 'timebox-planner-last-reload'
 const RELOAD_COOLDOWN_MS = 15_000
 const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000
+const VISIBILITY_CHECK_THROTTLE_MS = 15_000
+
+let manualCheckHandler: (() => Promise<'updated' | 'current' | 'unavailable'>) | null = null
+
+export async function checkForAppUpdate(): Promise<'updated' | 'current' | 'unavailable'> {
+  if (!manualCheckHandler) return 'unavailable'
+  return manualCheckHandler()
+}
 
 function canSafelyReload(): boolean {
   try {
@@ -69,18 +77,33 @@ export function startAppUpdates() {
   }
 
   let lastCheck = 0
-  const check = (force = false) => {
+  const check = (force = false, minGapMs = UPDATE_CHECK_INTERVAL_MS) => {
     if (!registration) return
     if (registration.waiting && container.controller) {
       showUpdate()
       return
     }
     const now = Date.now()
-    if (!force && now - lastCheck < UPDATE_CHECK_INTERVAL_MS) return
+    if (!force && now - lastCheck < minGapMs) return
     lastCheck = now
     void registration.update().catch(() => {
       // Offline or temporarily unavailable; retry on the next check.
     })
+  }
+
+  manualCheckHandler = async () => {
+    if (!registration) return 'unavailable'
+    try {
+      await registration.update()
+      if (registration.waiting && container.controller) {
+        dismissed = false
+        showUpdate()
+        return 'updated'
+      }
+      return 'current'
+    } catch {
+      return 'unavailable'
+    }
   }
 
   registerSW({
@@ -95,7 +118,7 @@ export function startAppUpdates() {
       }
       lastCheck = Date.now()
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') check()
+        if (document.visibilityState === 'visible') check(false, VISIBILITY_CHECK_THROTTLE_MS)
       })
       window.addEventListener('online', () => check(true))
       window.setInterval(() => check(), UPDATE_CHECK_INTERVAL_MS)

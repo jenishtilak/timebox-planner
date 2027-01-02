@@ -1,6 +1,7 @@
 import '../v28.css'
 import { UnplannedControls } from './GoalHealth'
 import type { ReactNode } from 'react'
+import { CLIENT_VERSION } from '../clientGuard'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import {
@@ -106,7 +107,7 @@ export function Header({ onOpenSettings, addButton, planningActions, notificatio
             </svg>
           </span>
           <div>
-            <p className="brand-kicker">{KICKER[view]}</p>
+            <p className="brand-kicker">{KICKER[view]} · v{CLIENT_VERSION}</p>
             <h1>Timebox</h1>
           </div>
         </div>

@@ -45,7 +45,7 @@ export function buildWeekGrid(data: PlannerData, anchorDate: string, now = new D
     const stats = blockedHours(data, [date], now)
     const skip = skipDayInfo(data, date)
     const trip = tripOn(data, date)
-    const sorted = [...(day?.blocks ?? [])].sort((a, b) => a.startMinutes - b.startMinutes)
+    const sorted = [...(day?.blocks ?? [])].sort((a, b) => a.startMinutes - b.startMinutes || a.durationMinutes - b.durationMinutes || a.id.localeCompare(b.id))
     const blocks: WeekBlockItem[] = sorted.map((block) => {
       const gId = blockGoalId(data, block, date)
       const color = resolveCategoryColor(data, {

@@ -6,6 +6,8 @@ import { SkipDaysSettings } from './SkipDays'
 import { PlacesSettings } from './Places'
 import { CapacityEditor } from './CapacityEditor'
 import { useRef, useState, type ChangeEvent } from 'react'
+import { checkForAppUpdate } from '../appUpdates'
+import { CLIENT_VERSION } from '../clientGuard'
 import { usePlanner } from '../PlannerContext'
 import { requestReminderPermission } from '../reminders'
 import { downloadBackup } from '../storage'
@@ -303,6 +305,21 @@ export function SettingsSheet({ onClose, onNotice }: Props) {
         {importError ? <p className="error-text">{importError}</p> : null}
         <RecoverySettings />
         <OrphanLinks />
+        <div className="sheet-actions" style={{ justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+          <span className="fine-print">App version: <strong>v{CLIENT_VERSION}</strong></span>
+          <button
+            type="button"
+            className="text-btn"
+            onClick={async (e) => {
+              const btn = e.currentTarget
+              btn.textContent = 'Checking…'
+              const res = await checkForAppUpdate()
+              btn.textContent = res === 'updated' ? 'Update ready — tap Reload' : res === 'current' ? 'Up to date (v' + CLIENT_VERSION + ')' : 'Check for update'
+            }}
+          >
+            Check for update
+          </button>
+        </div>
         <p className="fine-print">Planner data stays on this device, and syncs to your account when you are signed in. Export a JSON file whenever you want a spare copy. The NVIDIA key and proxy URL are never uploaded.</p>
       </div>
     </div>
