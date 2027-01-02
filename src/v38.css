@@ -1300,3 +1300,66 @@
   align-items: center;
   gap: 8px;
 }
+
+/* === v42: Parent goal delete dialog & Done-early freed-slot strip === */
+.goal-delete-dialog {
+  max-width: min(480px, calc(100vw - 24px));
+}
+.goal-delete-list {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border, #d8e1ec);
+  border-radius: 10px;
+  background: var(--surface-alt, #f6f9fc);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.goal-delete-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+.goal-delete-item-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+.goal-delete-item-scope {
+  font-size: 0.72rem;
+  text-transform: capitalize;
+  color: var(--muted, #5c6c7d);
+  flex-shrink: 0;
+}
+.done-early-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--surface-alt, #f4f8f5);
+  border: 1px solid var(--border, #d7e5db);
+  font-size: 0.82rem;
+}
+.done-early-label {
+  color: var(--muted, #556677);
+  font-weight: 500;
+}
+.done-early-pill {
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #cbd8cf);
+  background: var(--surface, #fff);
+  color: var(--ink, #1e293b);
+  font-size: 0.82rem;
+  cursor: pointer;
+  text-decoration: line-through;
+}

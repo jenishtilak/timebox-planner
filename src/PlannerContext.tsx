@@ -5,7 +5,8 @@ import { autoReallocateTerms } from './termPlan'
 import { syncBookedPeriods } from './bookedPeriods'
 import { applyWorkspacePlan as buildAppliedWorkspace, revalidateWorkspacePlan, type WorkspacePlan } from './timeboxWorkspace'
 import { syncAutoPriorities } from './autoPriorities'
-import { dayPriorityBoxId, isAutoPriorityBox, syncDayPriorityBoxes } from './dayPriorityBoxer'
+import { applyDoneToAutoBox, dayPriorityBoxId, isAutoPriorityBox, syncDayPriorityBoxes } from './dayPriorityBoxer'
+import { collectGoalDescendants, deleteGoalWithChoice } from './goalDelete'
 import { enqueueDayPriority, promoteQueuedDayPriorities, removeQueuedDayPriority } from './dayPriorityQueue'
 import { trackAutoPriorityChanges } from './recovery'
 import { mergeById } from './recovery'
@@ -239,6 +240,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [undoVersion, data])
   const [undoDirection, setUndoDirection] = useState<'change' | 'undo' | 'redo'>('change')
   const [pendingPriorityDelete, setPendingPriorityDelete] = useState<{ scope: PriorityScopeAll; date: string; id: string } | null>(null)
+  const [pendingGoalDelete, setPendingGoalDelete] = useState<{ scope: GoalScope; id: string } | null>(null)
 
   useEffect(() => {
     dataRef.current = data
@@ -690,8 +692,24 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [mutateGoals])
 
   const deleteGoal = useCallback((scope: GoalScope, id: string) => {
-    mutateGoals(scope, (goals) => goals.filter((goal) => goal.id !== id))
-  }, [mutateGoals])
+    const summary = collectGoalDescendants(dataRef.current, id)
+    if (summary.subGoals.length > 0) {
+      setPendingGoalDelete({ scope, id })
+      return
+    }
+    commitUndoable(deleteGoalWithChoice(dataRef.current, scope, id, 'delete'), 'Goal deleted')
+  }, [commitUndoable])
+
+  const resolveGoalDelete = useCallback((choice: 'delete' | 'keep' | 'cancel') => {
+    if (!pendingGoalDelete) return
+    const pending = pendingGoalDelete
+    setPendingGoalDelete(null)
+    if (choice === 'cancel') return
+    commitUndoable(
+      deleteGoalWithChoice(dataRef.current, pending.scope, pending.id, choice),
+      choice === 'delete' ? 'Goal and sub-goals deleted' : 'Goal deleted (sub-goals kept)',
+    )
+  }, [pendingGoalDelete, commitUndoable])
 
   const setGoalParent = useCallback((scope: 'month' | 'week', id: string, parentId: string) => {
     mutateGoals(scope, (goals) =>
@@ -902,7 +920,18 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const reopenPriority = useCallback((scope: PriorityScopeAll, date: string, id: string) => {
     const result = restorePriority(dataRef.current, scope, date, id)
     if (result.destination === 'missing') return
-    commitUndoable(result.data, 'Priority and previous order restored')
+    let next = result.data
+    if (scope === 'day') {
+      next = withDay(next, date, (page) => ({
+        ...page,
+        blocks: page.blocks.map((b) =>
+          b.sourceKind === 'priority' && b.sourceId === id && b.done
+            ? applyDoneToAutoBox(b, date, false)
+            : b,
+        ),
+      }))
+    }
+    commitUndoable(next, 'Priority and previous order restored')
   }, [commitUndoable])
 
   const updatePriorityQueue = useCallback((scope: PriorityScopeAll, date: string, action: QueueAction) => {
@@ -914,8 +943,19 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         return
       }
     }
-    const next = applyQueueAction(current, scope, date, action)
+    let next = applyQueueAction(current, scope, date, action)
     if (next === current) return
+    if (action.type === 'complete' && scope === 'day') {
+      const now = new Date()
+      next = withDay(next, date, (page) => ({
+        ...page,
+        blocks: page.blocks.map((b) =>
+          b.sourceKind === 'priority' && b.sourceId === action.id && !b.done
+            ? applyDoneToAutoBox(b, date, true, now)
+            : b,
+        ),
+      }))
+    }
     if (action.type === 'move' || action.type === 'swap') commitUndoable(next, 'Priority order changed')
     else if (action.type === 'remove') commitUndoable(next, 'Priority removed')
     else if (action.type === 'complete') {
@@ -1117,9 +1157,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       commitUndoable(setJourneyDone(current, block, done), done ? 'Journey marked done' : 'Journey marked not done')
       return
     }
+    const now = new Date()
     let next = withDay(current, date, (page) => ({
       ...page,
-      blocks: page.blocks.map((item) => (item.id === id ? { ...item, done } : item)),
+      blocks: page.blocks.map((item) => (item.id === id ? applyDoneToAutoBox(item, date, done, now) : item)),
     }))
     if (block.habitId && next.habits.some((habit) => habit.id === block.habitId)) {
       const existing = next.habitLog[date] ?? []
@@ -1946,6 +1987,11 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const deleting = pendingPriorityDelete
     ? findPriority(data, pendingPriorityDelete.scope, pendingPriorityDelete.date, pendingPriorityDelete.id)
     : undefined
+  const deletingGoal = pendingGoalDelete ? collectGoalDescendants(data, pendingGoalDelete.id) : undefined
+  const deletingGoalTitle = deletingGoal?.parent
+    ? (deletingGoal.parent.code ? deletingGoal.parent.code + ' ' : '') +
+      (deletingGoal.parent.text.length > 44 ? deletingGoal.parent.text.slice(0, 43) + '…' : deletingGoal.parent.text)
+    : ''
   return <PlannerContext.Provider value={value}>
     {children}
     {deleting && createPortal(
@@ -1958,6 +2004,27 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
             <button type="button" className="primary-btn" autoFocus onClick={() => resolvePriorityDelete('keep')}>Keep children unlinked</button>
             <button type="button" className="danger-btn" onClick={() => resolvePriorityDelete('delete')}>Delete children too</button>
             <button type="button" className="ghost-btn" onClick={() => resolvePriorityDelete('cancel')}>Cancel</button>
+          </div>
+        </div>
+      </div>, document.body)}
+    {deletingGoal?.parent && createPortal(
+      <div className="sheet-backdrop hierarchy-backdrop" onClick={() => resolveGoalDelete('cancel')}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); resolveGoalDelete('cancel') } }}>
+        <div className="sheet hierarchy-dialog goal-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="goal-delete-title" onClick={(e) => e.stopPropagation()}>
+          <h2 id="goal-delete-title">Delete “{deletingGoalTitle}” and its {deletingGoal.subGoals.length} {deletingGoal.subGoals.length === 1 ? 'sub-goal' : 'sub-goals'}?</h2>
+          <ul className="goal-delete-list" aria-label="Sub-goals">
+            {deletingGoal.subGoals.map((sg) => (
+              <li key={sg.id} className="goal-delete-item">
+                {sg.code ? <span className="goal-code">{sg.code}</span> : null}
+                <span className="goal-delete-item-text">{sg.text}</span>
+                <span className="goal-delete-item-scope">{sg.scope}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="hierarchy-delete-actions">
+            <button type="button" className="danger-btn" onClick={() => resolveGoalDelete('delete')}>Delete all</button>
+            <button type="button" className="primary-btn" autoFocus onClick={() => resolveGoalDelete('keep')}>Keep sub-goals (unlink)</button>
+            <button type="button" className="ghost-btn" onClick={() => resolveGoalDelete('cancel')}>Cancel</button>
           </div>
         </div>
       </div>, document.body)}

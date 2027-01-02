@@ -191,6 +191,10 @@ export type TimeBlock = {
   autoPriorityBox?: boolean
   /** User moved/resized an auto-placed priority box; preserve their slot. */
   autoPriorityMoved?: boolean
+  /** Original duration before an auto-placed box was ticked done early; restored on untick. */
+  originalDurationMinutes?: number
+  /** Actual elapsed minutes used when an auto-placed box was ticked done early (0 if done before start). */
+  doneUsedMinutes?: number
   /** Habit this box is reserved for. */
   habitId?: string
 }

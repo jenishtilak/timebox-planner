@@ -1,5 +1,5 @@
 import { applyQueueAction } from './completedPriorities'
-import { dayPriorityBoxId, dayPriorityStatuses, isAutoPriorityBox, priorityDurationMinutes, syncDayPriorityBoxes } from './dayPriorityBoxer'
+import { dayPriorityBoxId, dayPriorityStatuses, effectiveBlockDuration, isAutoPriorityBox, priorityDurationMinutes, syncDayPriorityBoxes } from './dayPriorityBoxer'
 import { reserveHabits } from './habitSchedule'
 import { addDays, canPlace, getDay, SLOT_MINUTES, todayKey } from './time'
 import type { PeriodPriority, PlannerData, QueuedDayPriority, TimeBlock } from './types'
@@ -63,7 +63,7 @@ function canFitOnDate(data: PlannerData, date: string, durationMinutes: number, 
     habitRes.blocks.reduce((s, b) => s + b.durationMinutes, 0)
   const workMinutes = day.blocks
     .filter((b) => !b.habitId && !b.travel && !b.journey)
-    .reduce((s, b) => s + b.durationMinutes, 0)
+    .reduce((s, b) => s + effectiveBlockDuration(b), 0)
   const limitMin = dailyLimitMinutes(data)
   if (limitMin - habitMinutes - workMinutes < durationMinutes) return false
 
@@ -71,7 +71,7 @@ function canFitOnDate(data: PlannerData, date: string, durationMinutes: number, 
     date === todayKey(now)
       ? Math.max(data.settings.dayStartMinutes, Math.ceil((now.getHours() * 60 + now.getMinutes()) / SLOT_MINUTES) * SLOT_MINUTES)
       : data.settings.dayStartMinutes
-  const occupied: TimeBlock[] = [...day.blocks.filter((b) => !b.travel), ...habitRes.blocks]
+  const occupied: TimeBlock[] = [...day.blocks.filter((b) => !b.travel && effectiveBlockDuration(b) > 0), ...habitRes.blocks]
   for (let m = startMin; m + durationMinutes <= data.settings.dayEndMinutes; m += SLOT_MINUTES) {
     if (canPlace(occupied, { startMinutes: m, durationMinutes })) return true
   }

@@ -77,10 +77,15 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
     return () => window.clearInterval(timer)
   }, [])
 
+  const doneEarlyZeroBlocks = useMemo(
+    () => day.blocks.filter((block) => block.done && block.doneUsedMinutes === 0),
+    [day.blocks],
+  )
   const visibleBlocks = useMemo(
     () =>
       day.blocks.filter(
         (block) =>
+          !(block.done && block.doneUsedMinutes === 0) &&
           block.startMinutes + block.durationMinutes > settings.dayStartMinutes &&
           block.startMinutes < settings.dayEndMinutes,
       ),
@@ -362,6 +367,22 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
             return <span key={b.id}>In transit from {formatMinutes(b.startMinutes)} to {b.startMinutes + b.durationMinutes === 1440 ? 'midnight' : formatMinutes(b.startMinutes + b.durationMinutes)}{t ? ' · ' + t.from + ' → ' + t.to : ''}</span>
           })}
           <span className="card-place-tags"><PlaceChip data={data} name={tripOn(data, date)!.from} /><span aria-hidden="true">→</span><PlaceChip data={data} name={tripOn(data, date)!.to} /></span>
+        </div>
+      ) : null}
+      {doneEarlyZeroBlocks.length > 0 ? (
+        <div className="done-early-strip" role="region" aria-label="Completed early">
+          <span className="done-early-label">Done early (slot freed):</span>
+          {doneEarlyZeroBlocks.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              className="done-early-pill"
+              title="Tap to untick"
+              onClick={() => toggleBlock(b.id)}
+            >
+              ✓ {b.title}
+            </button>
+          ))}
         </div>
       ) : null}
       {visibleBlocks.length === 0 ? (

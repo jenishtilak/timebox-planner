@@ -141,14 +141,40 @@ export function assignGoalNumbers(data: PlannerData, previous?: GoalNumberBook):
   const combined = previous ? mergeLocalGoalNumbers(previous, data.goalNumbers) : data.goalNumbers
   const current = combined ? { ...data, goalNumbers: combined } : data
   const nodes = numberedItems(current)
-  if (combined && nodes.every((n) => get(combined.entries, n.id))) {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const unlinked = new Set<string>()
+  if (combined) {
+    for (const node of nodes) {
+      const entry = get(combined.entries, node.id)
+      if (entry && !entry.alias && entry.parentId && !node.parentId && !byId.has(entry.parentId)) {
+        unlinked.add(node.id)
+      }
+    }
+    if (unlinked.size) {
+      let grew = true
+      while (grew) {
+        grew = false
+        for (const node of nodes) {
+          if (node.parentId && unlinked.has(node.parentId) && !unlinked.has(node.id)) {
+            unlinked.add(node.id)
+            grew = true
+          }
+        }
+      }
+    }
+  }
+  if (combined && unlinked.size === 0 && nodes.every((n) => get(combined.entries, n.id))) {
     return combined === data.goalNumbers ? data : current
   }
   if (!combined && nodes.length === 0) return data
   const book = cloneGoalNumbers(combined)
-  const byId = new Map(nodes.map((n) => [n.id, n]))
   const before = new Set(Object.keys(book.entries))
   const pending = new Set(book.pending ?? [])
+  for (const id of unlinked) {
+    delete book.entries[id]
+    delete book.childCounters[id]
+    pending.add(id)
+  }
   for (const node of nodes) if (!get(book.entries, node.id)) allocate(book, node, byId)
   for (const id of Object.keys(book.entries)) if (!before.has(id)) pending.add(id)
   if (pending.size) book.pending = [...pending]

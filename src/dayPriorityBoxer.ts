@@ -15,6 +15,71 @@ export function isAutoPriorityBox(block: TimeBlock): boolean {
   return !!block.autoPriorityBox || block.id.startsWith(DAY_PRIORITY_BOX_PREFIX)
 }
 
+/** Effective minutes used by a block (accounts for auto-placed boxes finished early). */
+export function effectiveBlockDuration(block: TimeBlock): number {
+  if (block.done && typeof block.doneUsedMinutes === 'number' && Number.isFinite(block.doneUsedMinutes)) {
+    return Math.max(0, block.doneUsedMinutes)
+  }
+  return block.durationMinutes
+}
+
+/**
+ * Toggle done on a block, freeing unused time on auto-placed boxes finished before their scheduled end.
+ * Manual boxes and boxes finished after their scheduled end keep their full duration.
+ * Unticking restores originalDurationMinutes.
+ */
+export function applyDoneToAutoBox(block: TimeBlock, date: string, done: boolean, now = new Date()): TimeBlock {
+  if (!isAutoPriorityBox(block)) {
+    return { ...block, done }
+  }
+  if (!done) {
+    const restored: TimeBlock = {
+      ...block,
+      done: false,
+      durationMinutes: block.originalDurationMinutes ?? block.durationMinutes,
+    }
+    delete restored.originalDurationMinutes
+    delete restored.doneUsedMinutes
+    return restored
+  }
+  const origDur = block.originalDurationMinutes ?? block.durationMinutes
+  const today = todayKey(now)
+  const nowMin = now.getHours() * 60 + now.getMinutes()
+  // Past day or after scheduled end: full duration used
+  if (date < today || (date === today && nowMin >= block.startMinutes + origDur)) {
+    const full: TimeBlock = { ...block, done: true, durationMinutes: origDur }
+    delete full.originalDurationMinutes
+    delete full.doneUsedMinutes
+    return full
+  }
+  // Future day or before scheduled start: 0 minutes used (frees entire slot & budget)
+  if (date > today || nowMin <= block.startMinutes) {
+    return {
+      ...block,
+      done: true,
+      durationMinutes: origDur,
+      originalDurationMinutes: origDur,
+      doneUsedMinutes: 0,
+    }
+  }
+  // Finished mid-way: elapsed rounded up to 5 min
+  const elapsed = nowMin - block.startMinutes
+  const used = Math.min(origDur, Math.max(5, Math.ceil(elapsed / 5) * 5))
+  if (used >= origDur) {
+    const full: TimeBlock = { ...block, done: true, durationMinutes: origDur }
+    delete full.originalDurationMinutes
+    delete full.doneUsedMinutes
+    return full
+  }
+  return {
+    ...block,
+    done: true,
+    durationMinutes: used,
+    originalDurationMinutes: origDur,
+    doneUsedMinutes: used,
+  }
+}
+
 function locateGoal(data: PlannerData, id: string): GoalItem | undefined {
   for (const y of Object.values(data.years ?? {})) {
     const g = y.goals.find((x) => x.id === id)
@@ -174,7 +239,7 @@ export function syncDayPriorityBoxes(
       habitReservations.reduce((s, h) => s + h.durationMinutes, 0)
     const existingWorkMinutes = kept
       .filter((b) => !b.habitId && !b.travel && !b.journey)
-      .reduce((s, b) => s + b.durationMinutes, 0)
+      .reduce((s, b) => s + effectiveBlockDuration(b), 0)
     const limitMin = dailyLimitMinutes(data)
     let budgetLeft = Math.max(0, limitMin - habitMinutes - existingWorkMinutes)
 
@@ -186,9 +251,9 @@ export function syncDayPriorityBoxes(
       }
     }
 
-    // Occupied intervals = kept plain blocks + habit reservations
+    // Occupied intervals = kept plain blocks (excluding 0-min done-early auto boxes) + habit reservations
     const occupied: TimeBlock[] = [
-      ...kept.filter((b) => !b.travel),
+      ...kept.filter((b) => !b.travel && effectiveBlockDuration(b) > 0),
       ...habitReservations,
     ]
 
@@ -269,7 +334,9 @@ export function syncDayPriorityBoxes(
           b.durationMinutes === o.durationMinutes &&
           b.done === o.done &&
           b.goalId === o.goalId &&
-          b.autoPriorityBox === o.autoPriorityBox
+          b.autoPriorityBox === o.autoPriorityBox &&
+          b.doneUsedMinutes === o.doneUsedMinutes &&
+          b.originalDurationMinutes === o.originalDurationMinutes
         )
       })
 

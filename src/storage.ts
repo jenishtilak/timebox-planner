@@ -310,7 +310,9 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   const durationMinutes = asNumber(row.durationMinutes, 0)
   const travel = row.travel && typeof row.travel === 'object' ? row.travel as Record<string, unknown> : null
   const validTravel = !!travel && typeof travel.from === 'string' && typeof travel.to === 'string'
-  if (startMinutes < 0 || (validTravel ? durationMinutes <= 0 : durationMinutes < 30)) return null
+  const rawId = asString(row.id)
+  const doneEarlyAuto = asBoolean(row.done) && (row.autoPriorityBox === true || rawId.startsWith('dpbox:'))
+  if (startMinutes < 0 || (validTravel ? durationMinutes <= 0 : doneEarlyAuto ? durationMinutes < 5 : durationMinutes < 30)) return null
   const block: TimeBlock = {
     id: asString(row.id) || crypto.randomUUID(),
     title,
@@ -336,6 +338,12 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   if (row.autoHabit === true) block.autoHabit = true
   if (row.autoPriorityBox === true) block.autoPriorityBox = true
   if (row.autoPriorityMoved === true) block.autoPriorityMoved = true
+  if (typeof row.originalDurationMinutes === 'number' && Number.isFinite(row.originalDurationMinutes) && row.originalDurationMinutes >= 30) {
+    block.originalDurationMinutes = Math.round(row.originalDurationMinutes)
+  }
+  if (typeof row.doneUsedMinutes === 'number' && Number.isFinite(row.doneUsedMinutes) && row.doneUsedMinutes >= 0) {
+    block.doneUsedMinutes = Math.round(row.doneUsedMinutes)
+  }
   if (validTravel && travel) block.travel = { from: travel.from as string, to: travel.to as string, ...(travel.auto === true ? { auto: true } : {}) }
   return block
 }

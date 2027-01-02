@@ -2,12 +2,16 @@ import type { DayPage, PlannerData } from './types'
 import { currentMinute } from './capacityTime'
 import { isSkipDay } from './skipDays'
 import { todayKey } from './time'
+import { effectiveBlockDuration } from './dayPriorityBoxer'
 
-type Interval = Pick<DayPage['blocks'][number], 'startMinutes' | 'durationMinutes'>
+type Interval = Pick<DayPage['blocks'][number], 'startMinutes' | 'durationMinutes' | 'done' | 'doneUsedMinutes'>
 
 export function unionMinutes(blocks: Interval[], from = -Infinity, to = Infinity): number {
   const ranges = blocks
-    .map((b) => [Math.max(from, b.startMinutes), Math.min(to, b.startMinutes + b.durationMinutes)] as const)
+    .map((b) => {
+      const dur = effectiveBlockDuration(b as DayPage['blocks'][number])
+      return [Math.max(from, b.startMinutes), Math.min(to, b.startMinutes + dur)] as const
+    })
     .filter(([a, b]) => b > a)
     .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let total = 0;
