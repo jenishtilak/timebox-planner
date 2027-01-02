@@ -206,6 +206,11 @@ export function applyRecord(data: PlannerData, record: SyncRecord): PlannerData 
 }
 
 export function removeRecord(data: PlannerData, key: string): PlannerData {
+  if (key === 'queuedDayPriorities') {
+    const next = { ...data }
+    delete next.queuedDayPriorities
+    return next
+  }
   if (key === 'trips') {
     const next = { ...data }
     delete next.trips

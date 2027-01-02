@@ -23,7 +23,7 @@ function formatLeft(minutes: number): string {
 }
 
 export function NowAndNext({ onOpenBlock }: { onOpenBlock: (id: string) => void }) {
-  const { data, date, toggleBlock } = usePlanner()
+  const { data, date, toggleBlockOnDate } = usePlanner()
   const [now, setNow] = useState(() => new Date())
   const [timer, setTimer] = useState<FocusTimerState | null>(() => loadFocusTimer())
 
@@ -49,22 +49,29 @@ export function NowAndNext({ onOpenBlock }: { onOpenBlock: (id: string) => void 
     : undefined
   const next = sorted.find((b) => !b.done && (isToday ? b.startMinutes > mins : true) && b.id !== current?.id)
 
+  const timerBlock = timer ? getDay(data, timer.date).blocks.find((b) => b.id === timer.blockId) : undefined
+
+  // Clear timer if its block was deleted or already completed
+  useEffect(() => {
+    if (!timer) return
+    if (!timerBlock || timerBlock.done) setTimer(null)
+  }, [timer, timerBlock])
+
   const activeTimerForCurrent =
-    timer && current && timer.blockId === current.id && timer.date === date ? timer : null
-  const anyActiveTimer = timer && timer.date === date ? timer : null
+    timer && timerBlock && current && timer.blockId === current.id && timer.date === date ? timer : null
+  const anyActiveTimer = timer && timerBlock ? timer : null
   const shownTimer = activeTimerForCurrent ?? anyActiveTimer
   const remainingMs = shownTimer ? focusRemainingMs(shownTimer, now.getTime()) : 0
 
-  // Auto-complete when countdown reaches 0
+  // Auto-complete when countdown reaches 0 (works across midnight or when viewing another day)
   useEffect(() => {
     if (!shownTimer || shownTimer.pausedRemainingMs !== null) return
     if (remainingMs > 0) return
-    const blk = day.blocks.find((b) => b.id === shownTimer.blockId)
-    if (blk && !blk.done) {
-      toggleBlock(blk.id)
+    if (timerBlock && !timerBlock.done) {
+      toggleBlockOnDate(shownTimer.date, timerBlock.id)
     }
     setTimer(null)
-  }, [remainingMs, shownTimer, day.blocks, toggleBlock])
+  }, [remainingMs, shownTimer, timerBlock, toggleBlockOnDate])
 
   // Update tab title while timer is running or paused
   useEffect(() => {
@@ -85,9 +92,9 @@ export function NowAndNext({ onOpenBlock }: { onOpenBlock: (id: string) => void 
     setTimer(fresh)
   }
 
-  const handleDone = (blockId: string) => {
-    const blk = day.blocks.find((b) => b.id === blockId)
-    if (blk && !blk.done) toggleBlock(blk.id)
+  const handleDone = (blockId: string, blockDate = date) => {
+    const blk = getDay(data, blockDate).blocks.find((b) => b.id === blockId)
+    if (blk && !blk.done) toggleBlockOnDate(blockDate, blk.id)
     setTimer(null)
   }
 
@@ -104,6 +111,49 @@ export function NowAndNext({ onOpenBlock }: { onOpenBlock: (id: string) => void 
 
   return (
     <section className="now-next-card" aria-label="Now and next">
+      {shownTimer && !activeTimerForCurrent ? (
+        <div className="now-next-item is-now">
+          <div className="now-next-main">
+            <span className="now-next-pill now">
+              {(shownTimer.pausedRemainingMs !== null ? 'Paused · ' : 'Focus · ') + formatCountdown(remainingMs)}
+            </span>
+            <span className="now-next-title">{shownTimer.title}</span>
+            <span className="now-next-time">{shownTimer.date}</span>
+          </div>
+          <div className="now-focus-controls">
+            <button
+              type="button"
+              className="ghost-btn now-focus-btn"
+              onClick={() =>
+                setTimer((cur) =>
+                  cur
+                    ? cur.pausedRemainingMs !== null
+                      ? resumeFocusTimer(cur, Date.now())
+                      : pauseFocusTimer(cur, Date.now())
+                    : null,
+                )
+              }
+            >
+              {shownTimer.pausedRemainingMs !== null ? 'Resume' : 'Pause'}
+            </button>
+            <button
+              type="button"
+              className="primary-btn now-focus-btn"
+              onClick={() => handleDone(shownTimer.blockId, shownTimer.date)}
+            >
+              Done
+            </button>
+            <button
+              type="button"
+              className="text-btn now-focus-btn"
+              aria-label="Stop focus timer"
+              onClick={() => setTimer(null)}
+            >
+              Stop
+            </button>
+          </div>
+        </div>
+      ) : null}
       {current ? (
         <div className="now-next-item is-now">
           <button type="button" className="now-next-main" onClick={() => onOpenBlock(current.id)}>

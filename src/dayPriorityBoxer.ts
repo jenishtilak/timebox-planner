@@ -99,7 +99,7 @@ export type DayPriorityBoxStatus =
 
 function dailyLimitMinutes(data: PlannerData): number {
   const raw = data.settings.timeboxDailyHours
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw * 60)
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) return Math.round(raw * 60)
   return Math.max(60, data.settings.dayEndMinutes - data.settings.dayStartMinutes)
 }
 
@@ -139,9 +139,11 @@ export function syncDayPriorityBoxes(
   const uniqueDates = [...new Set(dates.filter(Boolean))]
   if (!uniqueDates.length) return data
 
+  const today = todayKey(now)
   let nextDays: Record<string, typeof data.days[string]> | null = null
 
   for (const date of uniqueDates) {
+    if (date < today) continue
     const existingDay = data.days[date]
     if (!existingDay) continue
     if (data.settings.skipDays?.[date]) continue
@@ -228,7 +230,7 @@ export function syncDayPriorityBoxes(
         prev.startMinutes >= data.settings.dayStartMinutes &&
         prev.startMinutes + dur <= data.settings.dayEndMinutes &&
         canPlace(occupied, { startMinutes: prev.startMinutes, durationMinutes: dur })
-      if (!prevValid && budgetLeft < dur) continue
+      if (budgetLeft < dur) continue
       const slot = prevValid
         ? prev!.startMinutes
         : findNextFreeSlot(occupied, fromMin, data.settings.dayEndMinutes, dur)

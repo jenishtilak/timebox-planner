@@ -18,7 +18,7 @@ import { migratePlaces, placeFields, ownPlaces, sanitizePlaces } from './places'
 import { sanitizeCapacity } from './capacity'
 import { sanitizeHabitSchedule } from './habitSchedule'
 import { DEFAULT_CATEGORIES, DEFAULT_HABITS, DEFAULT_NVIDIA_MODEL, defaultData, defaultSettings, emptyDay } from './time'
-import type { BlockColor, Category, DayPage, DumpItem, GoalItem, Habit, MonthPage, PlannerData, PriorityItem, Recurrence, RecurringBox, Settings, TimeBlock, WeekPage, YearPage } from './types'
+import type { BlockColor, Category, DayPage, DumpItem, GoalItem, Habit, MonthPage, PlannerData, PriorityItem, QueuedDayPriority, Recurrence, RecurringBox, Settings, TimeBlock, WeekPage, YearPage } from './types'
 
 const DB_NAME = 'timebox-planner'
 const DB_VERSION = 1
@@ -334,6 +334,8 @@ function sanitizeBlock(value: unknown): TimeBlock | null {
   if (journey && validTravel) block.journey = journey
   if (row.portable === true) block.portable = true
   if (row.autoHabit === true) block.autoHabit = true
+  if (row.autoPriorityBox === true) block.autoPriorityBox = true
+  if (row.autoPriorityMoved === true) block.autoPriorityMoved = true
   if (validTravel && travel) block.travel = { from: travel.from as string, to: travel.to as string, ...(travel.auto === true ? { auto: true } : {}) }
   return block
 }
@@ -612,6 +614,34 @@ function sanitizeSettings(value: unknown): Settings {
   }
 }
 
+function sanitizeQueuedDayPriorities(value: unknown): QueuedDayPriority[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const out: QueuedDayPriority[] = []
+  const seen = new Set<string>()
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as Record<string, unknown>
+    const id = asString(row.id).trim()
+    const priorityId = asString(row.priorityId).trim()
+    const text = asString(row.text).trim()
+    const sourceDate = asString(row.sourceDate).trim()
+    if (!id || !priorityId || !text || !isDateKey(sourceDate) || seen.has(id)) continue
+    seen.add(id)
+    const dur = asNumber(row.durationMinutes, 30)
+    const addedAt = asNumber(row.addedAt, Date.now())
+    out.push({
+      id,
+      priorityId,
+      text,
+      ...(typeof row.goalId === 'string' && row.goalId ? { goalId: row.goalId } : {}),
+      sourceDate,
+      durationMinutes: Math.max(30, Math.round(dur / 30) * 30),
+      addedAt,
+    })
+  }
+  return out.length ? out : undefined
+}
+
 export function sanitizePlanner(value: unknown, migrateHierarchy = true): PlannerData | null {
   if (!value || typeof value !== 'object') return null
   const row = value as Record<string, unknown>
@@ -636,6 +666,7 @@ export function sanitizePlanner(value: unknown, migrateHierarchy = true): Planne
     recurring: sanitizeRecurring(row.recurring),
     ...(sanitizePlaces(row.places) ? { places: sanitizePlaces(row.places) } : {}),
     ...(sanitizeTrips(row.trips) ? { trips: sanitizeTrips(row.trips) } : {}),
+    ...(sanitizeQueuedDayPriorities(row.queuedDayPriorities) ? { queuedDayPriorities: sanitizeQueuedDayPriorities(row.queuedDayPriorities) } : {}),
   })
   const withAuto = migrateTrips(sanitizeAutoPriorityMeta(result, row))
   return migrateHierarchy ? migratePriorityHierarchy(withAuto) : withAuto

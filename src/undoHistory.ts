@@ -28,7 +28,7 @@ const isObject = (v: unknown): v is Row => !!v && typeof v === 'object' && !Arra
 const equal = (a: unknown, b: unknown) => a === b || (a !== undefined && b !== undefined && canonical(a) === canonical(b))
 
 function collectionPath(path: Segment[]): boolean {
-  if (path.length === 1) return ['habits', 'categories', 'recurring'].includes(String(path[0]))
+  if (path.length === 1) return ['habits', 'categories', 'recurring', 'queuedDayPriorities'].includes(String(path[0]))
   if (path.length === 2 && ['places', 'trips'].includes(String(path[0])) && path[1] === 'items') return true
   return path.length === 3 && PERIODS.has(String(path[0])) &&
     ['goals', 'dump', 'blocks', ...PRIORITIES].includes(String(path[2]))

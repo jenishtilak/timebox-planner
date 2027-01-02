@@ -1,5 +1,5 @@
 import { applyQueueAction } from './completedPriorities'
-import { dayPriorityBoxId, isAutoPriorityBox, priorityDurationMinutes, syncDayPriorityBoxes } from './dayPriorityBoxer'
+import { dayPriorityBoxId, dayPriorityStatuses, isAutoPriorityBox, priorityDurationMinutes, syncDayPriorityBoxes } from './dayPriorityBoxer'
 import { reserveHabits } from './habitSchedule'
 import { addDays, canPlace, getDay, SLOT_MINUTES, todayKey } from './time'
 import type { PeriodPriority, PlannerData, QueuedDayPriority, TimeBlock } from './types'
@@ -50,7 +50,7 @@ export function removeQueuedDayPriority(data: PlannerData, id: string): PlannerD
 
 function dailyLimitMinutes(data: PlannerData): number {
   const raw = data.settings.timeboxDailyHours
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw * 60)
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) return Math.round(raw * 60)
   return Math.max(60, data.settings.dayEndMinutes - data.settings.dayStartMinutes)
 }
 
@@ -105,6 +105,7 @@ export function promoteQueuedDayPriorities(
     let promoted = false
     for (const d of candidateDates) {
       if (!canFitOnDate(cur, d, dur, now)) continue
+      const beforeTry = cur
       const pId = promotedPriorityId(d, item.priorityId)
       const day = getDay(cur, d)
       const exists =
@@ -121,16 +122,18 @@ export function promoteQueuedDayPriorities(
           },
         })
       }
-      touchedDates.push(d)
       // Box immediately so subsequent queue items see the updated capacity!
       cur = syncDayPriorityBoxes(cur, [d], now)
-      // Verify it actually got boxed (not immediately flagged no-time)
-      const bId = dayPriorityBoxId(d, pId)
-      const wasBoxed = cur.days[d]?.blocks.some((b) => b.id === bId || (b.sourceKind === 'priority' && b.sourceId === pId))
-      if (wasBoxed) {
+      // Verify it actually got boxed directly OR allocated inside a parent box
+      const st = dayPriorityStatuses(cur, d, now).get(pId)
+      const wasPlaced = st?.status === 'boxed' || st?.status === 'parent-box'
+      if (wasPlaced) {
+        touchedDates.push(d)
         promoted = true
         break
       }
+      // Roll back so failed placement never leaves orphan unboxed priorities behind
+      cur = beforeTry
     }
     if (!promoted) remaining.push(item)
   }

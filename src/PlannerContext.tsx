@@ -5,7 +5,7 @@ import { autoReallocateTerms } from './termPlan'
 import { syncBookedPeriods } from './bookedPeriods'
 import { applyWorkspacePlan as buildAppliedWorkspace, revalidateWorkspacePlan, type WorkspacePlan } from './timeboxWorkspace'
 import { syncAutoPriorities } from './autoPriorities'
-import { isAutoPriorityBox, syncDayPriorityBoxes } from './dayPriorityBoxer'
+import { dayPriorityBoxId, isAutoPriorityBox, syncDayPriorityBoxes } from './dayPriorityBoxer'
 import { enqueueDayPriority, promoteQueuedDayPriorities, removeQueuedDayPriority } from './dayPriorityQueue'
 import { trackAutoPriorityChanges } from './recovery'
 import { mergeById } from './recovery'
@@ -1170,18 +1170,40 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       if (found === null) return false
       targetStart = found
     }
-    const moved: TimeBlock = {
-      ...block,
-      startMinutes: targetStart,
-      ...(isAutoPriorityBox(block) ? { autoPriorityMoved: true } : {}),
+    let nextState = current
+    let moved: TimeBlock = { ...block, startMinutes: targetStart }
+    if (isAutoPriorityBox(block)) {
+      const srcId = block.sourceKind === 'priority' ? block.sourceId : undefined
+      const srcPriority = srcId
+        ? [...fromDay.priorities, ...(fromDay.priorityQueue ?? [])].find((p) => p?.id === srcId)
+        : undefined
+      if (srcPriority && srcId) {
+        // Move the linked priority to toDate so toDate's auto-boxer keeps the moved box and fromDate does not recreate it.
+        nextState = applyQueueAction(nextState, 'day', fromDate, { type: 'remove', id: srcId })
+        nextState = applyQueueAction(nextState, 'day', toDate, { type: 'save', item: srcPriority })
+        moved = {
+          ...moved,
+          id: dayPriorityBoxId(toDate, srcId),
+          autoPriorityBox: true,
+          autoPriorityMoved: true,
+        }
+      } else {
+        // Detach as a normal manual block so syncDayPriorityBoxes on toDate never deletes it.
+        const detached: TimeBlock = { ...moved, id: uid() }
+        delete detached.autoPriorityBox
+        delete detached.autoPriorityMoved
+        moved = detached
+      }
     }
+    const updatedFrom = getDay(nextState, fromDate)
+    const updatedTo = getDay(nextState, toDate)
     commitUndoable(
       {
-        ...current,
+        ...nextState,
         days: {
-          ...current.days,
-          [fromDate]: { ...fromDay, blocks: fromDay.blocks.filter((b) => b.id !== blockId) },
-          [toDate]: { ...toDay, blocks: [...toDay.blocks, moved].sort((a, b) => a.startMinutes - b.startMinutes) },
+          ...nextState.days,
+          [fromDate]: { ...updatedFrom, blocks: updatedFrom.blocks.filter((b) => b.id !== blockId) },
+          [toDate]: { ...updatedTo, blocks: [...updatedTo.blocks.filter((b) => b.id !== moved.id), moved].sort((a, b) => a.startMinutes - b.startMinutes) },
         },
       },
       'Box moved to ' + toDate,

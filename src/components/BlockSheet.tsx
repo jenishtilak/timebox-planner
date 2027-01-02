@@ -77,25 +77,6 @@ function SingleBlockSheet({ blockId, onClose, onFocus }: Props) {
             <span>Mark done</span>
           </label>
           {quickTravel}
-          {!block.travel && !block.journey ? (
-            <label className="field move-day-field">
-              <span>Move to day</span>
-              <div className="move-day-row">
-                <input type="date" aria-label="Move box to day" value={moveDate} onChange={(e) => setMoveDate(e.target.value)} />
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  disabled={!moveDate || moveDate === day.date}
-                  onClick={() => {
-                    if (moveBlockToDay(day.date, block.id, moveDate)) onClose()
-                    else setSaveError('No free slot available on ' + moveDate + '.')
-                  }}
-                >
-                  Move
-                </button>
-              </div>
-            </label>
-          ) : null}
           <div className="sheet-actions">
             <button type="button" className="primary-btn" onClick={onClose}>Done</button>
           </div>
@@ -212,6 +193,25 @@ function SingleBlockSheet({ blockId, onClose, onFocus }: Props) {
           />
         })()}
         {quickTravel}
+        {!block.travel && !block.journey ? (
+          <label className="field move-day-field">
+            <span>Move to day</span>
+            <div className="move-day-row">
+              <input type="date" aria-label="Move box to day" value={moveDate} onChange={(e) => setMoveDate(e.target.value)} />
+              <button
+                type="button"
+                className="ghost-btn"
+                disabled={!moveDate || moveDate === day.date}
+                onClick={() => {
+                  if (moveBlockToDay(day.date, block.id, moveDate)) onClose()
+                  else setSaveError('No free slot available on ' + moveDate + '.')
+                }}
+              >
+                Move
+              </button>
+            </div>
+          </label>
+        ) : null}
         <fieldset className="swatches">
           <legend>Color</legend>
           {BLOCK_COLORS.map((value) => (
