@@ -158,7 +158,7 @@ export function syncDayPriorityBoxes(
         kept.push(b)
       } else {
         existingAutoById.set(b.id, b)
-        if (b.autoPriorityMoved && b.sourceId && activeIds.has(b.sourceId)) {
+        if (b.done || (b.autoPriorityMoved && b.sourceId && activeIds.has(b.sourceId))) {
           kept.push(b)
         }
       }

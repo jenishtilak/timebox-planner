@@ -1132,6 +1132,20 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         blocks: page.blocks.map((item) => item.habitId === block.habitId ? { ...item, done } : item),
       }))
     }
+    if (block.sourceKind === 'priority' && block.sourceId) {
+      if (done) {
+        next = applyQueueAction(next, 'day', date, { type: 'complete', id: block.sourceId })
+      } else {
+        const restored = restorePriority(next, 'day', date, block.sourceId)
+        if (restored.destination !== 'missing') next = restored.data
+      }
+    } else if (block.sourceKind === 'dump' && block.sourceId) {
+      const dumpId = block.sourceId
+      next = withDay(next, date, (page) => ({
+        ...page,
+        dump: page.dump.map((item) => (item.id === dumpId ? { ...item, done } : item)),
+      }))
+    }
     commit(next)
   }, [commit])
 
