@@ -173,21 +173,7 @@ function readDismissals(day: string): Dismissal {
   return { day, ids: [] }
 }
 
-export function usePlannerClock(): Date {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const update = () => setNow(new Date())
-    const timer = window.setInterval(update, 30000)
-    window.addEventListener('focus', update)
-    document.addEventListener('visibilitychange', update)
-    return () => {
-      window.clearInterval(timer)
-      window.removeEventListener('focus', update)
-      document.removeEventListener('visibilitychange', update)
-    }
-  }, [])
-  return now
-}
+export { useMinuteClock as usePlannerClock } from '../sharedClock'
 
 export function PriorityBanners({ items, day, dismissed, onDismiss }: {
   items: BannerItem[]

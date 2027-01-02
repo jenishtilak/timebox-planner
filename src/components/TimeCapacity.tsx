@@ -1,22 +1,7 @@
-import { useEffect, useState } from 'react'
 import { fmtHours } from '../capacity'
 import '../week-capacity.css'
 
-export function useCapacityClock(): Date {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const update = () => setNow(new Date())
-    const timer = window.setInterval(update, 30000)
-    window.addEventListener('focus', update)
-    document.addEventListener('visibilitychange', update)
-    return () => {
-      window.clearInterval(timer)
-      window.removeEventListener('focus', update)
-      document.removeEventListener('visibilitychange', update)
-    }
-  }, [])
-  return now
-}
+export { useMinuteClock as useCapacityClock } from '../sharedClock'
 
 export function capacityPercent(part: number, whole: number): string {
   if (whole <= 0) return part > 0 ? 'Over capacity' : '0%'

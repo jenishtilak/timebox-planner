@@ -147,14 +147,21 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
   const uploadLocal = useCallback(async (uid: string) => {
     if (!checkClientVersion()) return
-    pendingRef.current = true
-    refreshStatus(userRef.current, true)
     try {
       const known = [...cloudRef.current.values()]
       const reconciled = reconcileRecords(dataRef.current, stampsRef.current, known, Date.now())
       stampsRef.current = reconciled.stamps
       saveStamps(stampsRef.current)
       if (reconciled.changed) applyRemote(reconciled.data)
+      if (reconciled.uploads.length === 0) {
+        if (pendingRef.current) {
+          pendingRef.current = false
+          refreshStatus(userRef.current, false)
+        }
+        return
+      }
+      pendingRef.current = true
+      refreshStatus(userRef.current, true)
       await sendUploads(uid, reconciled.uploads)
       pendingRef.current = false
       refreshStatus(userRef.current, false)

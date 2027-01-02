@@ -15,7 +15,7 @@ import { GoalNumber } from './GoalNumber'
 import { resolveCategoryColor } from '../categoryColors'
 import { dayPriorityStatuses, manualPrioritySlotWarnings } from '../dayPriorityBoxer'
 import { addDays, formatMinutes, nowMinutes, SLOT_MINUTES, todayKey, uid } from '../time'
-import { priorityKey, priorityPage, rankedPriorities, type PriorityScopeAll } from '../completedPriorities'
+import { priorityPage, rankedPriorities, type PriorityScopeAll } from '../completedPriorities'
 import { ownPlaces, placeFields, resolver } from '../places'
 import { usePlanner } from '../PlannerContext'
 import type { PeriodPriority, PlannerData } from '../types'
@@ -461,7 +461,7 @@ export function PriorityQueue({ scope, date }: { scope: PriorityScopeAll; date: 
 export function PriorityLayout({ scope, date, dump, extra }: { scope: PriorityScopeAll; date: string; top?: ReactNode; dump?: ReactNode; extra?: ReactNode }) {
   return (
     <div className={'priority-layout-unified ' + (scope === 'day' ? 'priority-layout-day' : 'priority-layout-period')}>
-      <PriorityQueue key={scope + priorityKey(scope, date)} scope={scope} date={date} />
+      <PriorityQueue scope={scope} date={date} />
       {dump}
       {extra && <div className="priority-column-extra period-priority-row">{extra}</div>}
     </div>

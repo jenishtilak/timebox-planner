@@ -8,7 +8,8 @@ import { BlockedHoursSummary } from './BlockedHoursSummary'
 import { tripOn } from '../trips'
 import { BlockPlaceChip, PlaceChip } from './Places'
 import { dailyTravelMinutes, formatTravel, plainBlocks, travelTransitions, travelWarning } from '../places'
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useMinuteClock } from '../sharedClock'
 import { haptic } from '../haptic'
 import { usePlanner } from '../PlannerContext'
 import {
@@ -44,6 +45,45 @@ type Gesture =
   | { kind: 'moving'; id: string; pointerId: number; grabOffset: number; duration: number }
   | { kind: 'resizing'; id: string; edge: 'start' | 'end'; pointerId: number }
 
+const TimelineNowLine = memo(function TimelineNowLine({
+  date,
+  dayStartMinutes,
+  dayEndMinutes,
+  scrollRef,
+  lastScrolledDateRef,
+}: {
+  date: string
+  dayStartMinutes: number
+  dayEndMinutes: number
+  scrollRef: { current: HTMLDivElement | null }
+  lastScrolledDateRef: { current: string }
+}) {
+  const now = useMinuteClock()
+  const mins = nowMinutes(now)
+  const nowTop =
+    isSameDay(date, now) && mins >= dayStartMinutes && mins <= dayEndMinutes
+      ? ((mins - dayStartMinutes) / SLOT_MINUTES) * SLOT_HEIGHT
+      : null
+
+  useEffect(() => {
+    if (nowTop === null) return
+    if (lastScrolledDateRef.current === date) return
+    const scroller = scrollRef.current
+    if (!scroller) return
+    lastScrolledDateRef.current = date
+    const oneHourPx = (60 / SLOT_MINUTES) * SLOT_HEIGHT
+    scroller.scrollTop = Math.max(0, nowTop - oneHourPx)
+  }, [date, nowTop, scrollRef, lastScrolledDateRef])
+
+  if (nowTop === null) return null
+  return (
+    <div className="now-line now-line-red" style={{ top: nowTop }} aria-label={'Current time ' + formatMinutes(mins)}>
+      <span className="now-dot" aria-hidden="true" />
+      <span className="now-time-label">{formatMinutes(mins)}</span>
+    </div>
+  )
+})
+
 export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiPanelRef }: Props) {
   const { data, date, day, addBlock, updateBlock, toggleBlock } = usePlanner()
   const isMissed = (block: TimeBlock) => {
@@ -69,13 +109,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
     previewRef.current = next
     setPreview(next)
   }
-  const [now, setNow] = useState(() => new Date())
   const [active, setActive] = useState(false)
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 30000)
-    return () => window.clearInterval(timer)
-  }, [])
 
   const doneEarlyZeroBlocks = useMemo(
     () => day.blocks.filter((block) => block.done && block.doneUsedMinutes === 0),
@@ -83,12 +117,15 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
   )
   const visibleBlocks = useMemo(
     () =>
-      day.blocks.filter(
-        (block) =>
-          !(block.done && block.doneUsedMinutes === 0) &&
-          block.startMinutes + block.durationMinutes > settings.dayStartMinutes &&
-          block.startMinutes < settings.dayEndMinutes,
-      ),
+      day.blocks
+        .filter(
+          (block) =>
+            !(block.done && block.doneUsedMinutes === 0) &&
+            block.startMinutes + block.durationMinutes > settings.dayStartMinutes &&
+            block.startMinutes < settings.dayEndMinutes,
+        )
+        .slice()
+        .sort((a, b) => a.startMinutes - b.startMinutes || a.id.localeCompare(b.id)),
     [day.blocks, settings.dayEndMinutes, settings.dayStartMinutes],
   )
 
@@ -300,20 +337,7 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
     setPreviewBlock(null)
   }
 
-  const nowTop =
-    isSameDay(date, now) && nowMinutes(now) >= settings.dayStartMinutes && nowMinutes(now) <= settings.dayEndMinutes
-      ? ((nowMinutes(now) - settings.dayStartMinutes) / SLOT_MINUTES) * SLOT_HEIGHT
-      : null
 
-  useEffect(() => {
-    if (!isSameDay(date, now) || nowTop === null) return
-    if (lastScrolledDateRef.current === date) return
-    const scroller = timelineScrollRef.current
-    if (!scroller) return
-    lastScrolledDateRef.current = date
-    const oneHourPx = (60 / SLOT_MINUTES) * SLOT_HEIGHT
-    scroller.scrollTop = Math.max(0, nowTop - oneHourPx)
-  }, [date, now, nowTop])
 
   const dropTop =
     dropMinutes !== null && dropMinutes >= settings.dayStartMinutes && dropMinutes < settings.dayEndMinutes
@@ -504,12 +528,13 @@ export function Timeline({ dropMinutes, onOpenBlock, onCreated, aiActionRef, aiP
             ) : null}
           </div>
           {dropTop !== null ? <div className="drop-slot" style={{ top: dropTop, height: SLOT_HEIGHT }} /> : null}
-          {nowTop !== null ? (
-            <div className="now-line now-line-red" style={{ top: nowTop }} aria-label={'Current time ' + formatMinutes(nowMinutes(now))}>
-              <span className="now-dot" aria-hidden="true" />
-              <span className="now-time-label">{formatMinutes(nowMinutes(now))}</span>
-            </div>
-          ) : null}
+          <TimelineNowLine
+            date={date}
+            dayStartMinutes={settings.dayStartMinutes}
+            dayEndMinutes={settings.dayEndMinutes}
+            scrollRef={timelineScrollRef}
+            lastScrolledDateRef={lastScrolledDateRef}
+          />
         </div>
       </div>
     </section>

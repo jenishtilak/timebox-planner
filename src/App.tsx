@@ -748,7 +748,7 @@ function PlannerApp() {
             <NowAndNext onOpenBlock={setOpenBlockId} />
             <div className="day-focus-main">
               <div className="day-focus-left">
-                <PriorityLayout key={'priorities-' + date} scope="day" date={date} />
+                <PriorityLayout scope="day" date={date} />
               </div>
               <div className="area-timeline">
                 <Timeline

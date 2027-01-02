@@ -738,7 +738,6 @@ h2 {
   border-radius: var(--radius-lg);
   padding: var(--space-4);
   box-shadow: var(--shadow);
-  animation: rise 280ms var(--ease) both;
 }
 
 .panel-head {

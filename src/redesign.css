@@ -507,7 +507,7 @@ input, select, textarea { border-radius: 14px; }
 
 /* ---------- Calendar / horizon cards ---------- */
 .month-card, .week-day, .calendar-day, .reference-group { box-shadow: none; border-color: var(--line); }
-.month-card:hover, .week-day:hover, .calendar-day:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
+.month-card:hover, .week-day:hover, .calendar-day:hover { box-shadow: var(--shadow); }
 .month-card.current, .week-day.current, .calendar-day.current { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent); }
 .progress-fill { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
 .trend-bar span { background: linear-gradient(180deg, var(--accent-2), var(--accent)); }
