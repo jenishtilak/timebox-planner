@@ -10,7 +10,7 @@ import { collectGoalDescendants, deleteGoalWithChoice } from './goalDelete'
 import { enqueueDayPriority, promoteQueuedDayPriorities, removeQueuedDayPriority } from './dayPriorityQueue'
 import { trackAutoPriorityChanges } from './recovery'
 import { mergeById } from './recovery'
-import { collectItems, enforceTombstones, isGenerated, mergeRecovery, trackLocalChanges, restoreEntries, type ItemEntry } from './recovery'
+import { canonical, collectItems, enforceTombstones, isGenerated, mergeRecovery, trackLocalChanges, restoreEntries, type ItemEntry } from './recovery'
 import { takeSnapshot, flushSnapshots } from './snapshots'
 import { checkClientVersion, subscribeTabs } from './clientGuard'
 import { onLocalMerge, readOtherTabState, setLatestDataReader } from './storage'
@@ -349,7 +349,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     } else if (reason === 'clear' || reason === 'import' || ownTermChange) {
       pendingTermBasis.current = null
     }
-    if (reason === 'auto' && synced === previous) return
+    if (reason === 'auto' && (synced === previous || canonical(synced) === canonical(previous))) return
     dataRef.current = synced
     setData(synced)
   }, [])

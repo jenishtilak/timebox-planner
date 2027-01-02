@@ -1,4 +1,4 @@
-export const CLIENT_VERSION = 44
+export const CLIENT_VERSION = 45
 export const SCHEMA_VERSION = 26
 const VERSION_KEY = 'timebox-planner-client-version'
 export const LOCAL_REVISION_KEY = 'timebox-planner-local-revision'

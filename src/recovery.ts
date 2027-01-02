@@ -86,8 +86,12 @@ export function itemTitle(entry: ItemEntry): string {
   return String(entry.item.text ?? entry.item.title ?? entry.item.name ?? 'Untitled')
 }
 
+export function isAutoPriorityBoxEntry(entry: ItemEntry): boolean {
+  return entry.group === 'block' && (entry.item.autoPriorityBox === true || entry.id.startsWith('dpbox:'))
+}
+
 export function isGenerated(entry: ItemEntry): boolean {
-  return entry.group === 'block' && (entry.item.travel?.auto === true || entry.item.autoHabit === true)
+  return entry.group === 'block' && (entry.item.travel?.auto === true || entry.item.autoHabit === true || isAutoPriorityBoxEntry(entry))
 }
 
 export function sanitizeRecovery(value: unknown, now = Date.now()): RecoveryBook | undefined {
@@ -95,6 +99,7 @@ export function sanitizeRecovery(value: unknown, now = Date.now()): RecoveryBook
   const out: RecoveryBook = {}
   const groups = new Set(['goal', 'dump', 'priority', 'block', 'habit', 'category', 'recurring', 'place', 'trip'])
   for (const [key, raw] of Object.entries(value as Row)) {
+    if (key.startsWith('block|dpbox:')) continue
     if (!raw || typeof raw !== 'object' || typeof raw.at !== 'number' || !Number.isFinite(raw.at)) continue
     const marker: ItemMarker = { key, at: raw.at, deleted: raw.deleted === true }
     const e = raw.entry
@@ -114,6 +119,7 @@ export function mergeRecovery(a?: RecoveryBook, b?: RecoveryBook, now = Date.now
   const out: RecoveryBook = {}
   for (const book of [a, b]) {
     for (const [key, marker] of Object.entries(book ?? {})) {
+      if (key.startsWith('block|dpbox:')) continue
       const old = out[key]
       if (!old || marker.at > old.at || (marker.at === old.at && marker.deleted && !old.deleted)) out[key] = marker
       else if (marker.at === old.at && marker.deleted === old.deleted && !old.entry && marker.entry) out[key] = marker
@@ -242,9 +248,13 @@ function compactPriorities(page: Row) {
 
 export function enforceTombstones(data: PlannerData, book = data.recovery): PlannerData {
   if (!book) return data
+  const items = collectItems(data)
   const remove = new Set<string>()
   for (const [key, marker] of Object.entries(book)) {
-    if (marker.deleted && collectItems(data).has(key)) remove.add(key)
+    if (!marker.deleted) continue
+    const entry = items.get(key)
+    if (!entry || isAutoPriorityBoxEntry(entry)) continue
+    remove.add(key)
   }
   let next = remove.size ? rewriteItems(data, remove, []) : data
   if ((next.recovery ?? undefined) !== book && canonical(next.recovery ?? null) !== canonical(book)) next = { ...next, recovery: book }
@@ -263,6 +273,7 @@ export function trackLocalChanges(previous: PlannerData, next: PlannerData, now 
   }
   for (const [key, entry] of before) {
     if (after.has(key)) continue
+    if (isAutoPriorityBoxEntry(entry)) continue
     const old = book?.[key]
     if (old?.deleted) continue
     const automatic = isGenerated(entry)

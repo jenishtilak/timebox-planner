@@ -237,6 +237,11 @@
   display: flex;
   align-items: center;
 }
+.now-line.now-line-red span {
+  position: static;
+  left: auto;
+  top: auto;
+}
 .now-line.now-line-red .now-dot,
 .week-now-line .now-dot {
   width: 8px;
